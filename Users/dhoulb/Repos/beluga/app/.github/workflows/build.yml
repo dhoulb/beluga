@@ -1,0 +1,60 @@
+name: Build and Release
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: macos-latest
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+    
+    - name: Set up Swift
+      uses: swift-actions/setup-swift@v1
+      with:
+        swift-version: '5.9'
+    
+    - name: Build Application
+      run: |
+        cd /Users/dhoulb/Repos/beluga/app
+        swift build -c release
+    
+    - name: Create Release Archive
+      run: |
+        cd /Users/dhoulb/Repos/beluga/app
+        mkdir -p release
+        cp -r .build/release/VoiceAssistant release/
+        zip -r voice-assistant-macos.zip release
+        
+    - name: Upload Release
+      uses: actions/upload-artifact@v4
+      with:
+        name: voice-assistant-release
+        path: /Users/dhoulb/Repos/beluga/app/voice-assistant-macos.zip
+
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-latest
+    
+    steps:
+    - name: Download Release
+      uses: actions/download-artifact@v4
+      with:
+        name: voice-assistant-release
+        
+    - name: Create GitHub Release
+      uses: actions/create-release@v1
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      with:
+        tag_name: ${{ github.sha }}
+        release_name: Voice Assistant Release ${{ github.sha }}
+        body: Automated release from GitHub Actions
+        draft: false
+        prerelease: false
