@@ -114,7 +114,7 @@ Run from `app/`. You need macOS with Xcode. The Speech, AVFoundation and AppKit 
 Notes:
 
 - `swift run` starts the app without a bundle. The menu bar shows the `mic.circle` SF Symbol, because `menubar.png` is not in `Bundle.main`. Microphone and speech prompts can fail without a bundle. Use `make-app.sh` and `open build/Beluga.app` to test permissions.
-- `make-app.sh` tries a release build first and uses debug if that fails. It ad-hoc signs the bundle. Bundle ID: `ai.beluga.app`. `LSUIElement` is true (no Dock icon).
+- `make-app.sh` tries a release build first and uses debug if that fails. It signs with `$BELUGA_SIGN_IDENTITY`, else the first "Apple Development" identity in the keychain, else ad-hoc. A stable identity keeps the microphone and speech permissions across rebuilds; ad-hoc signing changes the signature each build, so macOS asks again. Bundle ID: `ai.beluga.app`. `LSUIElement` is true (no Dock icon).
 - `bun run test` only runs `swift build`. It does not run tests.
 - `--snapshot <folder>` writes `settings.png`, `models-llama.cpp.png`, `models-ollama.png` and `notch-listening.png`, `notch-reaction.png`, `notch-thinking.png`, `notch-speaking.png`, then quits. It starts the real runners to list models, switches runner for the second Models shot, then puts the user's choice back. It needs no screen-recording permission. Use it to check UI changes yourself, and look at the PNGs before you say a UI change is done.
 - A real conversation needs a person at the microphone. The first run asks for microphone and speech-recognition permission.

@@ -28,7 +28,7 @@ Last checked: 2026-12-13. The app builds and all 77 unit tests pass. The Models 
 | First run opens the Models window if Beluga cannot talk yet | Built | |
 | Menu shows the current reaction emoji and last error | Built | |
 | Works with no runner installed | Built | Errors show in the menu and the Models window, never crash |
-| `.app` bundle with icon, ad-hoc signed | Working | `scripts/make-app.sh` |
+| `.app` bundle with icon, signed with a stable identity (Apple Development if present, else ad-hoc) | Working | `scripts/make-app.sh`; permissions survive rebuilds |
 | Global hotkey, ⇧⌘V by default | Built | Carbon hotkey, press and release, no Accessibility permission |
 | `--snapshot` UI screenshots | Working | Settings, Models (both runners) and the notch states to PNG |
 

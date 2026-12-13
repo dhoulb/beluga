@@ -6,7 +6,7 @@
 # Usage:   ./scripts/make-app.sh          (from anywhere)
 # Output:  app/build/Beluga.app
 #
-# The bundle is ad-hoc code signed (no hardened runtime, no sandbox) so that
+# The bundle is code signed (see step 5) (no hardened runtime, no sandbox) so that
 # microphone + speech-recognition TCC prompts work for local use.
 set -euo pipefail
 
@@ -147,8 +147,22 @@ $ICON_KEY</dict>
 EOF
 
 # ------------------------------------------------------ 5. sign + verify
-echo "==> [5/5] Ad-hoc code signing and verification ..."
-codesign --force --deep --sign - "$APP_BUNDLE"
+# A stable identity keeps macOS's microphone and speech permissions across
+# rebuilds; ad-hoc signing changes the signature every build, so macOS asks
+# again. Order: $BELUGA_SIGN_IDENTITY, then the first "Apple Development"
+# identity in the keychain, then ad-hoc.
+SIGN_IDENTITY="${BELUGA_SIGN_IDENTITY:-}"
+if [ -z "$SIGN_IDENTITY" ]; then
+  SIGN_IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null \
+    | sed -n 's/.*"\(Apple Development: .*\)"$/\1/p' | head -1)"
+fi
+if [ -n "$SIGN_IDENTITY" ]; then
+  echo "==> [5/5] Signing with \"$SIGN_IDENTITY\" and verifying ..."
+  codesign --force --deep --sign "$SIGN_IDENTITY" "$APP_BUNDLE"
+else
+  echo "==> [5/5] Ad-hoc code signing and verification ..."
+  codesign --force --deep --sign - "$APP_BUNDLE"
+fi
 plutil -lint "$CONTENTS/Info.plist"
 codesign --verify --deep --strict "$APP_BUNDLE"
 
