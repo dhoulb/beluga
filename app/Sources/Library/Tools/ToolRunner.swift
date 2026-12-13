@@ -17,18 +17,25 @@ public enum TurnPlan: Equatable {
     /// "Press enter".
     case keys([KeyChord])
 
+    /// A note, unless it opens with an instruction ("copy this in all caps:
+    /// …"): then the Brain makes the text, with the tool hint.
+    static func notePlan(_ kind: NoteKind, command: String, text: String) -> TurnPlan {
+        let end = CommandMatcher.dictationEnd(in: text)
+        let note = CommandStripper.note(from: text, start: command, end: end)
+        if CommandMatcher.noteIsInstruction(note) { return .answer(hint: true) }
+        return .note(kind, text: note)
+    }
+
     /// Decides the plan for the final words of a turn. `dictation`: the turn
     /// was already a note (from a pause). `lastAnswer`: Beluga's last answer.
     public static func decide(final text: String, dictation: (kind: NoteKind, command: String)?,
                               lastAnswer: String?, names: [String] = ["beluga"]) -> TurnPlan {
         if let dictation {
-            let end = CommandMatcher.dictationEnd(in: text)
-            return .note(dictation.kind, text: CommandStripper.note(from: text, start: dictation.command, end: end))
+            return notePlan(dictation.kind, command: dictation.command, text: text)
         }
         switch CommandMatcher.match(text, names: names) {
         case .startDictation(let kind, let command):
-            let end = CommandMatcher.dictationEnd(in: text)
-            return .note(kind, text: CommandStripper.note(from: text, start: command, end: end))
+            return notePlan(kind, command: command, text: text)
         case .copyBack(let source, let command):
             let cleaning = CommandMatcher.isCleanUpBack(command)
             let copied = source == .last ? (lastAnswer ?? "") : (CommandStripper.strip(command, from: text) ?? "")

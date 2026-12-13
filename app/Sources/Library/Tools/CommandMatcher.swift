@@ -22,6 +22,8 @@ public enum NoteKind: Equatable {
     case write
     /// "Take a note…": type at the cursor if a text field has focus, else copy.
     case note
+    /// "Send this…": type at the cursor, then press return.
+    case send
 }
 
 /// Where a copy takes its text from.
@@ -83,6 +85,11 @@ public enum CommandMatcher {
         ("write the following", .write),
         ("write this down", .write),
         ("write that down", .write),
+        ("send a message saying", .send),
+        ("send the following", .send),
+        ("can you send this", .send),
+        ("please send this", .send),
+        ("send this", .send),
         ("type this", .write),
         ("write this", .write),
         ("can you take a note", .note),
@@ -99,6 +106,43 @@ public enum CommandMatcher {
         "end of note", "end note", "end copy", "that's it", "thats it", "that is it",
         "done", "and copy", "copy that", "stop dictation"
     ]
+
+    /// "…, send it" as its own clause at the end: after punctuation or
+    /// "and", "then", "now", "so", "please". Returns the words to remove,
+    /// or nil. "Tell him I'll send it" is not a send.
+    public static func sendPhrase(in text: String) -> String? {
+        let pattern = #"(?i)(?:[,.;:!?]\s*|\b)((?:(?:and|then|now|so|please)\s+)*send (?:it|that|this)(?: now| please)?)[.!]?\s*$"#
+        guard let regex = try? NSRegularExpression(pattern: pattern),
+              let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+              let range = Range(match.range(at: 1), in: text) else { return nil }
+        let phrase = String(text[range])
+        let before = text[..<range.lowerBound].trimmingCharacters(in: .whitespaces)
+        // Its own clause: punctuation before it, or a linking word in it.
+        let linked = spokenWords(phrase).first != "send"
+        guard linked || before.last.map({ ",.;:!?".contains($0) }) == true, !before.isEmpty else { return nil }
+        return phrase
+    }
+
+    /// True if the turn ends with a "send it" clause.
+    public static func endsWithSend(_ text: String) -> Bool {
+        sendPhrase(in: text) != nil
+    }
+
+    /// Openings that make a "note" an instruction for the Brain, not words
+    /// to copy as said: "copy this in all caps: …", "type this as a list…".
+    static let noteInstructions = [
+        "in all caps", "in all capitals", "in capitals", "in caps", "in uppercase", "in upper case", "in lowercase",
+        "in lower case", "in french", "in spanish", "in german", "in italian", "in greek", "in english",
+        "as a list", "as bullet points", "as bullets", "as a table", "as an email", "as a message", "as a poem",
+        "but in", "but make", "but with", "and make it", "and make that", "translated", "formatted",
+        "more politely", "politely", "nicely", "properly"
+    ]
+
+    /// True if a note opens with an instruction, so the Brain makes the text.
+    public static func noteIsInstruction(_ note: String) -> Bool {
+        let words = spokenWords(note)
+        return noteInstructions.contains { Array(words.prefix(spokenWords($0).count)) == spokenWords($0) }
+    }
 
     /// Phrases at the end of a turn that copy what came before.
     static let copyBacks: [(phrase: String, source: TextSource)] = [
@@ -175,6 +219,7 @@ public enum CommandMatcher {
 
     /// The end phrase if the note ends with one, else nil.
     public static func dictationEnd(in text: String) -> String? {
+        if let send = sendPhrase(in: text) { return send }
         let words = spokenWords(text)
         for phrase in dictationEnds {
             let target = spokenWords(phrase)

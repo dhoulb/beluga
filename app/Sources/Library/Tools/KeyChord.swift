@@ -50,6 +50,10 @@ public struct KeyChord: Equatable, Hashable {
         while let first = rest.first, ["please", "can", "could", "you", "just"].contains(first) { rest.removeFirst() }
         guard !rest.isEmpty else { return nil }
         let command = rest.joined(separator: " ")
+        // "Send it" on its own presses return.
+        if ["send", "send it", "send that", "send this"].contains(command), let send = named("return") {
+            return ([send], command)
+        }
         // "select all", "undo", "command enter" on their own.
         if let chord = allowed.first(where: { $0.spoken.contains(command) }), chord.command {
             return ([chord], command)
@@ -81,6 +85,6 @@ public struct KeyChord: Equatable, Hashable {
     /// key the user never asked for.
     func isNamed(in text: String) -> Bool {
         let words = " " + spokenWords(text).joined(separator: " ") + " "
-        return spoken.contains { words.contains(" \($0) ") } || (name == "return" && words.contains(" enter "))
+        return spoken.contains { words.contains(" \($0) ") } || (name == "return" && (words.contains(" enter ") || words.contains(" send ")))
     }
 }

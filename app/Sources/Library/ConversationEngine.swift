@@ -825,9 +825,10 @@ extension ConversationEngine {
         case .note(let kind, let text):
             draft = nil
             // "Take a note" writes into the focused text field if there is one.
-            let writes = kind == .write || (kind == .note && tools.keyboard.focusTakesText())
+            let writes = kind == .write || kind == .send || (kind == .note && tools.keyboard.focusTakesText())
             if writes {
-                (brainQuestion, historyNote) = await typeFromCode(text, app: app)
+                let send = kind == .send || CommandMatcher.endsWithSend(question)
+                (brainQuestion, historyNote) = await typeFromCode(text, app: app, send: send)
             } else {
                 (brainQuestion, historyNote) = await copyFromCode(text, cleaning: kind == .cleanUp, stack: stack)
             }
@@ -960,15 +961,19 @@ extension ConversationEngine {
 
     /// Types a dictated note at the cursor. No copy fallback: if it cannot
     /// type, the Brain says why and the user fixes it. History keeps the words.
-    private func typeFromCode(_ text: String, app: FrontApp?) async -> (String, String?) {
+    private func typeFromCode(_ text: String, app: FrontApp?, send: Bool) async -> (String, String?) {
         guard !text.isEmpty else { return (ToolRunner.note("there was nothing to type"), nil) }
         let tools = self.tools
         if let block = tools.keyboard.check(app) { return (ToolRunner.note(block.note), nil) }
         guard await tools.keyboard.insert(text) else {
             return (ToolRunner.note("the text field did not take the text"), nil)
         }
+        // "…, send it": press return after typing, if it is still safe.
+        // Never in a terminal, where return runs the line.
+        let sent = send && app?.isTerminal != true && tools.keyboard.check(app) == nil
+        if sent, let enter = KeyChord.named("return") { await tools.keyboard.press([enter]) }
         await MainActor.run { self.onEmoji?(OverlayEmoji.done, .reaction) }
-        let note = "typed \(ToolRunner.wordCount(text)) words"
+        let note = (sent ? "typed and sent " : "typed ") + "\(ToolRunner.wordCount(text)) words"
         return (ToolRunner.note(note), "(\(note))")
     }
 
@@ -1020,8 +1025,10 @@ extension ConversationEngine {
                 // No copy fallback: the user fixes the cause (such as Accessibility).
                 if let block = tools.keyboard.check(app) { return (Self.sentence(block.note), nil) }
                 _ = await tools.keyboard.insert(result)
+                let send = CommandMatcher.endsWithSend(question) && app?.isTerminal != true && tools.keyboard.check(app) == nil
+                if send, let enter = KeyChord.named("return") { await tools.keyboard.press([enter]) }
                 await MainActor.run { self.onEmoji?(OverlayEmoji.done, .reaction) }
-                return (nil, "(typed \(ToolRunner.wordCount(result)) words)")
+                return (nil, "(\(send ? "typed and sent" : "typed") \(ToolRunner.wordCount(result)) words)")
             }
             await MainActor.run {
                 _ = tools.copy(result)

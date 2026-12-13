@@ -134,6 +134,28 @@ final class CommandMatcherTests: XCTestCase {
                        .note(.cleanUp, text: "Paris is the capital."))
     }
 
+    func testSendIt() {
+        XCTAssertEqual(CommandMatcher.match("Send it"), .keys([KeyChord.named("return")!], command: "send it"))
+        XCTAssertTrue(CommandMatcher.endsWithSend("Write this, see you at 6, send it"))
+        XCTAssertTrue(CommandMatcher.endsWithSend("Write this see you at 6 and send it"))
+        XCTAssertFalse(CommandMatcher.endsWithSend("Write this, see you at 6"))
+        XCTAssertFalse(CommandMatcher.endsWithSend("Write this, tell him I'll send it"))
+        XCTAssertEqual(CommandMatcher.dictationStart(in: "Send this, running late")?.kind, .send)
+        XCTAssertEqual(TurnPlan.decide(final: "Send this, running late", dictation: nil, lastAnswer: nil), .note(.send, text: "Running late"))
+        XCTAssertEqual(TurnPlan.decide(final: "Write this, see you at six, and send it", dictation: nil, lastAnswer: nil),
+                       .note(.write, text: "See you at six"))
+        XCTAssertTrue(KeyChord.named("return")!.isNamed(in: "type hello and send it"))
+    }
+
+    func testNoteThatStartsWithAnInstructionGoesToTheBrain() {
+        XCTAssertEqual(TurnPlan.decide(final: "Copy this in all caps: Sandra you complete idiot with a brain emoji",
+                                       dictation: nil, lastAnswer: nil), .answer(hint: true))
+        XCTAssertEqual(TurnPlan.decide(final: "Copy this in all caps, Sandra", dictation: (.copy, "copy this"), lastAnswer: nil),
+                       .answer(hint: true))
+        XCTAssertEqual(TurnPlan.decide(final: "Copy this, in the meeting we agreed", dictation: nil, lastAnswer: nil),
+                       .note(.copy, text: "In the meeting we agreed"))
+    }
+
     func testStop() {
         XCTAssertEqual(CommandMatcher.match("Stop listening"), .stop(command: "stop listening"))
         XCTAssertEqual(CommandMatcher.match("Beluga, stop listening"), .stop(command: "stop listening"))
