@@ -146,8 +146,9 @@ Beluga can act, not only talk. The Brain always knows the tools. When you ask fo
 | Feature | Status | Notes |
 | --- | --- | --- |
 | Tool framework: `BelugaTool`, registry, tool line in the Brain's stream, command stripping | Planned | Code in `Sources/Library/Tools/`; one small hook in `ConversationEngine` |
-| Copy to clipboard: "copy all of that", at the start, middle or end of the turn | Planned | Tool 1. Copies your exact words, or Beluga's last answer, or your last turn. Says "Copied." and shows 📋 |
+| Copy to clipboard: "copy all of that", at the start, middle or end of the turn | Planned | Part of the first tool set. Copies your exact words, or Beluga's last answer, or your last turn. Says "Copied." and shows 📋 |
 | Clean up, then copy | Planned | The Brain tidies the text (punctuation, filler, paragraphs), then it is copied |
-| Read the clipboard, change it, put it back | Planned, after tool 1 | "Split it into lines and add happy birthday after each line" |
-| Type at the cursor | Planned, after tool 1 | "Write a nice birthday message to my friend". Pastes with ⌘V and restores the clipboard; needs Accessibility permission |
-| Press keys | Planned, after tool 1 | "Press enter", "press tab". Fixed list of allowed keys; needs Accessibility permission |
+| Read the clipboard, change it, put it back | Planned | "Split it into lines and add happy birthday after each line" |
+| Type at the cursor | Planned | "Write a nice birthday message to my friend". Pastes with ⌘V and restores the clipboard; needs Accessibility permission |
+| Press keys | Planned | "Press enter", "press tab". Fixed list of allowed keys; needs Accessibility permission |
+| Stop listening tool: "stop listening", "end listening" | Planned | Same as the menu's Stop listening. The fast model or a code phrase check can call it on the next pause; during dictation it copies the note first |
