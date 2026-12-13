@@ -57,15 +57,53 @@ final class VoiceAssistantTests: XCTestCase {
         XCTAssertEqual(second.mainSystemPrompt, SystemPrompts.main)
     }
 
-    func testOnlyHandsFreeToggleContinuesAfterAnswer() {
-        func config(_ mode: ListeningMode, _ detect: Bool, pause: Int = 0) -> ConversationConfig {
-            ConversationConfig(mode: mode, detectEndOfTurn: detect, mainPrompt: "", emotionPrompt: "", timings: .afterPause(seconds: pause))
+    /// "Keep listening" (Dave, 2026-12-13): on by default, it applies to
+    /// Toggle and wake word starts, whatever ends the turn. Push to talk and
+    /// "Keep listening" off stop after each answer.
+    func testKeepListeningDecidesWhetherBelugaContinues() {
+        func config(_ mode: ListeningMode, _ detect: Bool, pause: Int = 0, keep: Bool = true, wake: Bool = false) -> ConversationConfig {
+            var config = ConversationConfig(mode: mode, detectEndOfTurn: detect, mainPrompt: "", emotionPrompt: "",
+                                            timings: .afterPause(seconds: pause), keepListening: keep)
+            config.startedByWakeWord = wake
+            return config
         }
         XCTAssertTrue(config(.toggle, true).continuesAfterAnswer)
-        XCTAssertFalse(config(.toggle, false).continuesAfterAnswer)
-        XCTAssertTrue(config(.toggle, false, pause: 4).continuesAfterAnswer, "Pauses alone can end turns")
+        XCTAssertTrue(config(.toggle, false).continuesAfterAnswer, "The hotkey ends each turn; Beluga keeps listening")
+        XCTAssertTrue(config(.toggle, false, pause: 4).continuesAfterAnswer)
+        XCTAssertFalse(config(.toggle, true, keep: false).continuesAfterAnswer)
         XCTAssertFalse(config(.pushToTalk, true).continuesAfterAnswer)
         XCTAssertFalse(config(.pushToTalk, false, pause: 8).continuesAfterAnswer)
+        XCTAssertTrue(config(.pushToTalk, false, wake: true).continuesAfterAnswer, "Wake word starts keep listening in any mode")
+        XCTAssertFalse(config(.pushToTalk, false, keep: false, wake: true).continuesAfterAnswer)
         XCTAssertFalse(config(.toggle, false).endsTurnsAutomatically)
+    }
+
+    func testWakeWordTurnsAlwaysEndByThemselves() {
+        var config = ConversationConfig(mode: .toggle, detectEndOfTurn: false, mainPrompt: "", emotionPrompt: "", timings: .afterPause(seconds: 0))
+        XCTAssertFalse(config.endsTurnsAutomatically)
+        config.startedByWakeWord = true
+        XCTAssertTrue(config.endsTurnsAutomatically)
+        XCTAssertEqual(config.effectiveTimings.longSilence, ConversationConfig.wakeWordSilence)
+        config.detectEndOfTurn = true
+        XCTAssertEqual(config.effectiveTimings.longSilence, ConversationConfig.wakeWordBackupSilence, "A backup to the emotion model")
+        config.timings = .afterPause(seconds: 8)
+        XCTAssertEqual(config.effectiveTimings.longSilence, 8, "A chosen pause wins")
+    }
+
+    func testWakeWordSettingsDefaultsAndPersistence() {
+        let defaults = makeTestDefaults()
+        let model = VoiceAssistantModel.forTesting(defaults: defaults)
+        XCTAssertFalse(model.wakeWordEnabled, "Off by default: the microphone stays on")
+        XCTAssertEqual(model.wakeWord, "Beluga")
+        XCTAssertTrue(model.keepListening)
+        model.wakeWordEnabled = true
+        model.wakeWord = "Jarvis"
+        model.keepListening = false
+        let again = VoiceAssistantModel.forTesting(defaults: defaults)
+        XCTAssertTrue(again.wakeWordEnabled)
+        XCTAssertEqual(again.wakeWord, "Jarvis")
+        XCTAssertFalse(again.keepListening)
+        again.wakeWord = "  "
+        XCTAssertEqual(again.effectiveWakeWord, "Beluga", "An empty word falls back to Beluga")
     }
 }

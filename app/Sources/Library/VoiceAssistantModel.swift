@@ -38,6 +38,9 @@ public class VoiceAssistantModel: ObservableObject {
         static let detectEndOfTurn = "detectEndOfTurn"
         static let mainPrompt = "mainSystemPrompt"
         static let emotionPrompt = "emotionSystemPrompt"
+        static let wakeWordEnabled = "wakeWord.enabled"
+        static let wakeWord = "wakeWord.word"
+        static let keepListening = "keepListening"
     }
 
     private let defaults: UserDefaults
@@ -67,6 +70,32 @@ public class VoiceAssistantModel: ObservableObject {
     @Published public var detectEndOfTurn: Bool {
         didSet { defaults.set(detectEndOfTurn, forKey: Key.detectEndOfTurn) }
     }
+    /// "Listen for wake word" (off by default: the microphone stays on).
+    @Published public var wakeWordEnabled: Bool {
+        didSet {
+            defaults.set(wakeWordEnabled, forKey: Key.wakeWordEnabled)
+            updateWakeListening()
+        }
+    }
+    /// The wake word, "Beluga" by default.
+    @Published public var wakeWord: String {
+        didSet {
+            defaults.set(wakeWord, forKey: Key.wakeWord)
+            wakeListener?.wakeWord = effectiveWakeWord
+        }
+    }
+    /// "Keep listening": after an answer, listen for the next question (on
+    /// by default). Off: Beluga stops after every answer.
+    @Published public var keepListening: Bool {
+        didSet { defaults.set(keepListening, forKey: Key.keepListening) }
+    }
+    /// Why the wake word cannot be heard right now, shown in Settings.
+    @Published public private(set) var wakeWordProblem: String?
+    /// The app sets this once it has launched; tests leave it false, so they
+    /// never start the microphone.
+    public var allowsWakeListening = false
+    private var wakeListener: WakeWordListener?
+
     /// System instruction for the Brain (editable in Settings).
     @Published public var mainSystemPrompt: String {
         didSet { defaults.set(mainSystemPrompt, forKey: Key.mainPrompt) }
@@ -115,6 +144,9 @@ public class VoiceAssistantModel: ObservableObject {
         detectEndOfTurn = defaults.object(forKey: Key.detectEndOfTurn) as? Bool ?? true
         mainSystemPrompt = defaults.string(forKey: Key.mainPrompt) ?? SystemPrompts.main
         emotionSystemPrompt = defaults.string(forKey: Key.emotionPrompt) ?? SystemPrompts.emotion
+        wakeWordEnabled = defaults.object(forKey: Key.wakeWordEnabled) as? Bool ?? false
+        wakeWord = defaults.string(forKey: Key.wakeWord) ?? WakeWord.defaultWord
+        keepListening = defaults.object(forKey: Key.keepListening) as? Bool ?? true
 
         // Re-publish Models window changes, so menus that read readiness update.
         self.modelSetup.objectWillChange
@@ -141,6 +173,70 @@ public class VoiceAssistantModel: ObservableObject {
     public var needsSetup: Bool {
         !isConversationActive && !isReady
     }
+
+    // MARK: - Wake word
+
+    /// The wake word in use: the typed one, or "Beluga" when it is empty.
+    public var effectiveWakeWord: String {
+        let word = wakeWord.trimmingCharacters(in: .whitespacesAndNewlines)
+        return word.isEmpty ? WakeWord.defaultWord : word
+    }
+
+    /// The model that listens for the wake word (see `WakeWord.model`).
+    public var wakeWordModel: BuiltInModel? {
+        let installed = Set(BuiltInModels.all.filter { $0.isInstalled() }.map(\.id))
+        return WakeWord.model(selectedID: modelSetup.selection(for: .listening), installedIDs: installed,
+                              whisperCppInstalled: WhisperCpp.isInstalled)
+    }
+
+    /// Starts or stops listening for the wake word: on while the setting is
+    /// on and no conversation runs.
+    public func updateWakeListening() {
+        guard allowsWakeListening else { return }
+        guard wakeWordEnabled || wakeTestMode, !isConversationActive, phase == .idle else {
+            wakeListener?.stop()
+            if !wakeWordEnabled { wakeWordProblem = nil }
+            return
+        }
+        guard let model = wakeWordModel else {
+            wakeListener?.stop()
+            wakeWordProblem = "Needs Parakeet or Whisper. Download one in Models."
+            return
+        }
+        wakeWordProblem = nil
+        if wakeListener?.model.id != model.id {
+            wakeListener?.stop()
+            let listener = WakeWordListener(wakeWord: effectiveWakeWord, model: model)
+            listener.onWake = { [weak self] in self?.wakeWordHeard() }
+            wakeListener = listener
+        }
+        guard let listener = wakeListener, !listener.isRunning else { return }
+        Task { @MainActor in
+            do {
+                try await listener.start()
+            } catch {
+                self.wakeWordProblem = error.localizedDescription
+            }
+        }
+    }
+
+    private func wakeWordHeard() {
+        guard phase == .idle, let listener = wakeListener else { return }
+        guard isReady else {
+            listener.stop()
+            needsSetupHandler?()
+            return
+        }
+        lastErrorMessage = nil
+        isConversationActive = true
+        Task { await conversation.start(wakeAudio: { listener.takeAudio() }) }
+    }
+
+    /// `--wake-test`: listens for the wake word without changing the setting.
+    public var wakeTestMode = false
+
+    /// Opens the Models window when Beluga cannot talk yet. Set by the app.
+    public var needsSetupHandler: (() -> Void)?
 
     // MARK: - Warm up
 
@@ -213,7 +309,7 @@ public class VoiceAssistantModel: ObservableObject {
         case .idle:
             startConversation()
         case .starting, .listening:
-            conversation.finishTurn()
+            conversation.finishTurn(stopAfterAnswer: true)
         case .thinking, .speaking:
             conversation.stop()
         }
@@ -226,6 +322,8 @@ public class VoiceAssistantModel: ObservableObject {
     }
 
     private func startConversation() {
+        // One microphone user at a time: the conversation takes over.
+        wakeListener?.stop()
         isConversationActive = true
         Task { await conversation.start() }
     }
@@ -244,7 +342,9 @@ public class VoiceAssistantModel: ObservableObject {
                     detectEndOfTurn: self.isDetectionActive,
                     mainPrompt: self.mainSystemPrompt,
                     emotionPrompt: self.emotionSystemPrompt,
-                    timings: .afterPause(seconds: self.respondAfterPauses)
+                    timings: .afterPause(seconds: self.respondAfterPauses),
+                    keepListening: self.keepListening,
+                    wakeWord: self.effectiveWakeWord
                 )
             },
             stackProvider: { [weak self] in
@@ -281,6 +381,7 @@ public class VoiceAssistantModel: ObservableObject {
             if overlay.motion != .error {
                 overlay.isVisible = false
             }
+            updateWakeListening()
         case .starting, .listening:
             isConversationActive = true
             pipelineStatus = .recording

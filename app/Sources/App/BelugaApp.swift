@@ -79,6 +79,30 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             }
             return
         }
+        if let index = args.firstIndex(of: "--wake-test"), index + 1 < args.count {
+            // Listens for the wake word (without changing the setting), lets
+            // one conversation run, then quits. Timings go to the latency log.
+            let output = URL(fileURLWithPath: args[index + 1])
+            Task { @MainActor in
+                await model.modelSetup.refresh()
+                model.allowsWakeListening = true
+                model.wakeTestMode = true
+                model.updateWakeListening()
+                for _ in 0..<60 where !model.isConversationActive {
+                    try? await Task.sleep(nanoseconds: 500_000_000)
+                }
+                let woke = model.isConversationActive
+                for _ in 0..<60 where model.isConversationActive {
+                    try? await Task.sleep(nanoseconds: 500_000_000)
+                }
+                let heard = model.conversation.heardText
+                try? "woke \(woke) heard \"\(heard)\" \(model.lastErrorMessage ?? model.wakeWordProblem ?? "no error")\n"
+                    .write(to: output, atomically: true, encoding: .utf8)
+                model.modelSetup.shutdown()
+                NSApp.terminate(nil)
+            }
+            return
+        }
         if let index = args.firstIndex(of: "--listen-test"), index + 1 < args.count {
             // Listens with echo cancellation on, then off, writes a report, quits.
             let output = URL(fileURLWithPath: args[index + 1])
@@ -111,6 +135,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             if !model.isReady {
                 BelugaWindows.showModels(for: model)
             }
+            model.needsSetupHandler = { [model] in BelugaWindows.showModels(for: model) }
+            model.allowsWakeListening = true
+            model.updateWakeListening()
         }
     }
 

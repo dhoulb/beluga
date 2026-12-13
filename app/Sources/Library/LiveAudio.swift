@@ -138,9 +138,14 @@ final class LiveTranscriber {
 
     /// Starts keeping the microphone audio of a new turn (for a listening
     /// model). Replaces any audio kept so far.
-    func beginTurnRecording() {
+    /// `preRoll`: audio heard before the microphone started (the wake word
+    /// burst), used when its sample rate matches.
+    func beginTurnRecording(preRoll: (samples: [Float], sampleRate: Double)? = nil) {
         requestLock.lock()
         turnSamples = []
+        if let preRoll, preRoll.sampleRate == turnSampleRate {
+            turnSamples = preRoll.samples
+        }
         isRecordingTurn = true
         requestLock.unlock()
     }
@@ -168,7 +173,7 @@ final class LiveTranscriber {
         return wasRecording ? Self.writeWAV(samples: samples, sampleRate: rate) : nil
     }
 
-    private static func writeWAV(samples: [Float], sampleRate: Double) -> URL? {
+    static func writeWAV(samples: [Float], sampleRate: Double) -> URL? {
         guard !samples.isEmpty else { return nil }
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("beluga-turn-\(UUID().uuidString).wav")
         do {

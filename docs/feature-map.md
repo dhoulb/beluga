@@ -4,7 +4,7 @@ The intended features of Beluga, and the status of each. Keep this file true: wh
 
 Status values: **Working** (checked on a Mac), **Built** (compiles and unit tests pass, not yet checked by real use), **Stub** (shows in the UI, does nothing yet), **Planned** (agreed, no code yet).
 
-Last checked: 2026-12-13. The app builds and all 77 unit tests pass. The Models window, Settings and the notch overlay were checked with `--snapshot`. A real spoken conversation has not been tested yet.
+Last checked: 2026-12-13. The app builds and all 92 unit tests pass. The Models window, Settings and the notch overlay were checked with `--snapshot`. A real spoken conversation has not been tested yet.
 
 ## Principles
 
@@ -43,7 +43,8 @@ Last checked: 2026-12-13. The app builds and all 77 unit tests pass. The Models 
 | Hotkey while Beluga thinks or speaks stops it and listens | Built | All modes |
 | "Respond automatically" | Built | The emotion model ends the turn when it hears a question or request. Needs an Emotion model; greyed out with "Choose an Emotion model to use this." when Emotion is None |
 | "Respond after pauses": Off (default), 4, 8 or 12 sec | Built | Backup end of turn after that much silence, with or without the emotion model |
-| A turn ended by the hotkey or Stop listening stops after the answer | Built | Only turns that ended by themselves keep a Toggle conversation going |
+| "Keep listening" (on by default): after an answer, listen for the next question | Built | Toggle and wake word starts, whatever ended the turn. Off, Push to talk, or Stop listening: stops after the answer. Follow-up turns stop after 10 s without words (room noise does not count) |
+| Wake word ("Listen for wake word", off by default; word "Beluga", editable) | Working | Parakeet or Whisper checks the start of each burst of speech (0.3 s); the word must come first (after "hey"/"okay"), one letter of slack per 5. Words said right after it are kept. Turns always end by themselves (2 s silence, 4 s as an emotion model backup). Checked on this Mac with `--wake-test` and `say`: wake, answer, follow-up, stop. Needs a downloaded Parakeet or Whisper |
 | Respond automatically off: no emotion model calls at all | Built | Only the hotkey, Stop listening or Respond after pauses ends the turn |
 
 ## Conversation
@@ -133,6 +134,7 @@ Last checked: 2026-12-13. The app builds and all 77 unit tests pass. The Models 
 | --- | --- | --- |
 | One full-width grouped form | Working | Checked with `--snapshot` |
 | Listening mode, hotkey, Respond automatically, Respond after pauses | Working | Checked with `--snapshot` |
+| Wake word section: Listen for wake word, Wake word, Keep listening | Working | Checked with `--snapshot` |
 | Editable system instruction per model, with Reset | Built | Defaults in `SystemPrompts.swift` |
 | All settings saved between launches | Built | `UserDefaults` |
 | Change the hotkey: shortcut recorder in Settings, Reset to ⇧⌘V, "already in use" error | Built | Checked with `--snapshot`; needs ⌘, ⌥ or ⌃; re-registers at once and is saved |

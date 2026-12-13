@@ -56,6 +56,28 @@ struct SettingsView: View {
                     }
                 }
 
+                Section("Wake word") {
+                    Toggle(isOn: $model.wakeWordEnabled) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Listen for wake word")
+                            Text(model.wakeWordProblem ?? "Say the word, then your question. The microphone stays on while Beluga waits for it.")
+                                .font(.caption)
+                                .foregroundColor(model.wakeWordProblem == nil ? .secondary : .orange)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    TextField("Wake word", text: $model.wakeWord, prompt: Text(WakeWord.defaultWord))
+                        .disabled(!model.wakeWordEnabled)
+                    Toggle(isOn: $model.keepListening) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Keep listening")
+                            Text("If off, Beluga stops after every answer.")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+                    }
+                }
+
                 Section {
                     SystemPromptEditor(title: "Brain", text: $model.mainSystemPrompt, onReset: model.resetMainSystemPrompt)
                     SystemPromptEditor(title: "Emotion", text: $model.emotionSystemPrompt, onReset: model.resetEmotionSystemPrompt)

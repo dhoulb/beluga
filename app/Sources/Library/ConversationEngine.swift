@@ -29,26 +29,52 @@ public struct ConversationConfig {
     public var mainPrompt: String
     public var emotionPrompt: String
     public var timings: PauseTimings
+    /// "Keep listening": after an answer, listen for the next question.
+    public var keepListening: Bool
+    /// The conversation began with the wake word (set by the engine).
+    public var startedByWakeWord = false
+    /// The wake word, skipped at the start of a turn by the turn rules.
+    public var wakeWord = WakeWord.defaultWord
 
-    public init(mode: ListeningMode, detectEndOfTurn: Bool, mainPrompt: String, emotionPrompt: String, timings: PauseTimings) {
+    /// With the wake word and "Respond after pauses" Off, this much silence
+    /// ends a turn, so a wake word conversation always ends turns by itself:
+    /// 2 s alone, 4 s as a backup to the emotion model.
+    public static let wakeWordSilence: TimeInterval = 2
+    public static let wakeWordBackupSilence: TimeInterval = 4
+
+    public init(mode: ListeningMode, detectEndOfTurn: Bool, mainPrompt: String, emotionPrompt: String,
+                timings: PauseTimings, keepListening: Bool = true, wakeWord: String = WakeWord.defaultWord) {
         self.mode = mode
         self.detectEndOfTurn = detectEndOfTurn
         self.mainPrompt = mainPrompt
         self.emotionPrompt = emotionPrompt
         self.timings = timings
+        self.keepListening = keepListening
+        self.wakeWord = wakeWord
+    }
+
+    /// The pause timings in use: a wake word conversation with "Respond
+    /// after pauses" Off and no emotion model ends turns after
+    /// `wakeWordSilence`.
+    public var effectiveTimings: PauseTimings {
+        if startedByWakeWord, timings.longSilence == nil {
+            return PauseTimings(shortPause: timings.shortPause,
+                                longSilence: detectEndOfTurn ? Self.wakeWordBackupSilence : Self.wakeWordSilence)
+        }
+        return timings
     }
 
     /// True when something other than the hotkey can end a turn: the
     /// emotion model or a long pause.
     public var endsTurnsAutomatically: Bool {
-        detectEndOfTurn || timings.longSilence != nil
+        detectEndOfTurn || effectiveTimings.longSilence != nil
     }
 
-    /// True if Beluga listens again after an answer to a turn that ended by
-    /// itself. Only a toggle conversation keeps going on its own; a turn the
-    /// user ended (hotkey or "Stop listening") stops after the answer.
+    /// True if Beluga listens again after an answer ("Keep listening"), in
+    /// Toggle or after the wake word. Push to talk stops after each answer;
+    /// so does "Stop listening".
     public var continuesAfterAnswer: Bool {
-        mode == .toggle && endsTurnsAutomatically
+        keepListening && (mode == .toggle || startedByWakeWord)
     }
 }
 
@@ -122,6 +148,18 @@ public final class ConversationEngine {
     private var lastAssistant: String?
     /// Set when the user ended the turn before the microphone was ready.
     private var pendingFinish = false
+    /// The user chose "Stop listening": no more turns after this answer.
+    private var stopAfterAnswer = false
+    /// This conversation began with the wake word.
+    private var startedByWakeWord = false
+    /// True for turns after the first: they stop after `idleTimeout` with no speech.
+    private var isFollowUp = false
+    /// When words were last heard. Turns of room noise with no words do not
+    /// count, so a noisy room cannot keep Beluga listening forever.
+    private var lastWordsAt = Date()
+    /// Gives the wake word audio for the first turn, right before the
+    /// microphone starts (see `WakeWordListener.takeAudio`).
+    private var takeWakeAudio: (() -> (samples: [Float], sampleRate: Double))?
 
     private var turnStartTime: TimeInterval = 0
     private var loudSince: TimeInterval?
@@ -155,10 +193,18 @@ public final class ConversationEngine {
 
     /// Asks for permissions, resolves the models, starts the microphone and
     /// the first turn.
-    public func start() async {
+    /// `wakeAudio`: the conversation began with the wake word; returns its
+    /// audio (and stops the wake word listener) just before the microphone
+    /// starts.
+    public func start(wakeAudio: (() -> (samples: [Float], sampleRate: Double))? = nil) async {
         let shouldStart = await MainActor.run { () -> Bool in
             guard self.phase == .idle else { return false }
             self.pendingFinish = false
+            self.stopAfterAnswer = false
+            self.isFollowUp = false
+            self.startedByWakeWord = wakeAudio != nil
+            self.lastWordsAt = Date()
+            self.takeWakeAudio = wakeAudio
             self.phase = .starting
             self.onEmoji?(OverlayEmoji.listening, .listening)
             return true
@@ -180,20 +226,29 @@ public final class ConversationEngine {
                 self.lastUser = nil
                 self.lastAssistant = nil
                 self.transcriber.usesSpeechRecognizer = stack.listening == .mac
+                // Start the microphone, then take the wake word audio (which
+                // stops the wake word listener) and record on from there, so
+                // no words fall in between.
                 try self.transcriber.start()
-                self.beginTurn()
+                let wakeAudio = self.takeWakeAudio?()
+                self.takeWakeAudio = nil
+                self.beginTurn(preRoll: wakeAudio)
             }
         } catch {
             await MainActor.run {
                 guard self.phase == .starting else { return }
+                _ = self.takeWakeAudio?()
+                self.takeWakeAudio = nil
                 self.fail(error)
             }
         }
     }
 
-    /// The user ended the turn (toggle off, push-to-talk release, "Send").
-    /// Skips the emotion model and sends the transcript to the Brain.
-    public func finishTurn() {
+    /// The user ended the turn (toggle off, push-to-talk release, "Stop
+    /// listening"). Skips the emotion model and sends the transcript to the
+    /// Brain. `stopAfterAnswer`: no more turns after this answer.
+    public func finishTurn(stopAfterAnswer: Bool = false) {
+        if stopAfterAnswer { self.stopAfterAnswer = true }
         switch phase {
         case .starting:
             pendingFinish = true
@@ -228,10 +283,11 @@ public final class ConversationEngine {
 
     // MARK: - Turns
 
-    private func beginTurn() {
+    private func beginTurn(preRoll: (samples: [Float], sampleRate: Double)? = nil) {
         generation += 1
         config = configProvider()
-        detector.timings = config.timings
+        config.startedByWakeWord = startedByWakeWord
+        detector.timings = config.effectiveTimings
         detector.reset()
         dropDraft()
         recognitionError = nil
@@ -241,9 +297,14 @@ public final class ConversationEngine {
         transcript = ""
         loudSince = nil
         turnStartTime = ProcessInfo.processInfo.systemUptime
+        if let preRoll, !preRoll.samples.isEmpty {
+            // The wake word burst is speech already heard: if the user has
+            // finished, the short pause comes 0.4 s from now.
+            _ = detector.process(level: 1, at: turnStartTime)
+        }
         transcriber.beginRecognition()
         if let listening = stack?.listening, listening != .mac {
-            transcriber.beginTurnRecording()
+            transcriber.beginTurnRecording(preRoll: preRoll)
         }
         phase = .listening
         onEmoji?(OverlayEmoji.listening, .listening)
@@ -258,7 +319,7 @@ public final class ConversationEngine {
     /// menu ended it, so the conversation stops after this answer.
     private func endTurn(byUser: Bool = true) {
         guard phase == .listening, let stack else { return }
-        let keepGoing = config.continuesAfterAnswer && !byUser
+        let keepGoing = config.continuesAfterAnswer && !stopAfterAnswer
         let endedAt = Date()
         turnEndedAt = endedAt
         if byUser {
@@ -329,6 +390,7 @@ public final class ConversationEngine {
             if Task.isCancelled { return }
             latencyLog.log("Question ready after \(Date().timeIntervalSince(endedAt), format: .fixed(precision: 2)) s")
             let finalQuestion = question
+            if !finalQuestion.isEmpty { await MainActor.run { self.lastWordsAt = Date() } }
             await MainActor.run { self.heardText = finalQuestion }
             guard !finalQuestion.isEmpty else {
                 await MainActor.run {
@@ -374,7 +436,8 @@ public final class ConversationEngine {
                     guard self.generation == turnGeneration else { return }
                     self.lastUser = finalQuestion
                     self.lastAssistant = finalAnswer.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if keepGoing {
+                    if keepGoing && !self.stopAfterAnswer {
+                        self.isFollowUp = true
                         self.beginTurn()
                     } else {
                         self.stop()
@@ -393,7 +456,8 @@ public final class ConversationEngine {
     /// The turn ended with nothing said: listen again in a hands-free
     /// conversation, else stop.
     private func finishedTurnWithoutQuestion(keepGoing: Bool) {
-        if keepGoing {
+        if keepGoing, Date().timeIntervalSince(lastWordsAt) < idleTimeout {
+            isFollowUp = true
             beginTurn()
         } else {
             stop()
@@ -525,6 +589,7 @@ public final class ConversationEngine {
         let turnGeneration = generation
         let message = EmotionModel.makeUserMessage(transcript: snapshot, lastUser: lastUser, lastAssistant: lastAssistant)
         let system = config.emotionPrompt
+        let names = ["beluga", config.wakeWord]
         let client = stack.client
 
         emotionTask = Task { [weak self] in
@@ -548,7 +613,7 @@ public final class ConversationEngine {
             }
             if Task.isCancelled { return }
             let parsed = EmotionModel.parse(content)
-            let result = EmotionResult(turn: EmotionModel.decideTurn(transcript: snapshot, model: parsed.turn), emoji: parsed.emoji)
+            let result = EmotionResult(turn: EmotionModel.decideTurn(transcript: snapshot, model: parsed.turn, names: names), emoji: parsed.emoji)
             latencyLog.log("Emotion model: \(String(describing: result.turn), privacy: .public) \(result.emoji, privacy: .public) in \(Date().timeIntervalSince(asked), format: .fixed(precision: 2)) s for \"\(snapshot, privacy: .public)\"")
             await MainActor.run { [weak self] in
                 guard let self, self.generation == turnGeneration, self.phase == .listening else { return }
@@ -584,9 +649,16 @@ public final class ConversationEngine {
         case .idle, .starting:
             return
         case .listening:
+            let event = detector.process(level: level, at: now)
+            // A follow-up or wake word turn with no speech ends the conversation.
+            let mayTimeOut = config.endsTurnsAutomatically || isFollowUp || startedByWakeWord
+            if mayTimeOut, !detector.heardSpeech, now - turnStartTime > idleTimeout {
+                stop()
+                return
+            }
             // With nothing automatic only the hotkey or the menu ends the turn.
             guard config.endsTurnsAutomatically else { return }
-            if let event = detector.process(level: level, at: now) {
+            if let event {
                 switch event {
                 case .speechStarted:
                     isPaused = false
@@ -609,8 +681,6 @@ public final class ConversationEngine {
                 case .longSilence:
                     endTurn(byUser: false)
                 }
-            } else if !detector.heardSpeech && now - turnStartTime > idleTimeout {
-                stop()
             }
         case .thinking, .speaking:
             // Talking over Beluga only interrupts a hands-free conversation.

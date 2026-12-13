@@ -66,10 +66,15 @@ public enum EmotionModel {
     /// - ends on a hanging word: continue
     /// - starts like a question or request: respond
     /// - otherwise: the model's answer
-    public static func decideTurn(transcript: String, model: EmotionResult.Turn) -> EmotionResult.Turn {
-        let words = transcript.lowercased()
+    /// A leading "Beluga," or wake word ("Hey Beluga, what…") is skipped.
+    public static func decideTurn(transcript: String, model: EmotionResult.Turn, names: [String] = ["beluga"]) -> EmotionResult.Turn {
+        var words = transcript.lowercased()
             .split { !$0.isLetter && !$0.isNumber && $0 != "'" }
             .map(String.init)
+        let nameWords = Set(names.flatMap { WakeWord.words(in: $0) })
+        while let first = words.first, WakeWord.fillers.contains(first) || nameWords.contains(first), words.count > 1 {
+            words.removeFirst()
+        }
         guard let last = words.last, let first = words.first else { return .continue }
         if hangingWords.contains(last) { return .continue }
         if askingWords.contains(first) || (first == "so" && words.count > 1 && askingWords.contains(words[1])) {
