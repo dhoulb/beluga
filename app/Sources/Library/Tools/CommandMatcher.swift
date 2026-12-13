@@ -127,7 +127,7 @@ public enum CommandMatcher {
 
     /// True if a copy-back command starts with a clean-up phrase.
     public static func isCleanUpBack(_ command: String) -> Bool {
-        let words = spokenWords(command)
+        let words = Array(spokenWords(command).drop(while: politeWords.contains))
         return cleanUpBacks.contains { Array(words.prefix(spokenWords($0).count)) == spokenWords($0) }
     }
 
@@ -219,11 +219,16 @@ public enum CommandMatcher {
             for cleanUp in cleanUpBacks {
                 let words = spokenWords(cleanUp)
                 if before.count >= words.count, Array(before.suffix(words.count)) == words {
-                    command = Array(rest.suffix(rest.count - before.count + words.count)).joined(separator: " ")
                     before.removeLast(words.count)
+                    // "…can you tidy that up and copy it": "can you" is part of the command.
+                    while let last = before.last, politeWords.contains(last) { before.removeLast() }
+                    command = Array(rest.suffix(rest.count - before.count)).joined(separator: " ")
                     break
                 }
             }
+            // "…make that sound more polite and copy it": a change only the
+            // Brain can make, so it answers (with the tool hint) and copies.
+            if command == phrase, asksForChange(before) { return .none }
             // "Copy all of that" with nothing before it copies nothing this
             // turn: leave it to the Brain (it may mean the last answer).
             if source == .turn, before.isEmpty { return .copyBack(source: .last, command: command) }
@@ -233,6 +238,23 @@ public enum CommandMatcher {
             return .keys(keys.chords, command: keys.command)
         }
         return .none
+    }
+
+    /// Verbs that change text ("make that shorter", "rephrase it").
+    static let changeVerbs: Set<String> = [
+        "make", "rewrite", "rephrase", "reword", "shorten", "simplify", "polish", "fix", "turn", "change",
+        "translate", "summarise", "summarize", "expand"
+    ]
+
+    /// True if the last few words, just before a copy back, ask to change
+    /// the text: a change verb then "that", "it", "this" or "all".
+    static func asksForChange(_ words: [String]) -> Bool {
+        let tail = Array(words.suffix(8))
+        guard tail.count >= 2 else { return false }
+        for index in 0..<(tail.count - 1) where changeVerbs.contains(tail[index]) {
+            if ["that", "it", "this", "all"].contains(tail[index + 1]) { return true }
+        }
+        return false
     }
 
     /// Verbs that ask Beluga to make new text.

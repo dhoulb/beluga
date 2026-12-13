@@ -82,6 +82,18 @@ final class CommandMatcherTests: XCTestCase {
         XCTAssertEqual(CommandMatcher.match(toJohn), .copyBack(source: .turn, command: "copy that to my clipboard"))
     }
 
+    func testCleanUpOrChangeBeforeCopyBack() {
+        XCTAssertEqual(TurnPlan.decide(final: "the meeting is Thursday, bring the slides, can you tidy that up and copy it to my clipboard",
+                                       dictation: nil, lastAnswer: nil),
+                       .note(.cleanUp, text: "The meeting is Thursday, bring the slides"))
+        // A change only the Brain can make: it answers with the tool hint.
+        XCTAssertEqual(CommandMatcher.match("the meeting is Thursday, make that sound more polite and copy it"), .none)
+        XCTAssertEqual(CommandMatcher.match("the meeting is Thursday, rephrase it and copy it to my clipboard"), .none)
+        // No change asked: copied as said.
+        XCTAssertEqual(CommandMatcher.match("the meeting is Thursday, bring the slides, copy it"),
+                       .copyBack(source: .turn, command: "copy it"))
+    }
+
     func testCopyThisInsideASentenceIsNotDictation() {
         XCTAssertNil(CommandMatcher.dictationStart(in: "I want to copy this file to the server"))
         XCTAssertNil(CommandMatcher.dictationStart(in: "How do I copy this?"))
