@@ -824,7 +824,13 @@ extension ConversationEngine {
             }
         case .note(let kind, let text):
             draft = nil
-            (brainQuestion, historyNote) = await copyFromCode(text, cleaning: kind == .cleanUp, stack: stack)
+            // "Take a note" writes into the focused text field if there is one.
+            let writes = kind == .write || (kind == .note && tools.keyboard.focusTakesText())
+            if writes {
+                (brainQuestion, historyNote) = await typeFromCode(text, app: app)
+            } else {
+                (brainQuestion, historyNote) = await copyFromCode(text, cleaning: kind == .cleanUp, stack: stack)
+            }
         case .copyBack(_, let text):
             draft = nil
             (brainQuestion, historyNote) = await copyFromCode(text, cleaning: false, stack: stack)
@@ -950,6 +956,20 @@ extension ConversationEngine {
             }
         }
         return (ToolRunner.note(ToolRunner.copiedNote(text, cleaning: cleaning)), "(\(ToolRunner.copiedNote(text)))")
+    }
+
+    /// Types a dictated note at the cursor. No copy fallback: if it cannot
+    /// type, the Brain says why and the user fixes it. History keeps the words.
+    private func typeFromCode(_ text: String, app: FrontApp?) async -> (String, String?) {
+        guard !text.isEmpty else { return (ToolRunner.note("there was nothing to type"), nil) }
+        let tools = self.tools
+        if let block = tools.keyboard.check(app) { return (ToolRunner.note(block.note), nil) }
+        guard await tools.keyboard.insert(text) else {
+            return (ToolRunner.note("the text field did not take the text"), nil)
+        }
+        await MainActor.run { self.onEmoji?(OverlayEmoji.done, .reaction) }
+        let note = "typed \(ToolRunner.wordCount(text)) words"
+        return (ToolRunner.note(note), "(\(note))")
     }
 
     /// Runs a tool the Brain asked for, after its reply has streamed.

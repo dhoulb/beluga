@@ -39,7 +39,10 @@ final class FakeKeyboard: KeyboardActions {
     private(set) var pressed: [KeyChord] = []
     private(set) var inserted: [String] = []
 
+    var focusIsText = false
+
     func check(_ app: FrontApp?) -> ActionBlock? { block }
+    func focusTakesText() -> Bool { focusIsText }
     func press(_ chords: [KeyChord]) async { pressed += chords }
     func insert(_ text: String) async -> Bool {
         inserted.append(text)
@@ -57,9 +60,16 @@ final class CommandMatcherTests: XCTestCase {
     }
 
     func testTakeANoteAndCleanUpStartDictation() {
-        XCTAssertEqual(CommandMatcher.dictationStart(in: "Take a note, buy milk")?.kind, .copy)
-        XCTAssertEqual(CommandMatcher.dictationStart(in: "Make a note: call Sam")?.kind, .copy)
+        XCTAssertEqual(CommandMatcher.dictationStart(in: "Take a note, buy milk")?.kind, .note)
+        XCTAssertEqual(CommandMatcher.dictationStart(in: "Make a note: call Sam")?.kind, .note)
         XCTAssertEqual(CommandMatcher.dictationStart(in: "Clean this up and copy it, um so the meeting is Tuesday")?.kind, .cleanUp)
+    }
+
+    func testWriteStartsWritingDictation() {
+        XCTAssertEqual(CommandMatcher.dictationStart(in: "Write this down: dear Sam")?.command, "write this down")
+        XCTAssertEqual(CommandMatcher.dictationStart(in: "Beluga, type this, hello there")?.kind, .write)
+        XCTAssertEqual(CommandMatcher.dictationStart(in: "Can you write this, thanks for coming")?.kind, .write)
+        XCTAssertNil(CommandMatcher.dictationStart(in: "Write a poem about cats"))
     }
 
     func testCopyThisInsideASentenceIsNotDictation() {
@@ -281,7 +291,8 @@ final class ToolRunnerTests: XCTestCase {
     func testPlans() {
         XCTAssertEqual(TurnPlan.decide(final: "What's the weather?", dictation: nil, lastAnswer: nil), .answer(hint: false))
         XCTAssertEqual(TurnPlan.decide(final: "I want to copy this file to the server", dictation: nil, lastAnswer: nil), .answer(hint: true))
-        XCTAssertEqual(TurnPlan.decide(final: "Take a note, buy milk, done", dictation: nil, lastAnswer: nil), .note(.copy, text: "Buy milk"))
+        XCTAssertEqual(TurnPlan.decide(final: "Take a note, buy milk, done", dictation: nil, lastAnswer: nil), .note(.note, text: "Buy milk"))
+        XCTAssertEqual(TurnPlan.decide(final: "Write this down, dear Sam", dictation: nil, lastAnswer: nil), .note(.write, text: "Dear Sam"))
         XCTAssertEqual(TurnPlan.decide(final: "Take a note buy milk", dictation: (.copy, "take a note"), lastAnswer: nil), .note(.copy, text: "Buy milk"))
         XCTAssertEqual(TurnPlan.decide(final: "Copy all of that", dictation: nil, lastAnswer: "Paris is the capital."),
                        .copyBack(source: .last, text: "Paris is the capital."))

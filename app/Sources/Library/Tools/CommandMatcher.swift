@@ -18,6 +18,10 @@ public enum NoteKind: Equatable {
     case copy
     /// Tidy the words, then copy.
     case cleanUp
+    /// "Write this…", "type this…": type the words at the cursor.
+    case write
+    /// "Take a note…": type at the cursor if a text field has focus, else copy.
+    case note
 }
 
 /// Where a copy takes its text from.
@@ -70,11 +74,22 @@ public enum CommandMatcher {
         ("could you copy this", .copy),
         ("please copy this", .copy),
         ("copy this", .copy),
-        ("can you take a note", .copy),
-        ("take a note", .copy),
-        ("make a note", .copy),
-        ("take this down", .copy),
-        ("note this down", .copy)
+        ("can you write this down", .write),
+        ("can you write this", .write),
+        ("can you type this", .write),
+        ("could you type this", .write),
+        ("please type this", .write),
+        ("type the following", .write),
+        ("write the following", .write),
+        ("write this down", .write),
+        ("write that down", .write),
+        ("type this", .write),
+        ("write this", .write),
+        ("can you take a note", .note),
+        ("take a note", .note),
+        ("make a note", .note),
+        ("take this down", .note),
+        ("note this down", .note)
     ]
 
     /// Phrases that end a note when they are its last words.
@@ -107,7 +122,7 @@ public enum CommandMatcher {
 
     /// Words that make a tool request possible, so the Brain gets the short
     /// tool hint. Turns without them carry no tool text at all.
-    static let toolWords: Set<String> = ["copy", "copied", "clipboard", "paste", "type", "insert", "press", "listening"]
+    static let toolWords: Set<String> = ["copy", "copied", "clipboard", "paste", "type", "insert", "write", "press", "listening"]
 
     /// Words that may come before a dictation start ("Hey, can you just copy this…").
     static let politeWords: Set<String> = ["can", "could", "would", "you", "please", "just", "now", "and", "also", "then"]

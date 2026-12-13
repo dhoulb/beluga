@@ -130,6 +130,9 @@ public protocol KeyboardActions: AnyObject {
     func press(_ chords: [KeyChord]) async
     /// Puts text at the cursor. Returns false if it could not.
     func insert(_ text: String) async -> Bool
+    /// True if the focused element takes text. Never prompts: false while
+    /// Accessibility is off.
+    func focusTakesText() -> Bool
 }
 
 /// The real keyboard: CGEvent keys and Accessibility text insert.
@@ -186,6 +189,17 @@ public final class SystemKeyboard: KeyboardActions {
         try? await Task.sleep(nanoseconds: 300_000_000)
         if clipboard.changeCount == ours { clipboard.restore(saved) }
         return true
+    }
+
+    public func focusTakesText() -> Bool {
+        guard AXIsProcessTrusted() else { return false }
+        let system = AXUIElementCreateSystemWide()
+        var focused: AnyObject?
+        guard AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &focused) == .success,
+              let element = focused, CFGetTypeID(element) == AXUIElementGetTypeID() else { return false }
+        let field = element as! AXUIElement
+        var settable: DarwinBoolean = false
+        return AXUIElementIsAttributeSettable(field, kAXSelectedTextAttribute as CFString, &settable) == .success && settable.boolValue
     }
 
     /// Sets the focused field's selected text, which types at the cursor

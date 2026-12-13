@@ -7,7 +7,8 @@ public enum TurnPlan: Equatable {
     /// A normal Brain answer. `hint`: the words mention a tool, so the Brain
     /// gets the short tool hint.
     case answer(hint: Bool)
-    /// A dictated note: copy it (and clean it up for `.cleanUp`).
+    /// A dictated note: copy it (and clean it up for `.cleanUp`), or type it
+    /// at the cursor (`.write`, and `.note` when a text field has focus).
     case note(NoteKind, text: String)
     /// "…copy all of that": copy from this turn or the last answer.
     case copyBack(source: TextSource, text: String)
@@ -94,7 +95,7 @@ public final class ToolRunner {
             return call
         case .type:
             guard !isQuestion else { return nil }
-            let asks = !words.isDisjoint(with: ["type", "paste", "insert"])
+            let asks = !words.isDisjoint(with: ["type", "paste", "insert", "write"])
                 || transcript.lowercased().contains("write it here") || transcript.lowercased().contains("write here")
                 || transcript.lowercased().contains("write it in")
             guard asks else { return nil }
