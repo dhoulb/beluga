@@ -28,12 +28,13 @@ Not built yet:
 - Pause detection sensitivity and manual or interactive listening mode.
 - Settings that persist after a restart.
 
-Next goal: real-time conversation (see `realtime_conversation_spec.md`):
+Next goal: real-time conversation. Read `realtime_conversation_spec.md` before you work on it. Summary:
 
-- Transcribe while the user speaks.
-- While the user is mid-thought, Beluga shows a silent emoji reaction in the menu. It does not speak.
-- Beluga speaks a full answer only when the user has finished.
-- After a long silence, Beluga shows a "processing" emoji so it does not seem frozen.
+- Live speech to text while the user speaks.
+- On each short pause, a small **emotion model** (Ollama, structured output) shows an abstract emoji in the menu bar and decides if the user has finished.
+- Only at the end of the turn does the **main model** get the full transcript. It answers in one or two short sentences, spoken sentence by sentence.
+- Every model has a default system instruction that the user can edit in Settings.
+- Use Ollama for all models. Do not write our own inference code.
 
 ### Beluga is not human
 
@@ -46,14 +47,14 @@ Beluga must not pretend to be human. Its reactions give feedback and mood, like 
 
 ## Current state
 
-The code is in the middle of a refactor to streaming LLM output. The refactor follows `realtime_conversation_spec.md`. **The package does not compile at the moment.** Known causes:
+A half-finished change to streaming LLM output broke the build. **The package does not compile at the moment.** Known causes:
 
 - `Engines.swift`: the `LLMEngine` protocol is missing. A bare `func generateStream(...)` declaration replaced it at file scope. `OllamaLLMEngine`, `EngineFactory` and `VoiceAssistantEngine` still use `LLMEngine`.
 - `Engines.swift`: `OllamaLLMEngine.generate` calls `client.chat(...)`. That method no longer exists in `OllamaClient`.
 - `OllamaClient.streamChat`: it calls `finish(throwing:)` on a non-throwing `AsyncStream`, calls `URLSession.dataTask(withStreamedRequest:)` (not a real API), and calls the static `serverErrorMessage` as an instance method.
 - `VoiceAssistantModel.currentStatusEmoji` and `isThinking` exist but nothing sets them yet.
 
-Before you change other code, ask whether to finish the streaming refactor or restore the last working non-streaming `LLMEngine` (`generate(prompt:system:) async throws -> String`) and `OllamaClient.chat`.
+The fix is step 1 of the spec: restore the non-streaming `LLMEngine` (`generate(prompt:system:) async throws -> String`) and `OllamaClient.chat`, and remove the broken `streamChat`. Do not start code work until Dave says go.
 
 ## Layout
 
@@ -63,7 +64,7 @@ All Swift code is in `app/`. Run all commands from `app/`.
 AGENTS.md                      This file
 CLAUDE.md                      Imports this file for Claude Code
 README.md                      User readme (partly out of date)
-realtime_conversation_spec.md  Spec for the streaming refactor
+realtime_conversation_spec.md  Spec for real-time conversation (emotion model)
 icon.png                       App icon source (make-app.sh makes Beluga.icns)
 menubar.png                    Menu bar icon (template image)
 app/
