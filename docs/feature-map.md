@@ -133,11 +133,11 @@ Last checked: 2026-12-13. The app builds and all 74 unit tests pass. The Models 
 
 ## Tools
 
-Beluga can act, not only talk. A code word check runs first, so turns with no tool words get no extra delay. When a tool word is heard, the Brain picks the tool and quotes the command words (JSON schema), and code runs the tool. The command words are never copied or typed.
+Beluga can act, not only talk. The Brain always knows the tools. When you ask for one, its streamed answer starts with a tool line (the tool and the command words), then the line to speak. Code runs the tool. Turns that use no tool get no extra delay. The command words are never copied or typed.
 
 | Feature | Status | Notes |
 | --- | --- | --- |
-| Tool framework: `BelugaTool`, registry, word check, Brain router, command stripping | Planned | Code in `Sources/Library/Tools/`; one small hook in `ConversationEngine` |
+| Tool framework: `BelugaTool`, registry, tool line in the Brain's stream, command stripping | Planned | Code in `Sources/Library/Tools/`; one small hook in `ConversationEngine` |
 | Copy to clipboard: "copy all of that", at the start, middle or end of the turn | Planned | Tool 1. Copies your exact words, or Beluga's last answer, or your last turn. Says "Copied." and shows 📋 |
 | Clean up, then copy | Planned | The Brain tidies the text (punctuation, filler, paragraphs), then it is copied |
 | Read the clipboard, change it, put it back | Planned, after tool 1 | "Split it into lines and add happy birthday after each line" |
