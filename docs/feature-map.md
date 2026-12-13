@@ -156,4 +156,4 @@ Beluga can act, not only talk. Code finds the common commands with plain phrase 
 | Stop listening tool: "stop listening", "end listening" | Built | Same as the menu's Stop listening |
 | Emoji tool | Built | The Brain may show one emoji |
 | "A bit more": add to or change a recent note or typed text | Planned | Next step after the Mac test. Code keeps a log of recent actions and picks the target; models only get the one line they need |
-| Edit the focused text box | Planned | Next step. Read the box with Accessibility, rewrite, select all and insert so ⌘Z works; no ⌘A/⌘C fallback: with Accessibility off the tool fails and Beluga says so |
+| Edit the focused text box | Planned | Next step. Read the box with Accessibility, rewrite, select all and insert so ⌘Z works. Where an app hides its text from Accessibility (Chrome, Electron), fall back to ⌘A/⌘C and paste, only in a real text field. With Accessibility permission off, the tool fails and Beluga says so |
