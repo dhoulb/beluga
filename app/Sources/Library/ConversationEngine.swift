@@ -219,10 +219,11 @@ public final class ConversationEngine {
                 }
                 await self.speaker.waitUntilDone()
                 if Task.isCancelled { return }
+                let finalAnswer = answer
                 await MainActor.run {
                     guard self.generation == turnGeneration else { return }
                     self.lastUser = question
-                    self.lastAssistant = answer.trimmingCharacters(in: .whitespacesAndNewlines)
+                    self.lastAssistant = finalAnswer.trimmingCharacters(in: .whitespacesAndNewlines)
                     self.beginTurn()
                 }
             } catch {
@@ -284,7 +285,7 @@ public final class ConversationEngine {
             }
             if Task.isCancelled { return }
             let result = EmotionModel.parse(content)
-            await MainActor.run {
+            await MainActor.run { [weak self] in
                 guard let self, self.generation == turnGeneration, self.phase == .listening else { return }
                 self.onEmoji?(result.emoji, .reaction)
                 if result.turn == .respond {
