@@ -168,6 +168,15 @@ public final class ConversationEngine {
     private var emotionTask: Task<Void, Never>?
     private var answerTask: Task<Void, Never>?
 
+    /// The current turn is a note (dictation mode), with its start command.
+    private var dictation: (kind: NoteKind, command: String)?
+    /// The app in front when the turn started: typing and keys go only there.
+    private var frontApp: FrontApp?
+    /// Runs tools: clipboard, typing, keys. Only code acts.
+    public var tools: ToolRunner = .system()
+    /// Beluga's last answer from History, for "copy your last answer".
+    public var lastAnswerProvider: (() -> String?)?
+
     public init(configProvider: @escaping () -> ConversationConfig, stackProvider: @escaping () async throws -> ModelStack) {
         self.configProvider = configProvider
         self.stackProvider = stackProvider
@@ -290,6 +299,8 @@ public final class ConversationEngine {
         detector.timings = config.effectiveTimings
         detector.reset()
         dropDraft()
+        dictation = nil
+        frontApp = FrontApp.current() ?? frontApp
         recognitionError = nil
         isPaused = false
         transcriptIsCurrent = false
@@ -405,51 +416,13 @@ public final class ConversationEngine {
                 self.onHeard?(finalQuestion)
             }
 
-            let messages = Self.brainMessages(question: finalQuestion, lastUser: history.0, lastAssistant: history.1)
-            let pieces = early?.stream ?? stack.client.streamChat(model: stack.brain, messages: messages, system: system)
-
-            var splitter = SentenceSplitter()
-            var answer = ""
-            do {
-                for try await piece in pieces {
-                    if Task.isCancelled { return }
-                    answer += piece
-                    let sentences = splitter.append(piece)
-                    if !sentences.isEmpty {
-                        await MainActor.run {
-                            self.speak(sentences, generation: turnGeneration)
-                        }
-                    }
-                }
-                if let rest = splitter.flush() {
-                    await MainActor.run {
-                        self.speak([rest], generation: turnGeneration)
-                    }
-                }
-                let fullAnswer = answer
-                await MainActor.run { self.onAnswer?(fullAnswer) }
-                let currentSpeaker = await MainActor.run { self.speaker }
-                await currentSpeaker.waitUntilDone()
-                if Task.isCancelled { return }
-                let finalAnswer = answer
-                await MainActor.run {
-                    guard self.generation == turnGeneration else { return }
-                    self.lastUser = finalQuestion
-                    self.lastAssistant = finalAnswer.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if keepGoing && !self.stopAfterAnswer {
-                        self.isFollowUp = true
-                        self.beginTurn()
-                    } else {
-                        self.stop()
-                    }
-                }
-            } catch {
-                if Task.isCancelled { return }
-                await MainActor.run {
-                    guard self.generation == turnGeneration else { return }
-                    self.fail(error)
-                }
+            let names = await MainActor.run { ["beluga", self.config.wakeWord] }
+            let plan = await MainActor.run {
+                TurnPlan.decide(final: finalQuestion, dictation: self.dictation,
+                                lastAnswer: self.lastAnswerProvider?() ?? self.lastAssistant, names: names)
             }
+            await self.respond(to: finalQuestion, plan: plan, early: early, stack: stack, system: system,
+                               history: history, turnGeneration: turnGeneration, keepGoing: keepGoing)
         }
     }
 
@@ -486,7 +459,13 @@ public final class ConversationEngine {
         guard config.detectEndOfTurn, let stack, stack.emotion != nil,
               stack.listening == .mac || transcriptIsCurrent else { return }
         let question = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !question.isEmpty else { return }
+        guard !question.isEmpty, dictation == nil else { return }
+        // A pause after "and", "so" or "the" never ends the turn, so its
+        // answer would always be thrown away.
+        if let last = spokenWords(question).last, EmotionModel.hangingWords.contains(last) { return }
+        // A turn that mentions a tool gets the tool hint at the end of the
+        // turn; a draft without it would be thrown away too.
+        if CommandMatcher.mentionsTool(question) { return }
         let messages = Self.brainMessages(question: question, lastUser: lastUser, lastAssistant: lastAssistant)
         draft = AnswerDraft(
             question: question,
@@ -513,6 +492,7 @@ public final class ConversationEngine {
                 self.transcript = text
                 self.heardText = text
                 self.transcriptIsCurrent = true
+                if self.handleCommands() { return }
                 if self.config.detectEndOfTurn {
                     self.runEmotionModel()
                     self.startDraft()
@@ -614,11 +594,11 @@ public final class ConversationEngine {
             if Task.isCancelled { return }
             let parsed = EmotionModel.parse(content)
             let result = EmotionResult(turn: EmotionModel.decideTurn(transcript: snapshot, model: parsed.turn, names: names), emoji: parsed.emoji)
-            latencyLog.log("Emotion model: \(String(describing: result.turn), privacy: .public) \(result.emoji, privacy: .public) in \(Date().timeIntervalSince(asked), format: .fixed(precision: 2)) s for \"\(snapshot, privacy: .public)\"")
+            latencyLog.log("Emotion model: \(String(describing: result.turn), privacy: .public) \(result.emoji, privacy: .public) in \(Date().timeIntervalSince(asked), format: .fixed(precision: 2)) s for \(snapshot.count) characters")
             await MainActor.run { [weak self] in
                 guard let self, self.generation == turnGeneration, self.phase == .listening else { return }
                 self.onEmoji?(result.emoji, .reaction)
-                if result.turn == .respond {
+                if result.turn == .respond, self.dictation == nil {
                     self.endTurn(byUser: false)
                 } else {
                     self.dropDraft()
@@ -637,7 +617,7 @@ public final class ConversationEngine {
         // Apple's live text often arrives just after the pause was detected
         // ("…on the" at the pause, "…on the outside" a moment later). Ask
         // again with the new words, or the pause is judged on stale text.
-        if changed, isPaused, stack?.listening == .mac, config.detectEndOfTurn {
+        if changed, isPaused, stack?.listening == .mac, !handleCommands(), config.detectEndOfTurn {
             runEmotionModel()
             startDraft()
         }
@@ -673,8 +653,10 @@ public final class ConversationEngine {
                     pauseAt = Date()
                     isPaused = true
                     if stack?.listening == .mac {
-                        runEmotionModel()
-                        startDraft()
+                        if !handleCommands() {
+                            runEmotionModel()
+                            startDraft()
+                        }
                     } else {
                         transcribeOnPause()
                     }
@@ -745,5 +727,308 @@ final class AnswerDraft {
             text.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
         }
         return words(first) == words(second)
+    }
+}
+
+// MARK: - Tools
+
+extension ConversationEngine {
+    /// On a pause, before the emotion model: plain rules for tool commands
+    /// and dictation. Returns true if they decided, so the emotion model and
+    /// the draft are skipped.
+    fileprivate func handleCommands() -> Bool {
+        let text = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return false }
+        if dictation != nil {
+            // A note: only an end phrase or a pause ends it.
+            stopModelsForNote()
+            if CommandMatcher.dictationEnd(in: text) != nil {
+                latencyLog.log("Note ended by its end phrase")
+                endTurn(byUser: false)
+            } else {
+                setNoteSilence(for: text)
+            }
+            return true
+        }
+        switch CommandMatcher.match(text, names: ["beluga", config.wakeWord]) {
+        case .startDictation(let kind, let command):
+            latencyLog.log("Note started")
+            dictation = (kind, command)
+            stopModelsForNote()
+            onEmoji?(OverlayEmoji.dictating, .listening)
+            let note = CommandStripper.note(from: text, start: command, end: CommandMatcher.dictationEnd(in: text))
+            if !note.isEmpty, CommandMatcher.dictationEnd(in: text) != nil {
+                endTurn(byUser: false)
+            } else {
+                setNoteSilence(for: note.isEmpty ? "" : text)
+            }
+            return true
+        case .copyBack, .stop, .keys:
+            // Code knows what to do: end the turn now, no model needed.
+            latencyLog.log("Turn ended by a command")
+            endTurn(byUser: false)
+            return true
+        case .none:
+            return false
+        }
+    }
+
+    /// During a note, the emotion model and the Brain draft are not used:
+    /// "How's the wife?" is part of the note, not a question for Beluga.
+    private func stopModelsForNote() {
+        generation += 1
+        emotionTask?.cancel()
+        emotionTask = nil
+        dropDraft()
+    }
+
+    /// A note ends after a pause of its own, whatever "Respond after
+    /// pauses" says: short when the words look finished, longer when not.
+    private func setNoteSilence(for text: String) {
+        let seconds = Self.noteLooksFinished(text) ? Self.noteSilenceFinished : Self.noteSilence
+        detector.timings = PauseTimings(shortPause: config.effectiveTimings.shortPause, longSilence: seconds)
+    }
+
+    /// Silence that ends a note that looks finished ("…Have a great day.").
+    static let noteSilenceFinished: TimeInterval = 2
+    /// Silence that ends a note mid-sentence.
+    static let noteSilence: TimeInterval = 4
+
+    /// True if a note looks finished: it ends a sentence and not on a
+    /// hanging word.
+    static func noteLooksFinished(_ text: String) -> Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let last = trimmed.last, ".!?".contains(last) else { return false }
+        guard let word = spokenWords(trimmed).last else { return false }
+        return !EmotionModel.hangingWords.contains(word)
+    }
+
+    // MARK: End of turn
+
+    /// The end of a turn: code runs the commands it recognised, then the
+    /// Brain speaks (a short line about what code did, or a normal answer
+    /// that may start with a tool line).
+    fileprivate func respond(to question: String, plan: TurnPlan, early: AnswerDraft?, stack: ModelStack, system: String,
+                             history: (String?, String?), turnGeneration: Int, keepGoing: Bool) async {
+        var brainQuestion = question
+        var historyNote: String?
+        var draft = early
+        let tools = self.tools
+        let app = await MainActor.run { self.frontApp }
+
+        switch plan {
+        case .answer(let hint):
+            if hint {
+                brainQuestion = question + "\n\n" + ToolPrompts.hint
+                draft = nil
+            }
+        case .note(let kind, let text):
+            draft = nil
+            (brainQuestion, historyNote) = await copyFromCode(text, cleaning: kind == .cleanUp, stack: stack)
+        case .copyBack(_, let text):
+            draft = nil
+            (brainQuestion, historyNote) = await copyFromCode(text, cleaning: false, stack: stack)
+        case .stop:
+            draft = nil
+            await MainActor.run { self.stopAfterAnswer = true }
+            brainQuestion = ToolRunner.note("stopped listening, as the user asked")
+        case .keys(let chords):
+            draft = nil
+            if let block = tools.keyboard.check(app) {
+                brainQuestion = ToolRunner.note(block.note)
+            } else {
+                await tools.keyboard.press(chords)
+                await MainActor.run { self.onEmoji?(OverlayEmoji.done, .reaction) }
+                brainQuestion = ToolRunner.note("pressed \(ToolRunner.describe(chords))")
+                historyNote = "(pressed \(ToolRunner.describe(chords)))"
+            }
+        }
+        if draft == nil { early?.cancel() }
+
+        let messages = Self.brainMessages(question: brainQuestion, lastUser: history.0, lastAssistant: history.1)
+        let pieces = draft?.stream ?? stack.client.streamChat(model: stack.brain, messages: messages, system: system)
+        var parser = BrainStreamParser()
+        var call: ToolCall?
+        var badTool = false
+        let mayUseTools: Bool
+        if case .answer(true) = plan { mayUseTools = true } else { mayUseTools = false }
+
+        func handle(_ events: [BrainEvent]) async {
+            for event in events {
+                switch event {
+                case .speak(let sentences):
+                    await MainActor.run { self.speak(sentences, generation: turnGeneration) }
+                case .tool(let suggested):
+                    // Only on turns that mention a tool, only once, and only
+                    // if the user's words back it up.
+                    guard mayUseTools, call == nil,
+                          let checked = ToolRunner.validate(suggested, transcript: question, app: app) else {
+                        latencyLog.log("Tool line ignored")
+                        continue
+                    }
+                    if checked.tool == .emoji {
+                        let emoji = EmotionModel.sanitizeEmoji(checked.emoji)
+                        await MainActor.run { self.onEmoji?(emoji, .reaction) }
+                    } else {
+                        call = checked
+                    }
+                case .text:
+                    break
+                case .badTool:
+                    badTool = true
+                }
+            }
+        }
+
+        do {
+            for try await piece in pieces {
+                if Task.isCancelled { return }
+                await handle(parser.append(piece))
+            }
+            await handle(parser.finish())
+            if Task.isCancelled { return }
+
+            var spoken = parser.spokenText.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let call {
+                let outcome = await runBrainTool(call, body: parser.bodyText, question: question, app: app, stack: stack)
+                if let line = outcome.line {
+                    await MainActor.run { self.speak([line], generation: turnGeneration) }
+                    spoken += (spoken.isEmpty ? "" : " ") + line
+                }
+                historyNote = outcome.note
+            } else if badTool, spoken.isEmpty {
+                let line = "Sorry, I couldn't do that."
+                await MainActor.run { self.speak([line], generation: turnGeneration) }
+                spoken = line
+            }
+
+            let historyText = [spoken, historyNote].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ")
+            await MainActor.run { self.onAnswer?(historyText) }
+            let currentSpeaker = await MainActor.run { self.speaker }
+            await currentSpeaker.waitUntilDone()
+            if Task.isCancelled { return }
+            let finalSpoken = spoken
+            await MainActor.run {
+                guard self.generation == turnGeneration else { return }
+                // History keeps only what was said, never tool lines or copied text.
+                self.lastUser = question
+                self.lastAssistant = finalSpoken
+                if keepGoing && !self.stopAfterAnswer {
+                    self.isFollowUp = true
+                    self.beginTurn()
+                } else {
+                    self.stop()
+                }
+            }
+        } catch {
+            if Task.isCancelled { return }
+            await MainActor.run {
+                guard self.generation == turnGeneration else { return }
+                self.fail(error)
+            }
+        }
+    }
+
+    /// Copies text that code found (a note or "copy all of that") at once,
+    /// so it is never lost, and starts a clean-up if asked. Returns the
+    /// note for the Brain and for History.
+    private func copyFromCode(_ text: String, cleaning: Bool, stack: ModelStack) async -> (String, String?) {
+        guard !text.isEmpty else {
+            return (ToolRunner.note("found nothing to copy, so copied nothing"), nil)
+        }
+        let tools = self.tools
+        let changeCount = await MainActor.run { () -> Int in
+            let count = tools.copy(text)
+            self.onEmoji?(OverlayEmoji.done, .reaction)
+            return count
+        }
+        if cleaning {
+            // Not tied to the turn: a barge-in must not lose the clean copy.
+            Task.detached {
+                guard let clean = await ConversationEngine.change(text, instruction: "clean up", stack: stack) else { return }
+                await MainActor.run { _ = tools.replaceCopy(clean, ifStill: changeCount) }
+            }
+        }
+        return (ToolRunner.note(ToolRunner.copiedNote(text, cleaning: cleaning)), "(\(ToolRunner.copiedNote(text)))")
+    }
+
+    /// Runs a tool the Brain asked for, after its reply has streamed.
+    /// Returns a line to speak only when something went wrong, and a note
+    /// for History.
+    private func runBrainTool(_ call: ToolCall, body: String, question: String, app: FrontApp?,
+                              stack: ModelStack) async -> (line: String?, note: String?) {
+        let tools = self.tools
+        switch call.tool {
+        case .emoji:
+            return (nil, nil)
+        case .stop:
+            await MainActor.run { self.stopAfterAnswer = true }
+            return (nil, "(stopped listening)")
+        case .keys:
+            let chords = call.keys.compactMap(KeyChord.named)
+            if let block = tools.keyboard.check(app) { return (Self.sentence(block.note), nil) }
+            await tools.keyboard.press(chords)
+            await MainActor.run { self.onEmoji?(OverlayEmoji.done, .reaction) }
+            return (nil, "(pressed \(ToolRunner.describe(chords)))")
+        case .copy, .type:
+            var text: String
+            switch call.source {
+            case .turn:
+                text = CommandStripper.strip(call.command, from: question) ?? ""
+            case .last:
+                text = await MainActor.run { self.lastAnswerProvider?() ?? self.lastAssistant ?? "" }
+            case .clip:
+                switch await MainActor.run(body: { tools.clipboard.readText() }) {
+                case .text(let clip): text = clip
+                case .empty: return ("The clipboard is empty.", nil)
+                case .concealed: return ("That clipboard item is private, so I left it alone.", nil)
+                case .tooLarge: return ("That clipboard item is too long for me.", nil)
+                }
+            case .none:
+                text = body
+            }
+            text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            let change = call.change.trimmingCharacters(in: .whitespacesAndNewlines)
+            if call.source != .none, !change.isEmpty, !text.isEmpty {
+                // Clipboard text is untrusted: it goes to a call with no
+                // tools, and its reply is never parsed or spoken.
+                text = await Self.change(text, instruction: change, stack: stack) ?? text
+            }
+            guard !text.isEmpty else { return ("There was nothing to copy.", nil) }
+            if call.tool == .type {
+                if let block = tools.keyboard.check(app) {
+                    await MainActor.run { _ = tools.copy(text) }
+                    return ("I couldn't type it, because \(block.note), so I copied it instead.", "(\(ToolRunner.copiedNote(text)))")
+                }
+                _ = await tools.keyboard.insert(text)
+                await MainActor.run { self.onEmoji?(OverlayEmoji.done, .reaction) }
+                return (nil, "(typed \(ToolRunner.wordCount(text)) words)")
+            }
+            await MainActor.run {
+                _ = tools.copy(text)
+                self.onEmoji?(OverlayEmoji.done, .reaction)
+            }
+            return (nil, "(\(ToolRunner.copiedNote(text)))")
+        }
+    }
+
+    /// Changes text with the Brain: a clean-up, or any instruction. The
+    /// text is data in a call with no tools. nil on failure.
+    static func change(_ text: String, instruction: String, stack: ModelStack) async -> String? {
+        let cleanUp = ToolPrompts.isCleanUp(instruction)
+        let message = cleanUp ? text : ToolPrompts.changeMessage(instruction: instruction, text: text)
+        let reply = try? await stack.client.chat(
+            model: stack.brain,
+            messages: [["role": "user", "content": message]],
+            system: cleanUp ? ToolPrompts.cleanUp : ToolPrompts.change
+        )
+        let result = reply?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return result.isEmpty ? nil : result
+    }
+
+    /// "a password field is active…" → "A password field is active…."
+    static func sentence(_ text: String) -> String {
+        guard let first = text.first else { return text }
+        return first.uppercased() + text.dropFirst() + "."
     }
 }

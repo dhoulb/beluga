@@ -1,0 +1,208 @@
+import Foundation
+
+// MARK: - Words
+
+/// Splits text into lower-case words, keeping apostrophes ("that's").
+func spokenWords(_ text: String) -> [String] {
+    text.lowercased()
+        .replacingOccurrences(of: "’", with: "'")
+        .split { !$0.isLetter && !$0.isNumber && $0 != "'" }
+        .map(String.init)
+}
+
+// MARK: - Code intents
+
+/// What a dictated note is for.
+public enum NoteKind: Equatable {
+    /// Copy the words as they are.
+    case copy
+    /// Tidy the words, then copy.
+    case cleanUp
+}
+
+/// Where a copy takes its text from.
+public enum TextSource: String, Equatable {
+    /// What the user said this turn, without the command words.
+    case turn
+    /// Beluga's last answer.
+    case last
+    /// The clipboard.
+    case clip
+    /// Nothing: the Brain writes new text.
+    case none
+}
+
+/// A command that code recognises with no model.
+public enum CodeIntent: Equatable {
+    case none
+    /// "Copy this…", "take a note…": the words after it are a note.
+    case startDictation(NoteKind, command: String)
+    /// "…copy all of that": copy what came before the command.
+    case copyBack(source: TextSource, command: String)
+    /// "Stop listening".
+    case stop(command: String)
+    /// "Press enter".
+    case keys([KeyChord], command: String)
+}
+
+// MARK: - Command matcher
+
+/// Finds tool commands in a transcript with plain rules (under 1 ms), so the
+/// common commands need no model, and dictation starts before the turn
+/// rules can mistake "copy this" for a request.
+public enum CommandMatcher {
+    /// Phrases that start a note. The words after them are the note.
+    /// Longest first, so "can you copy this to my clipboard" wins over "copy this".
+    static let dictationStarts: [(phrase: String, kind: NoteKind)] = [
+        ("clean this up and copy it to my clipboard", .cleanUp),
+        ("clean this up and copy it", .cleanUp),
+        ("clean this up and copy", .cleanUp),
+        ("tidy this up and copy it", .cleanUp),
+        ("clean up and copy this", .cleanUp),
+        ("tidy up and copy this", .cleanUp),
+        ("can you copy this to my clipboard", .copy),
+        ("could you copy this to my clipboard", .copy),
+        ("please copy this to my clipboard", .copy),
+        ("copy this to my clipboard", .copy),
+        ("copy this to the clipboard", .copy),
+        ("copy the following", .copy),
+        ("can you copy this", .copy),
+        ("could you copy this", .copy),
+        ("please copy this", .copy),
+        ("copy this", .copy),
+        ("can you take a note", .copy),
+        ("take a note", .copy),
+        ("make a note", .copy),
+        ("take this down", .copy),
+        ("note this down", .copy)
+    ]
+
+    /// Phrases that end a note when they are its last words.
+    static let dictationEnds = [
+        "end of note", "end note", "end copy", "that's it", "thats it", "that is it",
+        "done", "and copy", "copy that", "stop dictation"
+    ]
+
+    /// Phrases at the end of a turn that copy what came before.
+    static let copyBacks: [(phrase: String, source: TextSource)] = [
+        ("copy your last answer to my clipboard", .last),
+        ("copy your last answer", .last),
+        ("copy your answer", .last),
+        ("copy what you said", .last),
+        ("copy all of that to my clipboard", .turn),
+        ("copy all that to my clipboard", .turn),
+        ("copy that to my clipboard", .turn),
+        ("copy that to the clipboard", .turn),
+        ("copy it to my clipboard", .turn),
+        ("copy all of that", .turn),
+        ("copy all that", .turn),
+        ("copy everything i said", .turn)
+    ]
+
+    /// Phrases that stop listening when they are the whole turn, or end it.
+    static let stops = [
+        "stop listening", "end listening", "you can stop listening", "that's all thanks",
+        "that's all thank you", "thats all thanks", "goodbye beluga", "bye beluga"
+    ]
+
+    /// Words that make a tool request possible, so the Brain gets the short
+    /// tool hint. Turns without them carry no tool text at all.
+    static let toolWords: Set<String> = ["copy", "copied", "clipboard", "paste", "type", "insert", "press", "listening"]
+
+    /// Words that may come before a dictation start ("Hey, can you just copy this…").
+    static let politeWords: Set<String> = ["can", "could", "would", "you", "please", "just", "now", "and", "also", "then"]
+
+    /// True if the transcript might ask for a tool.
+    public static func mentionsTool(_ text: String) -> Bool {
+        !toolWords.isDisjoint(with: spokenWords(text))
+    }
+
+    /// Words that start a question about a command ("how do I copy…"), which
+    /// must never run a tool.
+    static let questionStarts: Set<String> = ["how", "what", "why", "where", "when", "who", "which", "does", "do", "is", "are"]
+
+    /// A dictation start in the first part of the turn (after any wake word
+    /// or filler), not inside a question.
+    public static func dictationStart(in text: String, names: [String] = ["beluga"]) -> (kind: NoteKind, command: String)? {
+        let words = spokenWords(text)
+        let skip = leadingSkip(words, names: names)
+        let rest = Array(words.dropFirst(skip))
+        if let first = rest.first, questionStarts.contains(first) { return nil }
+        // The start phrase must come within the first few words ("Hey, can
+        // you copy this…", "OK so take a note…").
+        // The start phrase must open the turn, after only polite words, so
+        // "I want to copy this file to the server" is not a note.
+        for (phrase, kind) in dictationStarts {
+            let target = spokenWords(phrase)
+            if let index = find(target, in: rest), index <= 3, rest[..<index].allSatisfy(politeWords.contains) {
+                return (kind, phrase)
+            }
+        }
+        return nil
+    }
+
+    /// The end phrase if the note ends with one, else nil.
+    public static func dictationEnd(in text: String) -> String? {
+        let words = spokenWords(text)
+        for phrase in dictationEnds {
+            let target = spokenWords(phrase)
+            if words.count > target.count, Array(words.suffix(target.count)) == target {
+                return phrase
+            }
+        }
+        return nil
+    }
+
+    /// Plain rules for commands that code can run with no model. Checked on
+    /// each pause and at the end of a turn, in normal mode.
+    public static func match(_ text: String, names: [String] = ["beluga"]) -> CodeIntent {
+        let words = spokenWords(text)
+        let rest = Array(words.dropFirst(leadingSkip(words, names: names)))
+        guard !rest.isEmpty else { return .none }
+        if let start = dictationStart(in: text, names: names) {
+            return .startDictation(start.kind, command: start.command)
+        }
+        if let first = rest.first, questionStarts.contains(first) { return .none }
+        for phrase in stops {
+            let target = spokenWords(phrase)
+            let atEnd = rest.count > target.count && Array(rest.suffix(target.count)) == target && rest.count <= target.count + 3
+            // "Don't stop listening" is not a stop.
+            let negated = atEnd && ["don't", "dont", "not", "never"].contains(rest[rest.count - target.count - 1])
+            if rest == target || (atEnd && !negated) {
+                return .stop(command: phrase)
+            }
+        }
+        for (phrase, source) in copyBacks {
+            let target = spokenWords(phrase)
+            guard rest.count >= target.count, Array(rest.suffix(target.count)) == target else { continue }
+            // "Copy all of that" with nothing before it copies nothing this
+            // turn: leave it to the Brain (it may mean the last answer).
+            if source == .turn, rest.count == target.count { return .copyBack(source: .last, command: phrase) }
+            return .copyBack(source: source, command: phrase)
+        }
+        if let keys = KeyChord.spokenKeys(rest) {
+            return .keys(keys.chords, command: keys.command)
+        }
+        return .none
+    }
+
+    /// How many leading words are fillers or the wake word ("hey beluga, …").
+    static func leadingSkip(_ words: [String], names: [String]) -> Int {
+        let nameWords = Set(names.flatMap { WakeWord.words(in: $0) })
+        var count = 0
+        while count < words.count - 1,
+              WakeWord.fillers.contains(words[count]) || nameWords.contains(words[count]) || ["ok", "okay", "so", "right"].contains(words[count]) {
+            count += 1
+        }
+        return count
+    }
+
+    /// The index of `target` as a run of words in `words`, or nil.
+    static func find(_ target: [String], in words: [String]) -> Int? {
+        guard !target.isEmpty, words.count >= target.count else { return nil }
+        for index in 0...(words.count - target.count) where Array(words[index..<index + target.count]) == target {
+            return index
+        }
+        return nil
+    }
+}

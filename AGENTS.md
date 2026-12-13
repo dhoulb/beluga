@@ -85,6 +85,13 @@ app/
     VoiceAssistantView.swift   SettingsView, ModelsView, BelugaWindows (opens and reuses the windows)
     History.swift              HistoryEntry, HistoryStore (last 500 turns in Beluga/history.json)
     HistoryView.swift          History window: turns with Copy buttons, Clear all
+    Tools/
+      CommandMatcher.swift     Phrase rules: dictation start/end, copy back, stop, keys; tool words (pure, tested)
+      CommandStripper.swift    Removes command words from the user's text; note body; tidy (pure, tested)
+      KeyChord.swift           Allowed key chords and spoken key commands (pure, tested)
+      BrainStream.swift        ToolCall (JSON tool line) and BrainStreamParser (tool line, spoken lines, --- text)
+      ToolRunner.swift         TurnPlan (what code does at the end of a turn), ToolRunner (copy, checks, notes)
+      SystemActions.swift      Clipboard, FrontApp, SystemKeyboard (CGEvent keys, Accessibility insert, paste fallback)
     Runners/
       OpenAICompatibleClient.swift  /v1 chat (plain, streamed, JSON schema), transcriptions, speech; RunnerError
       ModelRunner.swift        RunnerKind, RunnerModel, ModelCapability, ModelRunner protocol, ModelClassifier
@@ -173,7 +180,12 @@ Notes:
 7. **Wake word** (`WakeWordListener`, `VoiceAssistantModel.updateWakeListening`): while "Listen for wake word" is on and no conversation runs, its own `AVAudioEngine` watches levels (a `PauseDetector` with a threshold that follows the room's noise floor). Each burst of speech (with 0.5 s pre-roll) is transcribed once by Parakeet or Whisper (`WakeWord.model`: the Listening choice if it is one, else the Automatic pick), on the first short pause or after 1.6 s, and `WakeWord.matches` checks that it starts with the word. On a match the conversation starts with `start(wakeAudio:)`: the transcriber's microphone starts first, then `takeAudio()` stops the listener and the burst becomes the start of the first turn (`beginTurnRecording(preRoll:)`), so no words are lost. The hotkey stops the listener before it starts a conversation; it restarts when the conversation ends. Only the microphone permission is asked, when the setting is turned on. With no Parakeet or Whisper downloaded, Settings says so. `--wake-test <file>` listens without changing the setting, lets one conversation run, and quits.
 8. Each turn logs its timings to `os.Logger` (subsystem `ai.beluga.app`, category `latency`): `log stream --predicate 'subsystem == "ai.beluga.app" AND category == "latency"'`.
 9. Callbacks (`onPhaseChange`, `onEmoji`, `onError`) update `pipelineStatus`, `currentStatusEmoji` and `overlay` on the model.
-10. History: `onHeard` fires with the final words before the Brain answers (`HistoryStore.addTurn`), `onAnswer` with the full answer once it has streamed (`setAnswer`), and `conversationFailed` adds the error (`setError`). A barge-in keeps the words but not the cut-off answer.
+10. **Tools** (`Sources/Library/Tools/`). Only code acts; models only suggest, and every suggestion is checked against the user's words (`ToolRunner.validate`).
+    - On each pause `handleCommands()` runs `CommandMatcher` (under 1 ms) before the emotion model. A dictation start ("copy this…", "take a note…", "clean this up and copy it…" in the first words, after only the wake word, fillers and polite words) sets `dictation`: the notch shows ✍️, the emotion model and draft stop, the turn rules are ignored, and the turn ends on an end phrase ("done", "that's it"), the hotkey, Stop listening or `setNoteSilence` (2 s if `noteLooksFinished`, else 4 s, set on `detector.timings`, independent of the settings). "…copy all of that", "stop listening" and "press enter" end the turn at once.
+    - At the end of the turn `TurnPlan.decide` picks: a note, a copy back (this turn without the command words, or the last answer from `lastAnswerProvider`), stop, keys, or a Brain answer. Code runs the first four with no model and gives the Brain a short note (`ToolRunner.note`, about 15 tokens) so it writes the spoken line. Clean-up copies the raw note first, then a detached call replaces it only if the clipboard `changeCount` is unchanged.
+    - A Brain answer gets `ToolPrompts.hint` (about 50 tokens, added to the user message) only when `CommandMatcher.mentionsTool`; other turns carry no tool text, and drafts are skipped for tool-word turns. `BrainStreamParser` reads the reply: a normal answer is spoken as before; a first line starting with `{` is a tool line (`{"t":"copy|type|keys|stop|emoji","s":"turn|last|clip|none","c":"…","x":"…","k":[…],"e":"…"}`), then spoken lines, then optionally `---` and text that is never spoken. Emoji runs at once; other tools run after the stream (`runBrainTool`).
+    - Safety: clipboard text and changes go to a separate call with no tools (`ConversationEngine.change`), whose output is never parsed as a tool. Concealed or transient clipboard items are refused; reads stop at 20,000 characters. Typing and keys need Accessibility (asked on first use), the same front app as at the turn start (`FrontApp`), and no secure input. Keys come only from `KeyChord.allowed`, must be named in the user's words, at most 3 a turn and 1 in a terminal. Typing uses the Accessibility selected-text attribute, else ⌘V with the clipboard put back.
+11. History: `onHeard` fires with the final words before the Brain answers (`HistoryStore.addTurn`), `onAnswer` with the full answer once it has streamed (`setAnswer`), and `conversationFailed` adds the error (`setError`). A barge-in keeps the words but not the cut-off answer.
 
 Main thread rule: `ConversationEngine`, `LiveTranscriber`, the speakers and `ModelSetup` are used from the main queue. Audio and Speech callbacks hop to main. Async work hops back with `MainActor.run`. A `generation` counter drops results from cancelled turns.
 
@@ -198,6 +210,7 @@ Main thread rule: `ConversationEngine`, `LiveTranscriber`, the speakers and `Mod
   - `ModelCatalogTests.swift`: catalog models always listed, labels, delete, choices per role, matching, Hugging Face URLs, `ModelSetup` selections and persistence per runner, `makeStack()`.
   - `ConversationTests.swift`: emotion parsing and emoji check, `PauseDetector`, `SentenceSplitter`, prompts.
   - `HistoryTests.swift`: add, answer, error, limit, clear, save and load.
+  - `ToolTests.swift`: phrase rules, key chords, command stripping, tool line parsing, the Brain stream parser, validation, turn plans, clean-up replace (with `FakeClipboard` and `FakeKeyboard`).
   - `HotKeyTests.swift`: hotkey display string, modifier encoding, validity, persistence, "already in use".
   - `BuiltInModelTests.swift`: built-ins always listed, labels, Kokoro and Mac voice names, voice options per provider, speed, speech body, whisper.cpp arguments and output, llama.cpp version check.
   - `TestHelpers.swift`: `FakeRunner`, `makeTestDefaults()`, `ModelSetup.forTesting()`, `VoiceAssistantModel.forTesting()`. Always use them in tests.

@@ -1,0 +1,303 @@
+import XCTest
+@testable import VoiceAssistantLibrary
+
+// MARK: - Fakes
+
+/// A clipboard in memory. Never touches the real one.
+final class FakeClipboard: Clipboard {
+    var text: String?
+    var concealed = false
+    private(set) var changeCount = 0
+
+    func readText() -> ClipboardRead {
+        if concealed { return .concealed }
+        guard let text, !text.isEmpty else { return .empty }
+        return text.count > SystemClipboard.maxRead ? .tooLarge : .text(text)
+    }
+
+    @discardableResult
+    func write(_ text: String, transient: Bool) -> Int {
+        self.text = text
+        changeCount += 1
+        return changeCount
+    }
+
+    func snapshot() -> [[String: Data]] {
+        guard let text else { return [] }
+        return [["public.utf8-plain-text": Data(text.utf8)]]
+    }
+
+    func restore(_ items: [[String: Data]]) {
+        text = items.first?["public.utf8-plain-text"].map { String(decoding: $0, as: UTF8.self) }
+        changeCount += 1
+    }
+}
+
+/// A keyboard that records what it was asked to do.
+final class FakeKeyboard: KeyboardActions {
+    var block: ActionBlock?
+    private(set) var pressed: [KeyChord] = []
+    private(set) var inserted: [String] = []
+
+    func check(_ app: FrontApp?) -> ActionBlock? { block }
+    func press(_ chords: [KeyChord]) async { pressed += chords }
+    func insert(_ text: String) async -> Bool {
+        inserted.append(text)
+        return true
+    }
+}
+
+// MARK: - Command matcher
+
+final class CommandMatcherTests: XCTestCase {
+    func testDictationStartAfterWakeWordAndPoliteWords() {
+        let start = CommandMatcher.dictationStart(in: "Hey Beluga, can you copy this to my clipboard? Hey George, how's the wife?")
+        XCTAssertEqual(start?.kind, .copy)
+        XCTAssertEqual(start?.command, "can you copy this to my clipboard")
+    }
+
+    func testTakeANoteAndCleanUpStartDictation() {
+        XCTAssertEqual(CommandMatcher.dictationStart(in: "Take a note, buy milk")?.kind, .copy)
+        XCTAssertEqual(CommandMatcher.dictationStart(in: "Make a note: call Sam")?.kind, .copy)
+        XCTAssertEqual(CommandMatcher.dictationStart(in: "Clean this up and copy it, um so the meeting is Tuesday")?.kind, .cleanUp)
+    }
+
+    func testCopyThisInsideASentenceIsNotDictation() {
+        XCTAssertNil(CommandMatcher.dictationStart(in: "I want to copy this file to the server"))
+        XCTAssertNil(CommandMatcher.dictationStart(in: "How do I copy this?"))
+    }
+
+    func testDictationEnd() {
+        XCTAssertEqual(CommandMatcher.dictationEnd(in: "buy milk and eggs, done"), "done")
+        XCTAssertEqual(CommandMatcher.dictationEnd(in: "buy milk. That's it."), "that's it")
+        XCTAssertNil(CommandMatcher.dictationEnd(in: "done"))
+        XCTAssertNil(CommandMatcher.dictationEnd(in: "buy milk"))
+    }
+
+    func testCopyBackAtTheEnd() {
+        XCTAssertEqual(CommandMatcher.match("Meeting moved to Thursday, bring the slides, copy all of that"),
+                       .copyBack(source: .turn, command: "copy all of that"))
+        XCTAssertEqual(CommandMatcher.match("Copy your last answer"), .copyBack(source: .last, command: "copy your last answer"))
+        // Nothing before the command: it means the last answer.
+        XCTAssertEqual(CommandMatcher.match("Copy all of that"), .copyBack(source: .last, command: "copy all of that"))
+    }
+
+    func testStop() {
+        XCTAssertEqual(CommandMatcher.match("Stop listening"), .stop(command: "stop listening"))
+        XCTAssertEqual(CommandMatcher.match("Beluga, stop listening"), .stop(command: "stop listening"))
+        XCTAssertEqual(CommandMatcher.match("Thanks, you can stop listening"), .stop(command: "stop listening"))
+        XCTAssertEqual(CommandMatcher.match("Don't stop listening"), .none)
+        XCTAssertEqual(CommandMatcher.match("Why did you stop listening"), .none)
+    }
+
+    func testKeys() {
+        let enter = KeyChord.named("return")!
+        let tab = KeyChord.named("tab")!
+        XCTAssertEqual(CommandMatcher.match("Press enter"), .keys([enter], command: "press enter"))
+        XCTAssertEqual(CommandMatcher.match("hit tab then enter"), .keys([tab, enter], command: "hit tab then enter"))
+        XCTAssertEqual(CommandMatcher.match("Select all"), .keys([KeyChord.named("cmd+a")!], command: "select all"))
+        XCTAssertEqual(CommandMatcher.match("press tab tab tab tab"), .none)
+        XCTAssertEqual(CommandMatcher.match("press the big red button"), .none)
+    }
+
+    func testMentionsTool() {
+        XCTAssertTrue(CommandMatcher.mentionsTool("Can you copy that"))
+        XCTAssertTrue(CommandMatcher.mentionsTool("type a birthday message"))
+        XCTAssertFalse(CommandMatcher.mentionsTool("What's the weather like?"))
+    }
+}
+
+// MARK: - Key chords
+
+final class KeyChordTests: XCTestCase {
+    func testNamedAndAliases() {
+        XCTAssertEqual(KeyChord.named("enter")?.name, "return")
+        XCTAssertEqual(KeyChord.named("⌘A")?.name, "cmd+a")
+        XCTAssertEqual(KeyChord.named("Escape")?.keyCode, 53)
+    }
+
+    func testDangerousChordsDoNotExist() {
+        XCTAssertNil(KeyChord.named("cmd+q"))
+        XCTAssertNil(KeyChord.named("cmd+w"))
+        XCTAssertNil(KeyChord.named("cmd+tab"))
+    }
+
+    func testIsNamed() {
+        XCTAssertTrue(KeyChord.named("return")!.isNamed(in: "please press enter"))
+        XCTAssertFalse(KeyChord.named("cmd+a")!.isNamed(in: "press enter"))
+    }
+}
+
+// MARK: - Command stripper
+
+final class CommandStripperTests: XCTestCase {
+    func testStripsCommandInTheMiddle() {
+        XCTAssertEqual(CommandStripper.strip("copy all of this", from: "Meeting moved to Thursday, copy all of this by the way, bring the slides"),
+                       "Meeting moved to Thursday, bring the slides")
+    }
+
+    func testStripsCommandAtTheEnd() {
+        XCTAssertEqual(CommandStripper.strip("copy all of that", from: "Meeting moved to Thursday, bring the slides, copy all of that"),
+                       "Meeting moved to Thursday, bring the slides")
+    }
+
+    func testStripMissingCommand() {
+        XCTAssertNil(CommandStripper.strip("copy all of that", from: "Hello there"))
+    }
+
+    func testNoteAfterStartWithoutEnd() {
+        XCTAssertEqual(CommandStripper.note(from: "Take a note, buy milk and eggs, done", start: "take a note", end: "done"),
+                       "Buy milk and eggs")
+        XCTAssertEqual(CommandStripper.note(from: "Hey Beluga, can you copy this to my clipboard? Hey George, how's the wife?",
+                                            start: "can you copy this to my clipboard"),
+                       "Hey George, how's the wife?")
+    }
+
+    func testTidy() {
+        XCTAssertEqual(CommandStripper.tidy(" , hello  there ,"), "Hello there")
+    }
+}
+
+// MARK: - Tool line and stream
+
+final class BrainStreamTests: XCTestCase {
+    func testParseShortKeys() {
+        XCTAssertEqual(ToolCall.parse(#"{"t":"copy","s":"last","c":"copy that"}"#),
+                       ToolCall(tool: .copy, source: .last, command: "copy that"))
+        XCTAssertEqual(ToolCall.parse(#"{"t":"copy","s":"clip","x":"add happy birthday after each line"}"#)?.change,
+                       "add happy birthday after each line")
+    }
+
+    func testParseFenceAndSingleKey() {
+        XCTAssertEqual(ToolCall.parse("```json\n{\"t\":\"keys\",\"k\":\"enter\"}\n```")?.keys, ["enter"])
+    }
+
+    func testParseRejectsBadLines() {
+        XCTAssertNil(ToolCall.parse("{oops"))
+        XCTAssertNil(ToolCall.parse(#"{"t":"delete"}"#))
+        XCTAssertNil(ToolCall.parse("Paris is the capital."))
+    }
+
+    private func run(_ pieces: [String]) -> (events: [BrainEvent], parser: BrainStreamParser) {
+        var parser = BrainStreamParser()
+        var events: [BrainEvent] = []
+        for piece in pieces { events += parser.append(piece) }
+        events += parser.finish()
+        return (events, parser)
+    }
+
+    private func spoken(_ events: [BrainEvent]) -> String {
+        events.compactMap { event -> String? in
+            if case .speak(let sentences) = event { return sentences.joined(separator: " ") }
+            return nil
+        }.joined(separator: " ")
+    }
+
+    func testNormalAnswerIsSpoken() {
+        let result = run(["Par", "is is the capital of France. ", "It is big."])
+        XCTAssertFalse(result.events.contains { if case .tool = $0 { return true } else { return false } })
+        XCTAssertTrue(spoken(result.events).contains("Paris is the capital of France."))
+        XCTAssertTrue(spoken(result.events).contains("It is big."))
+        XCTAssertEqual(result.parser.bodyText, "")
+    }
+
+    func testToolReplyIsNotSpoken() {
+        let result = run([#"{"t":"copy","s":"none"}"#, "\nCopied.\n---\nHappy birth", "day!"])
+        XCTAssertEqual(result.events.first, .tool(ToolCall(tool: .copy, source: .none)))
+        XCTAssertEqual(spoken(result.events), "Copied.")
+        XCTAssertEqual(result.parser.spokenText, "Copied.")
+        XCTAssertEqual(result.parser.bodyText, "Happy birthday!")
+    }
+
+    func testToolLineOnly() {
+        let result = run([#"{"t":"stop"}"#])
+        XCTAssertEqual(result.events, [.tool(ToolCall(tool: .stop))])
+    }
+
+    func testBadToolLine() {
+        let result = run(["{oops\n", "Sorry."])
+        XCTAssertEqual(result.events.first, .badTool)
+        XCTAssertEqual(spoken(result.events), "Sorry.")
+    }
+}
+
+// MARK: - Validation and plans
+
+final class ToolRunnerTests: XCTestCase {
+    func testCopyNeedsTheUserToAsk() {
+        let call = ToolCall(tool: .copy, source: .none)
+        XCTAssertNotNil(ToolRunner.validate(call, transcript: "Write a birthday message and copy it", app: nil))
+        XCTAssertNil(ToolRunner.validate(call, transcript: "Write a birthday message", app: nil))
+        XCTAssertNil(ToolRunner.validate(call, transcript: "What is copy and paste?", app: nil))
+    }
+
+    func testClipboardSourceNeedsTheWordClipboard() {
+        let call = ToolCall(tool: .copy, source: .clip, change: "split into lines")
+        XCTAssertNotNil(ToolRunner.validate(call, transcript: "Grab the clipboard, split it into lines and copy it back", app: nil))
+        XCTAssertNil(ToolRunner.validate(call, transcript: "Split it into lines and copy it", app: nil))
+    }
+
+    func testTypeNeedsTypeWords() {
+        let call = ToolCall(tool: .type, source: .none)
+        XCTAssertNotNil(ToolRunner.validate(call, transcript: "Type a nice birthday message", app: nil))
+        XCTAssertNil(ToolRunner.validate(call, transcript: "Tell me a nice birthday message", app: nil))
+    }
+
+    func testKeysMustBeNamedAndAllowed() {
+        XCTAssertNotNil(ToolRunner.validate(ToolCall(tool: .keys, keys: ["return"]), transcript: "press enter", app: nil))
+        XCTAssertNil(ToolRunner.validate(ToolCall(tool: .keys, keys: ["cmd+z"]), transcript: "press enter", app: nil))
+        XCTAssertNil(ToolRunner.validate(ToolCall(tool: .keys, keys: ["cmd+q"]), transcript: "press command q", app: nil))
+        let terminal = FrontApp(pid: 1, bundleID: "com.apple.Terminal", name: "Terminal")
+        XCTAssertNil(ToolRunner.validate(ToolCall(tool: .keys, keys: ["tab", "return"]), transcript: "press tab then enter", app: terminal))
+        XCTAssertNotNil(ToolRunner.validate(ToolCall(tool: .keys, keys: ["return"]), transcript: "press enter", app: terminal))
+    }
+
+    func testStopNeedsStopWords() {
+        XCTAssertNotNil(ToolRunner.validate(ToolCall(tool: .stop), transcript: "OK that's all", app: nil))
+        XCTAssertNil(ToolRunner.validate(ToolCall(tool: .stop), transcript: "Tell me a joke", app: nil))
+    }
+
+    func testEmojiIsAlwaysAllowed() {
+        XCTAssertNotNil(ToolRunner.validate(ToolCall(tool: .emoji, emoji: "🔥"), transcript: "Nice", app: nil))
+    }
+
+    func testReplaceCopyOnlyIfUnchanged() {
+        let clipboard = FakeClipboard()
+        let runner = ToolRunner(clipboard: clipboard, keyboard: FakeKeyboard())
+        let count = runner.copy("raw note")
+        XCTAssertTrue(runner.replaceCopy("Clean note.", ifStill: count))
+        XCTAssertEqual(clipboard.text, "Clean note.")
+        let second = runner.copy("raw again")
+        clipboard.write("user copied something else", transient: false)
+        XCTAssertFalse(runner.replaceCopy("Clean again.", ifStill: second))
+        XCTAssertEqual(clipboard.text, "user copied something else")
+    }
+
+    func testCopiedNote() {
+        XCTAssertEqual(ToolRunner.copiedNote("one"), "copied 1 word to the clipboard")
+        XCTAssertEqual(ToolRunner.copiedNote("buy milk now"), "copied 3 words to the clipboard")
+    }
+
+    func testPlans() {
+        XCTAssertEqual(TurnPlan.decide(final: "What's the weather?", dictation: nil, lastAnswer: nil), .answer(hint: false))
+        XCTAssertEqual(TurnPlan.decide(final: "I want to copy this file to the server", dictation: nil, lastAnswer: nil), .answer(hint: true))
+        XCTAssertEqual(TurnPlan.decide(final: "Take a note, buy milk, done", dictation: nil, lastAnswer: nil), .note(.copy, text: "Buy milk"))
+        XCTAssertEqual(TurnPlan.decide(final: "Take a note buy milk", dictation: (.copy, "take a note"), lastAnswer: nil), .note(.copy, text: "Buy milk"))
+        XCTAssertEqual(TurnPlan.decide(final: "Copy all of that", dictation: nil, lastAnswer: "Paris is the capital."),
+                       .copyBack(source: .last, text: "Paris is the capital."))
+        XCTAssertEqual(TurnPlan.decide(final: "Bring the slides, copy all of that", dictation: nil, lastAnswer: nil),
+                       .copyBack(source: .turn, text: "Bring the slides"))
+        XCTAssertEqual(TurnPlan.decide(final: "Stop listening", dictation: nil, lastAnswer: nil), .stop)
+        XCTAssertEqual(TurnPlan.decide(final: "Press enter", dictation: nil, lastAnswer: nil), .keys([KeyChord.named("return")!]))
+    }
+
+    func testNoteLooksFinished() {
+        XCTAssertTrue(ConversationEngine.noteLooksFinished("Buy milk."))
+        XCTAssertFalse(ConversationEngine.noteLooksFinished("Buy milk"))
+    }
+
+    func testHistoryWithoutToolNote() {
+        XCTAssertEqual(HistoryStore.withoutToolNote("Copied. (copied 3 words to the clipboard)"), "Copied.")
+        XCTAssertEqual(HistoryStore.withoutToolNote("Done."), "Done.")
+    }
+}

@@ -48,6 +48,22 @@ public final class HistoryStore: ObservableObject {
         }
     }
 
+    /// Beluga's newest answer, without the note on what a tool did
+    /// ("… (copied 42 words to the clipboard)"), for "copy your last answer".
+    public var lastSpokenAnswer: String? {
+        guard let answer = entries.first(where: { !($0.answer ?? "").isEmpty })?.answer else { return nil }
+        return Self.withoutToolNote(answer)
+    }
+
+    /// Removes a trailing "(…)" tool note.
+    public static func withoutToolNote(_ answer: String) -> String {
+        var text = answer.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.hasSuffix(")"), let open = text.range(of: " (", options: .backwards) ?? (text.hasPrefix("(") ? text.startIndex..<text.index(after: text.startIndex) : nil) {
+            text = String(text[..<open.lowerBound])
+        }
+        return text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     /// Saves what Beluga heard as a new turn. Returns its id.
     @discardableResult
     public func addTurn(heard: String, date: Date = Date()) -> UUID {

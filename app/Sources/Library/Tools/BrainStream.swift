@@ -1,0 +1,199 @@
+import Foundation
+
+// MARK: - Tool call
+
+/// A tool the Brain asked for, from the first line of its reply:
+/// `{"t":"copy","s":"turn","c":"copy all of that"}`. Short keys keep the
+/// tool hint and the reply small.
+public struct ToolCall: Equatable {
+    public enum Tool: String {
+        case copy, type, keys, stop, emoji
+    }
+
+    public var tool: Tool
+    /// Where the text comes from (copy and type).
+    public var source: TextSource
+    /// The user's command words, quoted exactly, so code can remove them.
+    public var command: String
+    /// A change to make to the text ("clean up"), or empty.
+    public var change: String
+    /// Keys to press, by `KeyChord` name.
+    public var keys: [String]
+    /// An emoji to show.
+    public var emoji: String
+
+    public init(tool: Tool, source: TextSource = .turn, command: String = "", change: String = "", keys: [String] = [], emoji: String = "") {
+        self.tool = tool
+        self.source = source
+        self.command = command
+        self.change = change
+        self.keys = keys
+        self.emoji = emoji
+    }
+
+    /// Parses a tool line. Accepts code fences and spaces around it. nil if
+    /// it is not a valid tool line.
+    public static func parse(_ line: String) -> ToolCall? {
+        var text = line.trimmingCharacters(in: .whitespacesAndNewlines)
+        text = text.replacingOccurrences(of: "```json", with: "").replacingOccurrences(of: "```", with: "")
+        text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let data = text.data(using: .utf8),
+              let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let name = (object["t"] ?? object["tool"]) as? String,
+              let tool = Tool(rawValue: name.lowercased()) else { return nil }
+        let source = ((object["s"] ?? object["source"]) as? String).flatMap { TextSource(rawValue: $0.lowercased()) } ?? .turn
+        let keys: [String]
+        if let list = (object["k"] ?? object["keys"]) as? [String] {
+            keys = list
+        } else if let one = (object["k"] ?? object["keys"]) as? String {
+            keys = [one]
+        } else {
+            keys = []
+        }
+        return ToolCall(
+            tool: tool,
+            source: source,
+            command: ((object["c"] ?? object["command"]) as? String) ?? "",
+            change: ((object["x"] ?? object["change"]) as? String) ?? "",
+            keys: keys,
+            emoji: ((object["e"] ?? object["emoji"]) as? String) ?? ""
+        )
+    }
+}
+
+// MARK: - Brain stream parser
+
+/// What a piece of the Brain's reply means.
+public enum BrainEvent: Equatable {
+    /// Sentences to speak.
+    case speak([String])
+    /// The reply began with a tool line.
+    case tool(ToolCall)
+    /// Text after a `---` line: for the clipboard or the cursor, never spoken.
+    case text(String)
+    /// The reply began like a tool line but it could not be read.
+    case badTool
+}
+
+/// Reads the Brain's streamed reply. A normal answer goes straight to the
+/// sentence splitter, so it is spoken exactly as soon as before. A reply
+/// whose first character is `{` (or a code fence) is a tool reply:
+///
+///     {"t":"copy","s":"turn","c":"copy all of that"}
+///     Copied.
+///     ---
+///     text for the clipboard or cursor (only for writing or changes)
+///
+/// The tool line and the text are never spoken.
+public struct BrainStreamParser {
+    private enum State { case start, answer, toolLine, spoken, text }
+    private var state = State.start
+    private var buffer = ""
+    private var splitter = SentenceSplitter()
+    /// Everything that was (or will be) spoken, for history.
+    public private(set) var spokenText = ""
+    /// The text after `---`.
+    public private(set) var bodyText = ""
+
+    public init() {}
+
+    public mutating func append(_ piece: String) -> [BrainEvent] {
+        var events: [BrainEvent] = []
+        var rest = piece
+        while !rest.isEmpty {
+            switch state {
+            case .start:
+                buffer += rest
+                rest = ""
+                let trimmed = buffer.drop { $0.isWhitespace }
+                guard let first = trimmed.first else { break }
+                if first == "{" || first == "`" {
+                    state = .toolLine
+                    rest = String(trimmed)
+                    buffer = ""
+                } else {
+                    state = .answer
+                    rest = String(trimmed)
+                    buffer = ""
+                }
+            case .answer:
+                spokenText += rest
+                let sentences = splitter.append(rest)
+                rest = ""
+                if !sentences.isEmpty { events.append(.speak(sentences)) }
+            case .toolLine:
+                buffer += rest
+                rest = ""
+                // A fenced line ends at the closing fence; a plain one at the newline.
+                if buffer.hasPrefix("`") {
+                    let fence = buffer.components(separatedBy: "```")
+                    guard fence.count >= 3 else { break }
+                    let line = fence[1]
+                    rest = fence.dropFirst(2).joined(separator: "```")
+                    buffer = ""
+                    events.append(Self.toolEvent(line))
+                    state = .spoken
+                } else if let newline = buffer.firstIndex(of: "\n") {
+                    let line = String(buffer[..<newline])
+                    rest = String(buffer[buffer.index(after: newline)...])
+                    buffer = ""
+                    events.append(Self.toolEvent(line))
+                    state = .spoken
+                }
+            case .spoken:
+                buffer += rest
+                rest = ""
+                while let newline = buffer.firstIndex(of: "\n") {
+                    let line = String(buffer[..<newline])
+                    buffer = String(buffer[buffer.index(after: newline)...])
+                    if line.trimmingCharacters(in: .whitespaces) == "---" {
+                        state = .text
+                        rest = buffer
+                        buffer = ""
+                        break
+                    }
+                    let spoken = line.trimmingCharacters(in: .whitespaces)
+                    if !spoken.isEmpty {
+                        spokenText += (spokenText.isEmpty ? "" : " ") + spoken
+                        events.append(.speak([spoken]))
+                    }
+                }
+            case .text:
+                bodyText += rest
+                events.append(.text(rest))
+                rest = ""
+            }
+        }
+        return events
+    }
+
+    /// The end of the reply: whatever is left.
+    public mutating func finish() -> [BrainEvent] {
+        var events: [BrainEvent] = []
+        switch state {
+        case .start:
+            let rest = buffer.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !rest.isEmpty { spokenText += rest; events.append(.speak([rest])) }
+        case .answer:
+            if let rest = splitter.flush() { events.append(.speak([rest])) }
+        case .toolLine:
+            // A reply that is only a tool line, with no newline.
+            events.append(Self.toolEvent(buffer))
+        case .spoken:
+            let rest = buffer.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !rest.isEmpty, rest != "---" {
+                spokenText += (spokenText.isEmpty ? "" : " ") + rest
+                events.append(.speak([rest]))
+            }
+        case .text:
+            break
+        }
+        buffer = ""
+        return events
+    }
+
+    static func toolEvent(_ line: String) -> BrainEvent {
+        if let call = ToolCall.parse(line) { return .tool(call) }
+        return .badTool
+    }
+}

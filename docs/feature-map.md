@@ -141,14 +141,18 @@ Last checked: 2026-12-13. The app builds and all 92 unit tests pass. The Models 
 
 ## Tools
 
-Beluga can act, not only talk. The Brain always knows the tools. When you ask for one, its streamed answer starts with a tool line (the tool and the command words), then the line to speak. Code runs the tool. Turns that use no tool get no extra delay. The command words are never copied or typed.
+Beluga can act, not only talk. Code finds the common commands with plain phrase rules and runs them with no model. Only turns that mention a tool word ("copy", "clipboard", "type", "press"…) give the Brain a short tool hint (about 50 tokens); other turns carry no tool text. With the hint, the Brain's reply may start with a JSON tool line, then the line to speak. Code checks every tool line against the user's own words before it acts. The command words are never copied or typed. The model writes what Beluga says ("Copied."), not the tool.
 
 | Feature | Status | Notes |
 | --- | --- | --- |
-| Tool framework: `BelugaTool`, registry, tool line in the Brain's stream, command stripping | Planned | Code in `Sources/Library/Tools/`; one small hook in `ConversationEngine` |
-| Copy to clipboard: "copy all of that", at the start, middle or end of the turn | Planned | Part of the first tool set. Copies your exact words, or Beluga's last answer, or your last turn. Says "Copied." and shows 📋 |
-| Clean up, then copy | Planned | The Brain tidies the text (punctuation, filler, paragraphs), then it is copied |
-| Read the clipboard, change it, put it back | Planned | "Split it into lines and add happy birthday after each line" |
-| Type at the cursor | Planned | "Write a nice birthday message to my friend". Pastes with ⌘V and restores the clipboard; needs Accessibility permission |
-| Press keys | Planned | "Press enter", "press tab". Fixed list of allowed keys; needs Accessibility permission |
-| Stop listening tool: "stop listening", "end listening" | Planned | Same as the menu's Stop listening. The fast model or a code phrase check can call it on the next pause; during dictation it copies the note first |
+| Tool framework: phrase rules, turn plan, tool line in the Brain's stream, command stripping, checks | Built | Code in `Sources/Library/Tools/`. History keeps the spoken line and a short note ("copied 42 words to the clipboard") |
+| Copy to clipboard: "copy all of that" at the end, middle or start of the turn; "copy your last answer" | Built | Copies at once, shows ✅ |
+| Dictation: "copy this…", "take a note…", "make a note…" | Built | Notch shows ✍️. Questions in the note do not end it. Ends on an end phrase ("done", "that's it"), the hotkey, Stop listening, or its own silence (2 s if the note looks finished, else 4 s), whatever "Respond after pauses" says |
+| Clean up, then copy | Built | The raw note is copied at once; the tidy version replaces it only if nothing else was copied since |
+| Read the clipboard, change it, put it back | Built | Clipboard text goes to a separate call with no tools, and is never spoken. Password-manager items are refused. Limit 20,000 characters |
+| Type at the cursor | Built | Accessibility insert, else paste and put the clipboard back. Only into the app that was in front when the turn started; never into password fields. Asks for Accessibility permission on first use |
+| Press keys | Built | "Press enter", "hit tab then enter", "select all", "undo". Fixed list of chords (no ⌘Q or ⌘W), at most 3 a turn, 1 in a terminal |
+| Stop listening tool: "stop listening", "end listening" | Built | Same as the menu's Stop listening |
+| Emoji tool | Built | The Brain may show one emoji |
+| "A bit more": add to or change a recent note or typed text | Planned | Next step after the Mac test. Code keeps a log of recent actions and picks the target; models only get the one line they need |
+| Edit the focused text box | Planned | Next step. Read the box with Accessibility, rewrite, select all and insert so ⌘Z works; ⌘A/⌘C fallback only in real text fields |

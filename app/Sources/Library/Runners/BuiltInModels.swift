@@ -258,7 +258,10 @@ public enum WhisperCpp {
         let output = Pipe()
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
-        return try await withCheckedThrowingContinuation { continuation in
+        // A cancelled turn stops the tool, so a long note's pauses never
+        // pile up whisper.cpp processes.
+        return try await withTaskCancellationHandler {
+          try await withCheckedThrowingContinuation { continuation in
             process.terminationHandler = { finished in
                 let data = output.fileHandleForReading.readDataToEndOfFile()
                 if finished.terminationStatus == 0 {
@@ -272,6 +275,9 @@ public enum WhisperCpp {
             } catch {
                 continuation.resume(throwing: RunnerError.failedToStart(runner: "whisper.cpp", detail: error.localizedDescription))
             }
+          }
+        } onCancel: {
+            if process.isRunning { process.terminate() }
         }
     }
 }

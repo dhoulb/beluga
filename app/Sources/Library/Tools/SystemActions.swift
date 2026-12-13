@@ -1,0 +1,204 @@
+import AppKit
+import ApplicationServices
+import Carbon.HIToolbox
+
+// MARK: - Clipboard
+
+/// What reading the clipboard gave.
+public enum ClipboardRead: Equatable {
+    case text(String)
+    case empty
+    /// A password manager marked it secret: never read.
+    case concealed
+    case tooLarge
+}
+
+/// The clipboard, behind a protocol so tests use a fake.
+public protocol Clipboard: AnyObject {
+    var changeCount: Int { get }
+    func readText() -> ClipboardRead
+    /// Writes plain text. `transient`: clipboard managers should not keep it.
+    /// Returns the new change count.
+    @discardableResult func write(_ text: String, transient: Bool) -> Int
+    /// Every item and type on the clipboard, to put back later.
+    func snapshot() -> [[String: Data]]
+    func restore(_ items: [[String: Data]])
+}
+
+/// The system clipboard.
+public final class SystemClipboard: Clipboard {
+    /// Longest clipboard text read for a change (about 5,000 words).
+    public static let maxRead = 20_000
+    static let concealed = NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")
+    static let transient = NSPasteboard.PasteboardType("org.nspasteboard.TransientType")
+
+    private let pasteboard: NSPasteboard
+
+    public init(pasteboard: NSPasteboard = .general) {
+        self.pasteboard = pasteboard
+    }
+
+    public var changeCount: Int { pasteboard.changeCount }
+
+    public func readText() -> ClipboardRead {
+        let types = pasteboard.types ?? []
+        if types.contains(Self.concealed) || types.contains(Self.transient) { return .concealed }
+        guard let text = pasteboard.string(forType: .string), !text.isEmpty else { return .empty }
+        return text.count > Self.maxRead ? .tooLarge : .text(text)
+    }
+
+    @discardableResult
+    public func write(_ text: String, transient: Bool) -> Int {
+        pasteboard.clearContents()
+        pasteboard.setString(text, forType: .string)
+        if transient { pasteboard.setData(Data(), forType: Self.transient) }
+        return pasteboard.changeCount
+    }
+
+    public func snapshot() -> [[String: Data]] {
+        (pasteboard.pasteboardItems ?? []).map { item in
+            var types: [String: Data] = [:]
+            for type in item.types {
+                if let data = item.data(forType: type) { types[type.rawValue] = data }
+            }
+            return types
+        }
+    }
+
+    public func restore(_ items: [[String: Data]]) {
+        pasteboard.clearContents()
+        let restored = items.map { types -> NSPasteboardItem in
+            let item = NSPasteboardItem()
+            for (type, data) in types { item.setData(data, forType: NSPasteboard.PasteboardType(type)) }
+            return item
+        }
+        if !restored.isEmpty { pasteboard.writeObjects(restored) }
+    }
+}
+
+// MARK: - Front app
+
+/// The app in front when a turn started. Typing and keys only go to it.
+public struct FrontApp: Equatable {
+    public let pid: pid_t
+    public let bundleID: String?
+    public let name: String
+
+    /// The front app now, if it is not Beluga.
+    public static func current() -> FrontApp? {
+        guard let app = NSWorkspace.shared.frontmostApplication,
+              app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return nil }
+        return FrontApp(pid: app.processIdentifier, bundleID: app.bundleIdentifier, name: app.localizedName ?? "the app")
+    }
+
+    /// Terminals run what is typed, so they get at most one key per turn.
+    public var isTerminal: Bool {
+        guard let bundleID else { return false }
+        return ["com.apple.Terminal", "com.googlecode.iterm2", "com.mitchellh.ghostty", "dev.warp.Warp-Stable",
+                "net.kovidgoyal.kitty", "io.alacritty", "com.github.wez.wezterm"].contains(bundleID)
+    }
+}
+
+// MARK: - Keyboard and typing
+
+/// Why Beluga would not type or press keys.
+public enum ActionBlock: Equatable {
+    /// Accessibility is off (Beluga asked macOS to show the prompt).
+    case noAccessibility
+    /// Another app is in front now, or Beluga is.
+    case appChanged
+    /// A password field or other secure input is active.
+    case secureInput
+    /// There was no app in front when the turn started.
+    case noApp
+
+    /// A short note for the Brain, which writes the spoken line.
+    public var note: String {
+        switch self {
+        case .noAccessibility: return "Beluga needs Accessibility permission for this; macOS is asking now"
+        case .appChanged: return "the app in front changed, so Beluga did not act"
+        case .secureInput: return "a password field is active, so Beluga did not act"
+        case .noApp: return "no app was in front"
+        }
+    }
+}
+
+/// Sends keys and text to the front app. A protocol so tests use a fake.
+public protocol KeyboardActions: AnyObject {
+    /// nil if it is safe to act on `app` now, else why not.
+    func check(_ app: FrontApp?) -> ActionBlock?
+    func press(_ chords: [KeyChord]) async
+    /// Puts text at the cursor. Returns false if it could not.
+    func insert(_ text: String) async -> Bool
+}
+
+/// The real keyboard: CGEvent keys and Accessibility text insert.
+public final class SystemKeyboard: KeyboardActions {
+    private let clipboard: Clipboard
+
+    public init(clipboard: Clipboard) {
+        self.clipboard = clipboard
+    }
+
+    public func check(_ app: FrontApp?) -> ActionBlock? {
+        guard let app else { return .noApp }
+        let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+        guard AXIsProcessTrustedWithOptions(options) else { return .noAccessibility }
+        guard FrontApp.current() == app else { return .appChanged }
+        if IsSecureEventInputEnabled() { return .secureInput }
+        return nil
+    }
+
+    /// Waits until the user has let go of ⇧⌘ (the hotkey), so a pasted ⌘V
+    /// is not read as ⇧⌘V. Gives up after 2 s.
+    func waitForModifiersUp() async {
+        let modifiers: CGEventFlags = [.maskShift, .maskCommand, .maskAlternate, .maskControl]
+        for _ in 0..<100 {
+            if CGEventSource.flagsState(.combinedSessionState).intersection(modifiers).isEmpty { return }
+            try? await Task.sleep(nanoseconds: 20_000_000)
+        }
+    }
+
+    public func press(_ chords: [KeyChord]) async {
+        await waitForModifiersUp()
+        for chord in chords {
+            post(keyCode: chord.keyCode, command: chord.command)
+            try? await Task.sleep(nanoseconds: 30_000_000)
+        }
+    }
+
+    private func post(keyCode: UInt16, command: Bool) {
+        let source = CGEventSource(stateID: .hidSystemState)
+        for down in [true, false] {
+            guard let event = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(keyCode), keyDown: down) else { continue }
+            event.flags = command ? .maskCommand : []
+            event.post(tap: .cghidEventTap)
+        }
+    }
+
+    public func insert(_ text: String) async -> Bool {
+        await waitForModifiersUp()
+        if insertWithAccessibility(text) { return true }
+        // Fallback: paste, then put the user's clipboard back.
+        let saved = clipboard.snapshot()
+        let ours = clipboard.write(text, transient: true)
+        post(keyCode: UInt16(kVK_ANSI_V), command: true)
+        try? await Task.sleep(nanoseconds: 300_000_000)
+        if clipboard.changeCount == ours { clipboard.restore(saved) }
+        return true
+    }
+
+    /// Sets the focused field's selected text, which types at the cursor
+    /// without touching the clipboard. False if the field does not allow it.
+    private func insertWithAccessibility(_ text: String) -> Bool {
+        let system = AXUIElementCreateSystemWide()
+        var focused: AnyObject?
+        guard AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &focused) == .success,
+              let element = focused else { return false }
+        let field = element as! AXUIElement
+        var settable: DarwinBoolean = false
+        guard AXUIElementIsAttributeSettable(field, kAXSelectedTextAttribute as CFString, &settable) == .success,
+              settable.boolValue else { return false }
+        return AXUIElementSetAttributeValue(field, kAXSelectedTextAttribute as CFString, text as CFString) == .success
+    }
+}
