@@ -104,6 +104,8 @@ public final class ConversationEngine {
     private var config: ConversationConfig
     /// When the last short pause and the last turn end happened (latency log).
     private var pauseAt: Date?
+    /// A Brain answer started on the last short pause (see `startDraft`).
+    private var draft: AnswerDraft?
     private var turnEndedAt: Date?
     private var stack: ModelStack?
     private var lastUser: String?
@@ -195,6 +197,7 @@ public final class ConversationEngine {
         answerTask?.cancel()
         emotionTask = nil
         answerTask = nil
+        dropDraft()
         speaker.stopNow()
         transcriber.stop()
         transcript = ""
@@ -209,6 +212,7 @@ public final class ConversationEngine {
         config = configProvider()
         detector.timings = config.timings
         detector.reset()
+        dropDraft()
         transcript = ""
         loudSince = nil
         turnStartTime = ProcessInfo.processInfo.systemUptime
@@ -242,6 +246,15 @@ public final class ConversationEngine {
         emotionTask = nil
 
         let liveText = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Use the answer started on the pause if it was for these same words.
+        var early: AnswerDraft?
+        if let draft, stack.listening == .mac, AnswerDraft.sameWords(draft.question, liveText) {
+            early = draft
+            self.draft = nil
+            latencyLog.log("Using the answer started on the pause")
+        } else {
+            dropDraft()
+        }
         transcriber.endRecognition()
         let recording = transcriber.endTurnRecording()
         guard !liveText.isEmpty || recording != nil else {
@@ -292,17 +305,13 @@ public final class ConversationEngine {
                 return
             }
 
-            var messages: [[String: String]] = []
-            if let lastUser = history.0, let lastAssistant = history.1 {
-                messages.append(["role": "user", "content": lastUser])
-                messages.append(["role": "assistant", "content": lastAssistant])
-            }
-            messages.append(["role": "user", "content": finalQuestion])
+            let messages = Self.brainMessages(question: finalQuestion, lastUser: history.0, lastAssistant: history.1)
+            let pieces = early?.stream ?? stack.client.streamChat(model: stack.brain, messages: messages, system: system)
 
             var splitter = SentenceSplitter()
             var answer = ""
             do {
-                for try await piece in stack.client.streamChat(model: stack.brain, messages: messages, system: system) {
+                for try await piece in pieces {
                     if Task.isCancelled { return }
                     answer += piece
                     let sentences = splitter.append(piece)
@@ -349,6 +358,40 @@ public final class ConversationEngine {
         } else {
             stop()
         }
+    }
+
+    // MARK: - Early answer
+
+    /// The Brain's messages: the last exchange, then the question.
+    static func brainMessages(question: String, lastUser: String?, lastAssistant: String?) -> [[String: String]] {
+        var messages: [[String: String]] = []
+        if let lastUser, let lastAssistant {
+            messages.append(["role": "user", "content": lastUser])
+            messages.append(["role": "assistant", "content": lastAssistant])
+        }
+        messages.append(["role": "user", "content": question])
+        return messages
+    }
+
+    /// On a short pause, starts the Brain on the words so far while the
+    /// emotion model decides whether the turn is over. If it is, the answer
+    /// is already on its way (about 0.25 s sooner); if not, it is dropped.
+    /// Only with Mac speech, whose live transcript is the final question.
+    private func startDraft() {
+        dropDraft()
+        guard config.detectEndOfTurn, let stack, stack.emotion != nil, stack.listening == .mac else { return }
+        let question = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !question.isEmpty else { return }
+        let messages = Self.brainMessages(question: question, lastUser: lastUser, lastAssistant: lastAssistant)
+        draft = AnswerDraft(
+            question: question,
+            source: stack.client.streamChat(model: stack.brain, messages: messages, system: config.mainPrompt)
+        )
+    }
+
+    private func dropDraft() {
+        draft?.cancel()
+        draft = nil
     }
 
     /// The user ended the turn but no words were heard: say so instead of
@@ -425,6 +468,8 @@ public final class ConversationEngine {
                 self.onEmoji?(result.emoji, .reaction)
                 if result.turn == .respond {
                     self.endTurn(byUser: false)
+                } else {
+                    self.dropDraft()
                 }
             }
         }
@@ -448,6 +493,7 @@ public final class ConversationEngine {
             if let event = detector.process(level: level, at: now) {
                 switch event {
                 case .speechStarted:
+                    dropDraft()
                     // The user is still going: drop any pending reaction.
                     generation += 1
                     emotionTask?.cancel()
@@ -455,6 +501,7 @@ public final class ConversationEngine {
                 case .shortPause:
                     pauseAt = Date()
                     runEmotionModel()
+                    startDraft()
                 case .longSilence:
                     endTurn(byUser: false)
                 }
@@ -483,5 +530,46 @@ public final class ConversationEngine {
     private func fail(_ error: Error) {
         stop()
         onError?(error)
+    }
+}
+
+// MARK: - Answer draft
+
+/// A Brain answer that started early. Its pieces are kept until the turn
+/// ends and reads `stream`; `cancel()` stops the request.
+final class AnswerDraft {
+    let question: String
+    let stream: AsyncThrowingStream<String, Error>
+    private let task: Task<Void, Never>
+
+    init(question: String, source: AsyncThrowingStream<String, Error>) {
+        self.question = question
+        var relay: AsyncThrowingStream<String, Error>.Continuation?
+        stream = AsyncThrowingStream { relay = $0 }
+        let output = relay!
+        task = Task {
+            do {
+                for try await piece in source {
+                    if Task.isCancelled { break }
+                    output.yield(piece)
+                }
+                output.finish()
+            } catch {
+                output.finish(throwing: error)
+            }
+        }
+    }
+
+    func cancel() {
+        task.cancel()
+    }
+
+    /// True if two transcripts have the same words, ignoring case and
+    /// punctuation (live recognition often adds a final "?").
+    static func sameWords(_ first: String, _ second: String) -> Bool {
+        func words(_ text: String) -> [String] {
+            text.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
+        }
+        return words(first) == words(second)
     }
 }

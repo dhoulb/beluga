@@ -135,3 +135,29 @@ final class PromptTests: XCTestCase {
         XCTAssertTrue(SystemPrompts.emotion.contains("💭"))
     }
 }
+
+final class AnswerDraftTests: XCTestCase {
+    func testSameWordsIgnoresCaseAndPunctuation() {
+        XCTAssertTrue(AnswerDraft.sameWords("what fruit has its seeds on the outside", "What fruit has its seeds on the outside?"))
+        XCTAssertFalse(AnswerDraft.sameWords("what fruit has its seeds", "What fruit has its seeds on the outside?"))
+    }
+
+    func testDraftKeepsPiecesUntilRead() async throws {
+        let source = AsyncThrowingStream<String, Error> { continuation in
+            continuation.yield("Straw")
+            continuation.yield("berries.")
+            continuation.finish()
+        }
+        let draft = AnswerDraft(question: "q", source: source)
+        try await Task.sleep(nanoseconds: 50_000_000)
+        var text = ""
+        for try await piece in draft.stream { text += piece }
+        XCTAssertEqual(text, "Strawberries.")
+    }
+
+    func testBrainMessagesIncludeTheLastExchange() {
+        let messages = ConversationEngine.brainMessages(question: "And Mars?", lastUser: "How far is the moon?", lastAssistant: "About 384,000 km.")
+        XCTAssertEqual(messages.map { $0["role"] }, ["user", "assistant", "user"])
+        XCTAssertEqual(messages.last?["content"], "And Mars?")
+    }
+}
