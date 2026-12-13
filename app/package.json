@@ -4,6 +4,7 @@
   "description": "Build script for Voice Assistant macOS application",
   "main": "build.ts",
   "scripts": {
+    "prebuild": "brew list whisper-cpp >/dev/null 2>&1 || brew install whisper-cpp",
     "build": "bun run build.ts",
     "test": "swift build"
   },
