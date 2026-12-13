@@ -97,3 +97,13 @@ To create a distributable .app bundle:
 2. Right-click the built app in Products folder
 3. Select "Show in Finder"
 4. Copy to Applications folder or package for distribution
+## Checking the UI without clicking
+
+Render the Settings window and each notch overlay state to PNG files, then quit:
+
+```bash
+./scripts/make-app.sh
+build/Beluga.app/Contents/MacOS/Beluga --snapshot /tmp/beluga-shots
+```
+
+This writes `settings.png` and `notch-listening/reaction/thinking/speaking.png`. It needs no screen-recording permission, so agents can use it to iterate on the UI.

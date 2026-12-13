@@ -47,6 +47,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Run as an ambient menu bar agent (no Dock icon)
         NSApp.setActivationPolicy(.accessory)
+        if let directory = Snapshot.directory() {
+            Snapshot.run(model: model, into: directory)
+            return
+        }
         notchOverlay = NotchOverlayController(model: model)
         print("Beluga application started")
     }

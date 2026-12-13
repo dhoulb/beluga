@@ -1,0 +1,83 @@
+import SwiftUI
+import AppKit
+import VoiceAssistantLibrary
+
+/// Renders the Settings window and each notch overlay state to PNG files,
+/// then quits. Lets the UI be checked without clicking or screen-recording
+/// permission:
+///
+///     build/Beluga.app/Contents/MacOS/Beluga --snapshot /tmp/beluga-shots
+///
+/// Windows are drawn with `cacheDisplay`, which renders real AppKit controls
+/// (SwiftUI's ImageRenderer draws Form controls as placeholders).
+enum Snapshot {
+    static func directory() -> URL? {
+        let args = ProcessInfo.processInfo.arguments
+        guard let index = args.firstIndex(of: "--snapshot") else { return nil }
+        let path = index + 1 < args.count ? args[index + 1] : NSTemporaryDirectory() + "beluga-snapshots"
+        return URL(fileURLWithPath: path, isDirectory: true)
+    }
+
+    static func run(model: VoiceAssistantModel, into directory: URL) {
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+
+        presentBelugaSettings(for: model)
+        after(1.0) {
+            if let window = NSApp.windows.first(where: { $0.title == "Beluga Settings" }) {
+                save(window, to: directory.appendingPathComponent("settings.png"))
+                window.close()
+            }
+            snapshotNotch(model: model, into: directory) {
+                print("Snapshots written to \(directory.path)")
+                NSApp.terminate(nil)
+            }
+        }
+    }
+
+    private static let notchStates: [(String, OverlayState)] = [
+        ("notch-listening", OverlayState(isVisible: true, emoji: OverlayEmoji.listening, motion: .listening, popCount: 0)),
+        ("notch-reaction", OverlayState(isVisible: true, emoji: "💀", motion: .reaction, popCount: 1)),
+        ("notch-thinking", OverlayState(isVisible: true, emoji: OverlayEmoji.thinking, motion: .thinking, popCount: 1)),
+        ("notch-speaking", OverlayState(isVisible: true, emoji: OverlayEmoji.speaking, motion: .speaking, popCount: 1)),
+    ]
+
+    private static func snapshotNotch(model: VoiceAssistantModel, into directory: URL, then done: @escaping () -> Void) {
+        guard let screen = NotchGeometry.preferredScreen() else { return done() }
+        let presentation = NotchPresentation()
+        presentation.geometry = NotchGeometry(screen: screen)
+        presentation.isExpanded = true
+
+        let panel = NotchPanel()
+        let hosting = NSHostingView(rootView: NotchView(model: model, presentation: presentation))
+        panel.contentView = hosting
+        panel.setFrame(presentation.geometry.panelFrame(on: screen), display: true)
+        // Draw on grey so the black shape's edges show in the PNG.
+        panel.backgroundColor = .systemGray
+        panel.orderFrontRegardless()
+
+        func step(_ index: Int) {
+            guard index < notchStates.count else {
+                panel.orderOut(nil)
+                return done()
+            }
+            let (name, state) = notchStates[index]
+            model.overlay = state
+            after(0.8) {
+                save(panel, to: directory.appendingPathComponent("\(name).png"))
+                step(index + 1)
+            }
+        }
+        step(0)
+    }
+
+    private static func save(_ window: NSWindow, to url: URL) {
+        guard let view = window.contentView?.superview ?? window.contentView,
+              let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        try? rep.representation(using: .png, properties: [:])?.write(to: url)
+    }
+
+    private static func after(_ seconds: Double, _ work: @escaping () -> Void) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
+    }
+}
