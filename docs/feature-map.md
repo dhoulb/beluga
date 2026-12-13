@@ -2,9 +2,9 @@
 
 The intended features of Beluga, and the status of each. Keep this file true: when a feature is added, changed or dropped, update this file in the same commit.
 
-Status values: **Working** (built and tested on a Mac), **Built** (code written, not yet checked on a Mac), **Stub** (shows in the UI, does nothing yet), **Planned** (agreed, no code yet).
+Status values: **Working** (checked on a Mac), **Built** (compiles and unit tests pass, not yet checked by real use), **Stub** (shows in the UI, does nothing yet), **Planned** (agreed, no code yet).
 
-Last checked: 2026-12-13.
+Last checked: 2026-12-13. The app builds and all 63 unit tests pass. A real spoken conversation has not been tested yet.
 
 ## Principles
 
@@ -26,6 +26,7 @@ Last checked: 2026-12-13.
 | Works without Ollama | Built | Model list stays "Automatic"; errors show in the menu, never crash |
 | `.app` bundle with icon, ad-hoc signed | Working | `scripts/make-app.sh` |
 | Global hotkey (Cmd+Shift+V) | Planned | Shown in Settings only |
+| `--snapshot` UI screenshots | Working | Renders Settings and the notch states to PNG, for checking UI without screen recording |
 
 ## Conversation (default mode)
 
@@ -57,7 +58,7 @@ Last checked: 2026-12-13.
 
 | Feature | Status | Notes |
 | --- | --- | --- |
-| Black panel drops down from the MacBook notch | Built | Spring animation; click-through; all Spaces |
+| Black panel drops down from the MacBook notch | Working | Shape and position checked with `--snapshot`; spring animation, click-through, all Spaces not yet checked live |
 | Pill under the menu bar on screens without a notch | Built | |
 | 👂 listening, slow pulse | Built | |
 | Reaction emoji pops in, then pulses slowly | Built | |
@@ -81,7 +82,7 @@ Last checked: 2026-12-13.
 | Feature | Status | Notes |
 | --- | --- | --- |
 | Main model "Automatic" | Built | Largest installed Gemma that is not tiny and not over 20 GB; else gemma → llama → qwen → first |
-| Emotion model "Automatic" | Built | `gemma3:1b`, then `gemma3:270m`, `qwen3.5:0.8b`, `granite4:1b`; else off |
+| Emotion model "Automatic" | Built | `gemma3:1b`, then `gemma3:270m`, `qwen3.5:0.8b`, `granite4:1b`; else off. Needs `ollama pull gemma3:1b` |
 | Pick any installed Ollama model for either role | Built | "Refresh models from Ollama" in Settings |
 | Emotion model "Off" | Built | |
 | Cloud providers (OpenAI-compatible) for the main model | Planned | Base URL, model, API key in the Keychain; clear warning that transcripts leave the Mac; emotion model stays local |
@@ -90,8 +91,8 @@ Last checked: 2026-12-13.
 
 | Feature | Status | Notes |
 | --- | --- | --- |
-| One full-width grouped form | Built | Replaced the thin `NavigationView` column |
-| Sections: Models, Speech, Listening, System instructions | Built | |
+| One full-width grouped form | Working | Replaced the thin `NavigationView` column; checked with `--snapshot` |
+| Sections: Models, Speech, Listening, System instructions | Working | |
 | Editable system instruction per model, with Reset | Built | Defaults in `SystemPrompts.swift` |
 | All settings saved between launches | Built | `UserDefaults` |
 | Mode: Conversation or Push to talk | Built | Conversation is the default |

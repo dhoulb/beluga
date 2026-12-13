@@ -28,7 +28,7 @@ Core requirements:
 
 Not built yet: a global hotkey (default Cmd+Shift+V).
 
-Real-time conversation: read `realtime_conversation_spec.md` before you work on it. Summary:
+Real-time conversation (details in Architecture below):
 
 - Live speech to text while the user speaks.
 - On each short pause, a small **emotion model** (Ollama, structured output, default `gemma3:1b`) picks an emoji and decides if the user has finished. The emoji shows in a small black panel that drops from the MacBook notch.
@@ -48,7 +48,7 @@ Beluga must not pretend to be human. Its emoji reactions give feedback and mood,
 
 ## Current state
 
-Steps 1 to 7 of `realtime_conversation_spec.md` §8 are written but **not yet compiled or tested on a Mac** (they were written in a Linux container). The first job on a Mac: `swift build`, `swift test`, fix errors, then run the app and check the notch overlay and Settings. Step 8 (emotion model test set against real Ollama) is not started.
+The package builds on macOS and all unit tests pass (2026-12-13). Settings and the notch overlay were checked with `--snapshot`. A real spoken conversation has not been tested yet. See `docs/feature-map.md` for the status of each feature and what is planned next.
 
 ## Layout
 
@@ -58,14 +58,14 @@ All Swift code is in `app/`. Run all commands from `app/`.
 AGENTS.md                      This file
 CLAUDE.md                      Imports this file for Claude Code
 docs/feature-map.md            Intended features and their status (keep up to date)
-README.md                      User readme (partly out of date)
-realtime_conversation_spec.md  Spec for real-time conversation (emotion model)
+README.md                      Short user readme
 icon.png                       App icon source (make-app.sh makes Beluga.icns)
 menubar.png                    Menu bar icon (template image)
 app/
   Package.swift                Targets: Beluga (exe), VoiceAssistantLibrary, VoiceAssistantTests
   Sources/App/BelugaApp.swift  @main app, MenuBarExtra, menu UI, AppDelegate (owns the model)
   Sources/App/NotchOverlay.swift  Notch panel: NotchOverlayController, NotchPanel, NotchView
+  Sources/App/Snapshot.swift   --snapshot: renders Settings and notch states to PNG, then quits
   Sources/Library/
     VoiceAssistantModel.swift  ObservableObject for the UI; settings (persisted); overlay state
     ConversationEngine.swift   Live conversation: turns, emotion model, streamed answer, barge-in
@@ -81,7 +81,6 @@ app/
   Tests/VoiceAssistantTests/   XCTest unit tests
   scripts/make-app.sh          Builds and packages build/Beluga.app
   build.ts, package.json       Bun wrapper: clean, swift build, make-app.sh
-  BUILD_INSTRUCTIONS.md        Old build notes (partly out of date)
   .github/workflows/build.yml  CI file. Not active (see below)
 ```
 
@@ -98,12 +97,16 @@ Run from `app/`. You need macOS with Xcode. The Speech, AVFoundation and AppKit 
 | Run the app (no bundle) | `swift run Beluga` |
 | Build `.app` bundle | `./scripts/make-app.sh` (output: `app/build/Beluga.app`) |
 | Bun build | `bun run build` (deletes `.build`, builds, then runs `make-app.sh`) |
+| UI screenshots | `build/Beluga.app/Contents/MacOS/Beluga --snapshot /tmp/beluga-shots` |
 
 Notes:
 
 - `swift run` starts the app without a bundle. The menu bar shows the `mic.circle` SF Symbol, because `menubar.png` is not in `Bundle.main`. Microphone and speech prompts can fail without a bundle. Use `make-app.sh` and `open build/Beluga.app` to test permissions.
 - `make-app.sh` tries a release build first and uses debug if that fails. It ad-hoc signs the bundle. Bundle ID: `ai.beluga.app`. `LSUIElement` is true (no Dock icon).
 - `bun run test` only runs `swift build`. It does not run tests.
+- `--snapshot <folder>` writes `settings.png` and `notch-listening.png`, `notch-reaction.png`, `notch-thinking.png`, `notch-speaking.png`, then quits. It needs no screen-recording permission. Use it to check UI changes yourself, and look at the PNGs before you say a UI change is done.
+- A real conversation needs a person at the microphone. The first run asks for microphone and speech-recognition permission.
+- The default emotion model needs a small model in Ollama, for example `ollama pull gemma3:1b`.
 
 ## Architecture
 
@@ -186,5 +189,5 @@ To add an engine: write a class that conforms to the protocol in `Engines.swift`
 
 - `.gitignore` excludes build output (`app/.build/`, `app/build/`) and `.DS_Store`. Never commit build output.
 - `app/.github/workflows/build.yml` does not run, because GitHub only reads `.github/workflows/` at the repo root. It also uses a local path (`/Users/dhoulb/...`) and the old binary name `VoiceAssistant` (the real name is `Beluga`).
-- `README.md`, `app/README.md` and `app/BUILD_INSTRUCTIONS.md` are partly out of date. They name `Sources/App/main.swift`, a `Resources/` folder and macOS 12. Trust the code and this file.
+- Do not add spec or planning files to the repo. Put intended features in `docs/feature-map.md` and how the code works in this file.
 - Do not hard-code `/Users/dhoulb/...` paths. Use paths relative to `app/`.

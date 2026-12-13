@@ -1,97 +1,36 @@
-# Voice Assistant macOS Application
+# Beluga
 
-A local voice assistant with menu bar interface that provides voice-to-text-to-LLM-to-text functionality.
+A private voice assistant for the Mac menu bar. You talk, Beluga reacts with an emoji in a little panel that drops from the notch, and then answers out loud in a sentence or two. All models run locally through [Ollama](https://ollama.com), so nothing leaves your Mac.
 
-## Features
+## Requirements
 
-✅ Menu Bar Interface with status indicator (grey/not listening, green/active)  
-✅ Toggle listening state via click or global hotkey  
-✅ Settings panel with engine selection dropdowns  
-✅ Support for multiple engines (STT, LLM, TTS)  
-✅ Configurable pause detection and listening modes  
+- macOS 13 or later, with Xcode (Swift 5.9+)
+- Ollama running, with:
+  - a main model, for example `ollama pull gemma3:12b`
+  - a small emotion model, for example `ollama pull gemma3:1b`
 
-## Architecture
+## Build and run
 
-This is a Swift package that builds a native macOS application using:
-- **Swift Package Manager** for building
-- **AppKit** for menu bar integration
-- **AVFoundation** for audio processing  
-- **SwiftUI** for user interface components
-
-## Build Instructions
-
-### Prerequisites
-- macOS 12 or later
-- Xcode installed with Command Line Tools
-- Swift 5.9+ (comes with Xcode)
-- Optional: Bun for script-based builds
-
-### Building
-
-#### Using Swift Package Manager:
 ```bash
-cd /Users/dhoulb/Repos/beluga/app
-swift build
+cd app
+./scripts/make-app.sh
+open build/Beluga.app
 ```
 
-#### Using Bun Script:
-```bash
-cd /Users/dhoulb/Repos/beluga/app
-bun run build
-```
+Run the tests with `swift test` from `app/`.
 
-#### For Release Build:
-```bash
-swift build -c release
-```
+## Use
 
-### Running
+1. Click the Beluga icon in the menu bar, then **Start Listening**.
+2. Talk. Beluga shows a reaction emoji while you speak, and answers when you finish.
+3. Talk over Beluga to interrupt it. After 10 seconds of silence, the conversation ends.
 
-To test the application:
-```bash
-swift run
-```
+Open **Settings** to choose models, change the pause detection, switch to push to talk, or edit the system instructions.
 
-## Project Structure
+## More
 
-```
-beluga/app/
-├── Package.swift              # Swift package manifest
-├── Sources/
-│   ├── App/                   # Main application entry point
-│   │   └── main.swift         # Entry point with menu bar integration
-│   └── Library/               # Core logic and models  
-│       ├── VoiceAssistantModel.swift  # Data model
-│       ├── AudioManager.swift         # Audio handling
-│       └── VoiceAssistantView.swift   # SwiftUI views
-├── Resources/                 # Assets (bubbles.png icon)
-└── BUILD_INSTRUCTIONS.md      # Detailed build instructions
-```
-
-## Engine Support
-
-### Speech-to-Text (STT):
-- macOS built-in speech recognition (`mac_builtin`)
-- whisper_cpp (local implementation)
-- lfm3-audio (Ollama model)
-
-### Large Language Models (LLM):
-- ollama_llama3  
-- ollama_mistral
-- qwen3-coder:30b
-
-### Text-to-Speech (TTS):
-- macOS built-in speech synthesis (`mac_builtin`)
-- phonon (Ollama model)
-- lfm3-omni (Ollama model)
-
-## Next Steps for Full Implementation
-
-1. Add actual audio processing pipeline
-2. Implement global hotkey functionality  
-3. Connect to Ollama engines
-4. Add proper settings persistence
-5. Package as .app bundle for distribution
+- [Feature map](docs/feature-map.md): what Beluga does and what is planned.
+- [AGENTS.md](AGENTS.md): how the code works, for developers and coding agents.
 
 ## License
 
