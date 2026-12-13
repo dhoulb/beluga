@@ -156,7 +156,7 @@ final class AnswerDraftTests: XCTestCase {
     }
 
     func testBrainMessagesIncludeTheLastExchange() {
-        let messages = ConversationEngine.brainMessages(question: "And Mars?", lastUser: "How far is the moon?", lastAssistant: "About 384,000 km.")
+        let messages = ConversationEngine.brainMessages(question: "And Mars?", history: [.init(user: "How far is the moon?", assistant: "About 384,000 km.")])
         XCTAssertEqual(messages.map { $0["role"] }, ["user", "assistant", "user"])
         XCTAssertEqual(messages.last?["content"], "And Mars?")
     }
@@ -190,5 +190,28 @@ final class TurnRuleTests: XCTestCase {
         XCTAssertEqual(EmotionModel.decideTurn(transcript: "I just got promoted", model: .respond), .respond, "Model decides statements")
         XCTAssertEqual(EmotionModel.decideTurn(transcript: "I just got promoted", model: .continue), .continue)
         XCTAssertEqual(EmotionModel.decideTurn(transcript: "", model: .respond), .continue)
+    }
+
+    func testMemoryKeepsTheLastFiveExchanges() {
+        var memory = ConversationMemory()
+        for index in 1...7 { memory.add(user: "Q\(index)", assistant: "A\(index)") }
+        XCTAssertEqual(memory.exchanges.map(\.user), ["Q3", "Q4", "Q5", "Q6", "Q7"])
+        memory.add(user: "  ", assistant: "ignored")
+        XCTAssertEqual(memory.exchanges.count, ConversationMemory.maxExchanges)
+        let messages = ConversationEngine.brainMessages(question: "Q8", history: memory.exchanges)
+        XCTAssertEqual(messages.count, 11)
+        XCTAssertEqual(messages.last?["content"], "Q8")
+    }
+
+    func testMemoryLastsTwoMinutesAfterListeningStops() {
+        let stop = Date(timeIntervalSince1970: 1000)
+        var memory = ConversationMemory()
+        memory.add(user: "Capital of France?", assistant: "Paris.")
+        memory.stoppedListening(at: stop)
+        memory.forgetIfStale(at: stop.addingTimeInterval(119))
+        XCTAssertEqual(memory.exchanges.count, 1, "A new start within 2 minutes carries on")
+        memory.stoppedListening(at: stop.addingTimeInterval(200))
+        memory.forgetIfStale(at: stop.addingTimeInterval(200 + ConversationMemory.keepFor + 1))
+        XCTAssertTrue(memory.exchanges.isEmpty, "After 2 minutes it starts fresh")
     }
 }

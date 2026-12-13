@@ -194,3 +194,49 @@ public struct OverlayState: Equatable {
 
     public static let hidden = OverlayState(isVisible: false, emoji: OverlayEmoji.listening, motion: .listening, popCount: 0)
 }
+
+// MARK: - Conversation memory
+
+/// The earlier exchanges the Brain sees, so "What about Germany?" works
+/// after "What's the capital of France?". Keeps the last `maxExchanges`, and
+/// forgets them `keepFor` after listening stops: a new start within that
+/// time carries on. Only in memory, so Quit forgets everything.
+public struct ConversationMemory {
+    public struct Exchange: Equatable {
+        public let user: String
+        public let assistant: String
+    }
+
+    /// How many exchanges the Brain sees (Dave, 2026-12-13: "last few turns").
+    public static let maxExchanges = 5
+    /// How long they are kept after listening stops.
+    public static let keepFor: TimeInterval = 120
+
+    public private(set) var exchanges: [Exchange] = []
+    private var stoppedAt: Date?
+
+    public init() {}
+
+    public mutating func add(user: String, assistant: String) {
+        let user = user.trimmingCharacters(in: .whitespacesAndNewlines)
+        let assistant = assistant.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !user.isEmpty, !assistant.isEmpty else { return }
+        exchanges.append(Exchange(user: user, assistant: assistant))
+        if exchanges.count > Self.maxExchanges {
+            exchanges.removeFirst(exchanges.count - Self.maxExchanges)
+        }
+    }
+
+    public mutating func stoppedListening(at date: Date = Date()) {
+        stoppedAt = date
+    }
+
+    /// At the start of a conversation: forget everything if listening
+    /// stopped more than `keepFor` ago.
+    public mutating func forgetIfStale(at date: Date = Date()) {
+        if let stoppedAt, date.timeIntervalSince(stoppedAt) > Self.keepFor {
+            exchanges = []
+        }
+        stoppedAt = nil
+    }
+}

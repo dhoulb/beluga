@@ -144,8 +144,10 @@ public final class ConversationEngine {
     private var draft: AnswerDraft?
     private var turnEndedAt: Date?
     private var stack: ModelStack?
-    private var lastUser: String?
-    private var lastAssistant: String?
+    /// Earlier exchanges the Brain sees (see `ConversationMemory`).
+    private var memory = ConversationMemory()
+    private var lastUser: String? { memory.exchanges.last?.user }
+    private var lastAssistant: String? { memory.exchanges.last?.assistant }
     /// Set when the user ended the turn before the microphone was ready.
     private var pendingFinish = false
     /// The user chose "Stop listening": no more turns after this answer.
@@ -232,8 +234,8 @@ public final class ConversationEngine {
                 guard self.phase == .starting else { return }
                 self.stack = stack
                 self.speaker = makeSpeaker(for: stack.voice, speed: stack.speed)
-                self.lastUser = nil
-                self.lastAssistant = nil
+                // Within 2 minutes of the last conversation, carry on from it.
+                self.memory.forgetIfStale()
                 self.transcriber.usesSpeechRecognizer = stack.listening == .mac
                 // Start the microphone, then take the wake word audio (which
                 // stops the wake word listener) and record on from there, so
@@ -277,6 +279,7 @@ public final class ConversationEngine {
 
     /// Stops everything and hides the overlay.
     public func stop() {
+        if phase != .idle { memory.stoppedListening() }
         generation += 1
         emotionTask?.cancel()
         answerTask?.cancel()
@@ -373,7 +376,7 @@ public final class ConversationEngine {
 
         let turnGeneration = generation
         let system = config.mainPrompt
-        let history = (lastUser, lastAssistant)
+        let history = memory.exchanges
 
         answerTask = Task { [weak self] in
             guard let self else { return }
@@ -439,12 +442,12 @@ public final class ConversationEngine {
 
     // MARK: - Early answer
 
-    /// The Brain's messages: the last exchange, then the question.
-    static func brainMessages(question: String, lastUser: String?, lastAssistant: String?) -> [[String: String]] {
+    /// The Brain's messages: the earlier exchanges, then the question.
+    static func brainMessages(question: String, history: [ConversationMemory.Exchange]) -> [[String: String]] {
         var messages: [[String: String]] = []
-        if let lastUser, let lastAssistant {
-            messages.append(["role": "user", "content": lastUser])
-            messages.append(["role": "assistant", "content": lastAssistant])
+        for exchange in history {
+            messages.append(["role": "user", "content": exchange.user])
+            messages.append(["role": "assistant", "content": exchange.assistant])
         }
         messages.append(["role": "user", "content": question])
         return messages
@@ -466,7 +469,7 @@ public final class ConversationEngine {
         // A turn that mentions a tool gets the tool hint at the end of the
         // turn; a draft without it would be thrown away too.
         if CommandMatcher.mentionsTool(question) { return }
-        let messages = Self.brainMessages(question: question, lastUser: lastUser, lastAssistant: lastAssistant)
+        let messages = Self.brainMessages(question: question, history: memory.exchanges)
         draft = AnswerDraft(
             question: question,
             source: stack.client.streamChat(model: stack.brain, messages: messages, system: config.mainPrompt)
@@ -809,7 +812,7 @@ extension ConversationEngine {
     /// Brain speaks (a short line about what code did, or a normal answer
     /// that may start with a tool line).
     fileprivate func respond(to question: String, plan: TurnPlan, early: AnswerDraft?, stack: ModelStack, system: String,
-                             history: (String?, String?), turnGeneration: Int, keepGoing: Bool) async {
+                             history: [ConversationMemory.Exchange], turnGeneration: Int, keepGoing: Bool) async {
         var brainQuestion = question
         var historyNote: String?
         var draft = early
@@ -852,7 +855,7 @@ extension ConversationEngine {
         }
         if draft == nil { early?.cancel() }
 
-        let messages = Self.brainMessages(question: brainQuestion, lastUser: history.0, lastAssistant: history.1)
+        let messages = Self.brainMessages(question: brainQuestion, history: history)
         let pieces = draft?.stream ?? stack.client.streamChat(model: stack.brain, messages: messages, system: system)
         var parser = BrainStreamParser()
         var call: ToolCall?
@@ -918,8 +921,7 @@ extension ConversationEngine {
             await MainActor.run {
                 guard self.generation == turnGeneration else { return }
                 // History keeps only what was said, never tool lines or copied text.
-                self.lastUser = question
-                self.lastAssistant = finalSpoken
+                self.memory.add(user: question, assistant: finalSpoken)
                 if keepGoing && !self.stopAfterAnswer {
                     self.isFollowUp = true
                     self.beginTurn()

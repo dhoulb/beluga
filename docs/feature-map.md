@@ -4,7 +4,7 @@ The intended features of Beluga, and the status of each. Keep this file true: wh
 
 Status values: **Working** (checked on a Mac), **Built** (compiles and unit tests pass, not yet checked by real use), **Stub** (shows in the UI, does nothing yet), **Planned** (agreed, no code yet).
 
-Last checked: 2026-12-13. The app builds and all 92 unit tests pass. The Models window, Settings and the notch overlay were checked with `--snapshot`. A real spoken conversation has not been tested yet.
+Last checked: 2026-12-13. The app builds and all 135 unit tests pass. The Models window, Settings and the notch overlay were checked with `--snapshot`. A real spoken conversation has not been tested yet.
 
 ## Principles
 
@@ -57,7 +57,8 @@ Last checked: 2026-12-13. The app builds and all 92 unit tests pass. The Models 
 | Emotion model on each short pause | Built | "Respond automatically" on only. JSON schema output: `turn` (continue or respond) and one `emotion` emoji |
 | Emotion model decides end of turn | Built | `respond` sends the transcript to the Brain |
 | Long silence ends the turn | Built | Detection on only. About 2.5 s (medium) |
-| Brain answers once per turn | Built | Transcript plus the last exchange, streamed |
+| Brain answers once per turn | Built | Transcript plus up to 5 earlier exchanges, streamed |
+| Conversation memory: last 5 exchanges, kept 2 minutes after listening stops | Built | A new start within 2 minutes carries on; Quit forgets. Measured on this Mac (Gemma 4 E4B): with llama.cpp's prompt cache, as in a real conversation, 5 exchanges add no measurable delay (0.093 vs 0.095 s to the first word); without the cache, about 0.03 s per exchange |
 | Models warm up at launch and when listening starts | Built | Checked on a Mac: first answer's first sentence in 0.37 s instead of 5.5 s (cold load) |
 | First spoken piece can end at a comma (4+ words) | Built | Speech starts before the first sentence is finished |
 | End of turn: plain rules first, then the emotion model | Built | Ends on a hanging word ("about", "and", "to"…) → keep listening; starts like a question or request → answer; otherwise the model decides. Gemma 3 1B alone got 8–11 of 18 test pauses right |
