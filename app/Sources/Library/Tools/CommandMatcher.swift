@@ -190,6 +190,10 @@ public enum CommandMatcher {
         for (phrase, source) in copyBacks {
             let target = spokenWords(phrase)
             guard rest.count >= target.count, Array(rest.suffix(target.count)) == target else { continue }
+            // "Write a note to Sandra…, copy it": Beluga must write the text
+            // first, so the Brain answers (with the tool hint). "Hey John, I
+            // want you to write…, copy that" is the user's own words: copied.
+            if asksToWrite(Array(rest.dropLast(target.count))) { return .none }
             // "Copy all of that" with nothing before it copies nothing this
             // turn: leave it to the Brain (it may mean the last answer).
             if source == .turn, rest.count == target.count { return .copyBack(source: .last, command: phrase) }
@@ -199,6 +203,16 @@ public enum CommandMatcher {
             return .keys(keys.chords, command: keys.command)
         }
         return .none
+    }
+
+    /// Verbs that ask Beluga to make new text.
+    static let writeVerbs: Set<String> = ["write", "draft", "compose", "rewrite", "translate", "summarise", "summarize"]
+
+    /// True if the words open with a request for Beluga to write
+    /// ("can you write…", "please draft…"), after polite words only.
+    static func asksToWrite(_ words: [String]) -> Bool {
+        guard let verb = words.first(where: { !politeWords.contains($0) }) else { return false }
+        return writeVerbs.contains(verb)
     }
 
     /// How many leading words are fillers or the wake word ("hey beluga, …").

@@ -92,6 +92,16 @@ final class CommandMatcherTests: XCTestCase {
         XCTAssertEqual(CommandMatcher.match("Copy all of that"), .copyBack(source: .last, command: "copy all of that"))
     }
 
+    func testCopyBackOfDictatedMessageVersusWriteRequest() {
+        // The user's own words to John: copied as said.
+        XCTAssertEqual(CommandMatcher.match("Hey John, I want you to write a note over to Sandra apologising for missing the party. Copy that to my clipboard."),
+                       .copyBack(source: .turn, command: "copy that to my clipboard"))
+        // A request for Beluga to write: the Brain writes, then copies.
+        XCTAssertEqual(CommandMatcher.match("Can you write a note to Sandra apologising for missing the party, and copy it to my clipboard"), .none)
+        XCTAssertEqual(TurnPlan.decide(final: "Write a note to Sandra apologising for missing the party, copy it to my clipboard",
+                                       dictation: nil, lastAnswer: nil), .answer(hint: true))
+    }
+
     func testStop() {
         XCTAssertEqual(CommandMatcher.match("Stop listening"), .stop(command: "stop listening"))
         XCTAssertEqual(CommandMatcher.match("Beluga, stop listening"), .stop(command: "stop listening"))
