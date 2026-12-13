@@ -64,6 +64,7 @@ Last checked: 2026-12-13. The app builds and all 74 unit tests pass. The Models 
 | Follow-up turns | Built | Toggle with detection only: listens again after each answer; 10 s of no speech ends the conversation |
 | Barge-in: talk over Beluga to stop it | Off for now | Needs echo cancellation, which on a Mac gives 9-channel input that speech recognition cannot read (nothing was heard). The hotkey interrupts |
 | Microphone heard and transcribed | Working | Checked on a Mac with `--listen-test`: echo cancellation off hears and transcribes; on hears nothing |
+| Error window on any conversation error: the plain error, what Beluga heard, "Copy input to clipboard" | Built | Checked with `--snapshot` (`error.png`); speech recognition errors included |
 | "I didn't catch that." when a turn the user ended has no words | Built | Instead of stopping silently |
 | Test set of example transcripts to compare emotion models | Planned | Runs against a runner on a Mac; not part of unit tests |
 | Audio end-of-turn model (for example Smart Turn) | Planned, only if needed | Add if text-only turn detection cuts users off |
@@ -94,7 +95,7 @@ Last checked: 2026-12-13. The app builds and all 74 unit tests pass. The Models 
 
 | Feature | Status | Notes |
 | --- | --- | --- |
-| Beluga's llama-server stops when Beluga quits, is killed, or crashed last time | Built | Checked on a Mac: quit and `kill` both stop it; pid file catches crashes |
+| Beluga's llama-server stops when Beluga quits, is killed, or crashed last time | Built | Checked on a Mac: quit and `kill` both stop it; pid file catches crashes (only servers whose Beluga is gone) |
 | Pick the runner that's ready: until the user picks a runner, Ollama is chosen when it already has a Brain model and llama.cpp has none | Built | `RunnerKind.readyKind`, run at launch; the automatic pick is not saved |
 | Runner: llama.cpp (local, default) or Ollama (local) | Working | Checked with `--snapshot`; both detected on this Mac |
 | llama.cpp is the default, unless only Ollama is installed | Built | |

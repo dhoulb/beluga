@@ -151,10 +151,12 @@ final class RunnerKindTests: XCTestCase {
 }
 
 final class LeftoverServerTests: XCTestCase {
-    func testOnlyBelugasServerIsStopped() {
+    func testOnlyBelugasLeftoverServerIsStopped() {
         let dir = "/Users/x/Library/Application Support/Beluga/models"
-        XCTAssertTrue(LlamaCppRunner.isBelugaServer(commandLine: "/opt/homebrew/bin/llama-server --models-dir \(dir) --host 127.0.0.1 --port 5", modelsDirectory: dir))
-        XCTAssertFalse(LlamaCppRunner.isBelugaServer(commandLine: "/opt/homebrew/bin/llama-server -m other.gguf", modelsDirectory: dir))
-        XCTAssertFalse(LlamaCppRunner.isBelugaServer(commandLine: "", modelsDirectory: dir), "A pid that no longer exists")
+        let server = "/opt/homebrew/bin/llama-server --models-dir \(dir) --host 127.0.0.1 --port 5"
+        XCTAssertTrue(LlamaCppRunner.isLeftoverServer(psLine: "    1 \(server)", modelsDirectory: dir))
+        XCTAssertFalse(LlamaCppRunner.isLeftoverServer(psLine: "4321 \(server)", modelsDirectory: dir), "Its Beluga is still running")
+        XCTAssertFalse(LlamaCppRunner.isLeftoverServer(psLine: "1 /opt/homebrew/bin/llama-server -m other.gguf", modelsDirectory: dir))
+        XCTAssertFalse(LlamaCppRunner.isLeftoverServer(psLine: "", modelsDirectory: dir), "A pid that no longer exists")
     }
 }

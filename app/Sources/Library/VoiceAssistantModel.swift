@@ -83,6 +83,9 @@ public class VoiceAssistantModel: ObservableObject {
     @Published public var pipelineStatus: PipelineStatus = .idle
     /// The most recent error, shown in the menu.
     @Published public var lastErrorMessage: String?
+    /// Shows an error window: the message and what Beluga heard (may be
+    /// empty). Set by the app.
+    public var errorPresenter: ((String, String) -> Void)?
     /// The current reaction emoji (not spoken).
     @Published public var currentStatusEmoji: String?
     /// True while a conversation runs.
@@ -298,6 +301,7 @@ public class VoiceAssistantModel: ObservableObject {
         pipelineStatus = .error
         isListening = false
         lastErrorMessage = error.localizedDescription
+        errorPresenter?(error.localizedDescription, conversation.heardText)
         showEmoji(OverlayEmoji.error, motion: .error)
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
             guard let self, self.overlay.motion == .error else { return }

@@ -175,27 +175,31 @@ public final class LlamaCppRunner: ModelRunner {
         modelsDirectory.deletingLastPathComponent().appendingPathComponent("llama-server.pid")
     }
 
-    /// True if a `ps` command line is a llama-server serving Beluga's models
-    /// folder, so Beluga never stops a server it did not start.
-    static func isBelugaServer(commandLine: String, modelsDirectory: String) -> Bool {
-        commandLine.contains("llama-server") && commandLine.contains("--models-dir \(modelsDirectory)")
+    /// True if a `ps` line ("<ppid> <command>") is a leftover llama-server
+    /// serving Beluga's models folder: its parent is gone (ppid 1). A server
+    /// whose Beluga is still running (a second copy, `--snapshot`) is kept.
+    static func isLeftoverServer(psLine: String, modelsDirectory: String) -> Bool {
+        let trimmed = psLine.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let space = trimmed.firstIndex(of: " "), Int(trimmed[..<space]) == 1 else { return false }
+        let commandLine = trimmed[space...]
+        return commandLine.contains("llama-server") && commandLine.contains("--models-dir \(modelsDirectory)")
     }
 
     /// Stops the llama-server named in the pid file, if it is still Beluga's.
     static func stopLeftoverServer() {
         guard let text = try? String(contentsOf: pidFile, encoding: .utf8),
               let pid = Int32(text.trimmingCharacters(in: .whitespacesAndNewlines)), pid > 0 else { return }
-        defer { try? FileManager.default.removeItem(at: pidFile) }
         let ps = Process()
         ps.executableURL = URL(fileURLWithPath: "/bin/ps")
-        ps.arguments = ["-o", "command=", "-p", String(pid)]
+        ps.arguments = ["-o", "ppid=,command=", "-p", String(pid)]
         let pipe = Pipe()
         ps.standardOutput = pipe
         ps.standardError = FileHandle.nullDevice
         guard (try? ps.run()) != nil else { return }
         ps.waitUntilExit()
-        let commandLine = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-        if isBelugaServer(commandLine: commandLine, modelsDirectory: modelsDirectory.path) {
+        let psLine = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        if isLeftoverServer(psLine: psLine, modelsDirectory: modelsDirectory.path) {
+            try? FileManager.default.removeItem(at: pidFile)
             kill(pid, SIGTERM)
         }
     }

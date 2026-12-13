@@ -107,6 +107,52 @@ struct SystemPromptEditor: View {
     }
 }
 
+// MARK: - Error window
+
+/// A plain error, what Beluga heard, and "Copy input to clipboard".
+struct ErrorView: View {
+    let message: String
+    let heard: String
+    let onDismiss: () -> Void
+    @State private var copied = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label("Something went wrong", systemImage: "exclamationmark.triangle.fill")
+                .font(.headline)
+                .foregroundColor(.orange)
+            Text(message)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("What Beluga heard")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                Text(heard.isEmpty ? "Nothing" : heard)
+                    .foregroundColor(heard.isEmpty ? .secondary : .primary)
+                    .lineLimit(4)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(8)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.12)))
+                    .textSelection(.enabled)
+            }
+            HStack {
+                Button(copied ? "Copied" : "Copy input to clipboard") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(heard, forType: .string)
+                    copied = true
+                }
+                .disabled(heard.isEmpty)
+                Spacer()
+                Button("OK", action: onDismiss)
+                    .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(20)
+        .frame(width: 440)
+    }
+}
+
 // MARK: - Hotkey recorder
 
 /// Shows the hotkey; click it, then press a new combination. Esc cancels.
@@ -400,6 +446,17 @@ public enum BelugaWindows {
             AnyView(ModelsView(setup: model.modelSetup, onDismiss: close))
         }
         Task { await model.modelSetup.refresh() }
+    }
+
+    /// Shows what went wrong, with a button that copies what Beluga heard.
+    /// Each error replaces the last one.
+    public static func showError(message: String, heard: String) {
+        let title = "Beluga Error"
+        windows[title]?.close()
+        windows[title] = nil
+        show(title: title, size: NSSize(width: 440, height: 190)) { close in
+            AnyView(ErrorView(message: message, heard: heard, onDismiss: close))
+        }
     }
 
     private static func show(title: String, size: NSSize, content: (@escaping () -> Void) -> AnyView) {

@@ -130,7 +130,16 @@ public final class ConversationEngine {
         transcriber.onLevel = { [weak self] level in
             self?.handleLevel(level)
         }
+        transcriber.onRecognitionError = { [weak self] error in
+            latencyLog.error("Speech recognition failed: \(error.localizedDescription, privacy: .public)")
+            self?.recognitionError = error
+        }
     }
+
+    /// What Beluga heard in the current or last turn, for the error window.
+    public private(set) var heardText = ""
+    /// Speech recognition's error in the current turn, if any.
+    private var recognitionError: Error?
 
     // MARK: - Control
 
@@ -213,6 +222,7 @@ public final class ConversationEngine {
         detector.timings = config.timings
         detector.reset()
         dropDraft()
+        recognitionError = nil
         transcript = ""
         loudSince = nil
         turnStartTime = ProcessInfo.processInfo.systemUptime
@@ -259,7 +269,9 @@ public final class ConversationEngine {
         let recording = transcriber.endTurnRecording()
         guard !liveText.isEmpty || recording != nil else {
             latencyLog.log("Turn ended with nothing heard")
-            if byUser {
+            if let recognitionError {
+                fail(recognitionError)
+            } else if byUser {
                 sayNothingHeard()
             } else {
                 finishedTurnWithoutQuestion(keepGoing: keepGoing)
@@ -297,6 +309,7 @@ public final class ConversationEngine {
             if Task.isCancelled { return }
             latencyLog.log("Question ready after \(Date().timeIntervalSince(endedAt), format: .fixed(precision: 2)) s")
             let finalQuestion = question
+            await MainActor.run { self.heardText = finalQuestion }
             guard !finalQuestion.isEmpty else {
                 await MainActor.run {
                     guard self.generation == turnGeneration else { return }
@@ -480,6 +493,7 @@ public final class ConversationEngine {
     private func handlePartial(_ text: String) {
         guard phase == .listening else { return }
         transcript = text
+        heardText = text
     }
 
     private func handleLevel(_ level: Float) {

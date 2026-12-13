@@ -36,6 +36,12 @@ enum Snapshot {
                 capture("Beluga Models", "models-\(other.rawValue).png", height: 1300, into: directory)
                 setup.runnerKind = originalRunner
                 NSApp.windows.filter { $0.title.hasPrefix("Beluga ") }.forEach { $0.close() }
+                BelugaWindows.showError(
+                    message: "The llama.cpp server isn't responding. Open Models… to check it.",
+                    heard: "What fruit has its seeds on the outside"
+                )
+                capture("Beluga Error", "error.png", height: 190, into: directory)
+                NSApp.windows.filter { $0.title == "Beluga Error" }.forEach { $0.close() }
                 snapshotNotch(model: model, into: directory) {
                     print("Snapshots written to \(directory.path)")
                     setup.shutdown()

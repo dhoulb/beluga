@@ -86,6 +86,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         notchOverlay = NotchOverlayController(model: model)
+        model.errorPresenter = { message, heard in BelugaWindows.showError(message: message, heard: heard) }
         let hotKey = GlobalHotKey(
             keyCode: model.hotkey.keyCode,
             modifiers: model.hotkey.modifiers,
