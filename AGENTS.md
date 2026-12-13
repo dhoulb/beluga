@@ -108,6 +108,8 @@ Run from `app/`. You need macOS with Xcode. The Speech, AVFoundation and AppKit 
 | Build `.app` bundle | `./scripts/make-app.sh` (output: `app/build/Beluga.app`) |
 | Bun build | `bun run build` (deletes `.build`, builds, then runs `make-app.sh`) |
 | UI screenshots | `build/Beluga.app/Contents/MacOS/Beluga --snapshot /tmp/beluga-shots` |
+| Microphone check | `open -n build/Beluga.app --args --listen-test /tmp/listen.txt` (8 s with echo cancellation on, 8 s off; speak meanwhile) |
+| One real turn | `open -n build/Beluga.app --args --talk-test /tmp/talk.txt` (quit Beluga first; speak within 7 s; timings in the latency log) |
 
 Notes:
 
@@ -155,7 +157,7 @@ Notes:
 3. `PauseDetector` turns audio levels into `speechStarted`, `shortPause` (0.4 s) and `longSilence` (`PauseTimings.longSilence`, nil when "Respond after pauses" is Off). With "Respond automatically" (`ConversationConfig.detectEndOfTurn`), `shortPause` → emotion model (chat with `EmotionModel.schema`): a reaction emoji, and `respond` ends the turn. `longSilence` ends the turn. 10 s with no speech stops. With neither (`endsTurnsAutomatically` false), no pause handling at all.
 4. `finishTurn()` (toggle press, push-to-talk release, Stop listening) ends the turn at once and marks it as ended by the user. A release before the microphone is ready is remembered and ends the first turn.
 5. End of turn: the WAV goes to the Listening model; if that fails, the live transcript is used. The transcript and the last exchange go to the Brain via `streamChat`; `SentenceSplitter` sends each sentence to the speaker; the first piece may end at a comma, semicolon, colon or dash once it has 4 words, so speech starts sooner. `ModelSentenceSpeaker` asks for each sentence's audio as soon as it is queued and plays them in order; a failed sentence is spoken with the Mac voice.
-6. After the answer, a Toggle conversation whose turn ended by itself listens again (`continuesAfterAnswer`); a turn the user ended, or Push to talk, stops. Talking over Beluga interrupts only that hands-free conversation; the hotkey interrupts in every mode, and Stop listening while thinking or speaking stops everything.
+6. After the answer, a Toggle conversation whose turn ended by itself listens again (`continuesAfterAnswer`); a turn the user ended, or Push to talk, stops. Talking over Beluga would interrupt only that hands-free conversation, but it is off while echo cancellation is off (`LiveTranscriber.voiceProcessing`: on a Mac, voice processing gives 9-channel input that Speech cannot read); a user-ended turn with no words says "I didn't catch that."; the hotkey interrupts in every mode, and Stop listening while thinking or speaking stops everything.
 7. Each turn logs its timings to `os.Logger` (subsystem `ai.beluga.app`, category `latency`): `log stream --predicate 'subsystem == "ai.beluga.app" AND category == "latency"'`.
 8. Callbacks (`onPhaseChange`, `onEmoji`, `onError`) update `pipelineStatus`, `currentStatusEmoji` and `overlay` on the model.
 

@@ -61,7 +61,9 @@ Last checked: 2026-12-13. The app builds and all 71 unit tests pass. The Models 
 | Latency log per turn | Built | `os.Logger` category `latency` |
 | Answer spoken sentence by sentence | Built | Mac voice or a voice model |
 | Follow-up turns | Built | Toggle with detection only: listens again after each answer; 10 s of no speech ends the conversation |
-| Barge-in: talk over Beluga to stop it | Built | Toggle with detection only; echo cancellation on the microphone |
+| Barge-in: talk over Beluga to stop it | Off for now | Needs echo cancellation, which on a Mac gives 9-channel input that speech recognition cannot read (nothing was heard). The hotkey interrupts |
+| Microphone heard and transcribed | Working | Checked on a Mac with `--listen-test`: echo cancellation off hears and transcribes; on hears nothing |
+| "I didn't catch that." when a turn the user ended has no words | Built | Instead of stopping silently |
 | Test set of example transcripts to compare emotion models | Planned | Runs against a runner on a Mac; not part of unit tests |
 | Audio end-of-turn model (for example Smart Turn) | Planned, only if needed | Add if text-only turn detection cuts users off |
 

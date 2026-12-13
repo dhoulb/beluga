@@ -24,7 +24,7 @@ Run the tests with `swift test` from `app/`.
 2. Press **Cmd+Shift+V** (or click the menu bar icon, then **Start Listening**) and talk.
    - **Toggle** (default): press again to send.
    - **Push to talk**: hold the hotkey while you speak, release to send.
-3. With **Respond automatically** on, Beluga reacts with an emoji while you talk, answers when it hears a question or request, and keeps listening for a follow-up. Talk over it to interrupt.
+3. With **Respond automatically** on, Beluga reacts with an emoji while you talk, answers when it hears a question or request, and keeps listening for a follow-up. Press the hotkey to interrupt.
 
 **Models** sets the runner and the model for listening, emotion, the Brain and the voice. **Settings** has the listening mode, the hotkey, Respond automatically, Respond after pauses and the system instructions.
 

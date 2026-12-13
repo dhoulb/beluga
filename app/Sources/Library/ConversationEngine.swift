@@ -245,7 +245,12 @@ public final class ConversationEngine {
         transcriber.endRecognition()
         let recording = transcriber.endTurnRecording()
         guard !liveText.isEmpty || recording != nil else {
-            finishedTurnWithoutQuestion(keepGoing: keepGoing)
+            latencyLog.log("Turn ended with nothing heard")
+            if byUser {
+                sayNothingHeard()
+            } else {
+                finishedTurnWithoutQuestion(keepGoing: keepGoing)
+            }
             return
         }
 
@@ -346,6 +351,23 @@ public final class ConversationEngine {
         }
     }
 
+    /// The user ended the turn but no words were heard: say so instead of
+    /// stopping silently, then stop.
+    private func sayNothingHeard() {
+        let turnGeneration = generation
+        phase = .speaking
+        onEmoji?(OverlayEmoji.speaking, .speaking)
+        let currentSpeaker = speaker
+        currentSpeaker.enqueue("I didn't catch that.")
+        answerTask = Task { [weak self] in
+            await currentSpeaker.waitUntilDone()
+            await MainActor.run {
+                guard let self, self.generation == turnGeneration else { return }
+                self.stop()
+            }
+        }
+    }
+
     private func speak(_ sentences: [String], generation turnGeneration: Int) {
         guard generation == turnGeneration else { return }
         if phase != .speaking {
@@ -441,8 +463,9 @@ public final class ConversationEngine {
             }
         case .thinking, .speaking:
             // Talking over Beluga only interrupts a hands-free conversation.
-            // In other cases the hotkey interrupts.
-            guard config.continuesAfterAnswer else { return }
+            // In other cases the hotkey interrupts. Without echo cancellation
+            // the microphone hears Beluga's own voice, so only the hotkey can.
+            guard config.continuesAfterAnswer, transcriber.voiceProcessing else { return }
             if level >= bargeInThreshold {
                 if let loudSince {
                     if now - loudSince >= bargeInDuration {

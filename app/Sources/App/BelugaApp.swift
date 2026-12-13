@@ -54,6 +54,37 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             Snapshot.run(model: model, into: directory)
             return
         }
+        let args = ProcessInfo.processInfo.arguments
+        if let index = args.firstIndex(of: "--talk-test"), index + 1 < args.count {
+            // One real turn: listen for 7 s (play speech at the Mac meanwhile),
+            // end it like the hotkey, wait for the answer, quit. Timings go to
+            // the latency log.
+            let output = URL(fileURLWithPath: args[index + 1])
+            Task { @MainActor in
+                await model.modelSetup.refresh()
+                model.hotkeyPressed()
+                try? await Task.sleep(nanoseconds: 7_000_000_000)
+                model.hotkeyPressed()
+                for _ in 0..<60 where model.isConversationActive {
+                    try? await Task.sleep(nanoseconds: 500_000_000)
+                }
+                try? "done \(model.lastErrorMessage ?? "no error")\n".write(to: output, atomically: true, encoding: .utf8)
+                model.modelSetup.shutdown()
+                NSApp.terminate(nil)
+            }
+            return
+        }
+        if let index = args.firstIndex(of: "--listen-test"), index + 1 < args.count {
+            // Listens with echo cancellation on, then off, writes a report, quits.
+            let output = URL(fileURLWithPath: args[index + 1])
+            Task { @MainActor in
+                let on = await ListenDiagnostics.run(seconds: 8, voiceProcessing: true)
+                let off = await ListenDiagnostics.run(seconds: 8, voiceProcessing: false)
+                try? (on + "\n\n" + off + "\n").write(to: output, atomically: true, encoding: .utf8)
+                NSApp.terminate(nil)
+            }
+            return
+        }
         notchOverlay = NotchOverlayController(model: model)
         let hotKey = GlobalHotKey(
             keyCode: model.hotkey.keyCode,

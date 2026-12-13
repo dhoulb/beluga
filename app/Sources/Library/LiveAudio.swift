@@ -17,6 +17,14 @@ final class LiveTranscriber {
     var onPartial: ((String) -> Void)?
     /// Audio level (RMS, 0…1) for each buffer.
     var onLevel: ((Float) -> Void)?
+    /// Speech recognition failed for the current turn.
+    var onRecognitionError: ((Error) -> Void)?
+    /// Echo cancellation (Apple's voice processing) on the microphone. Off:
+    /// on a Mac it turns the input into 9 channels that speech recognition
+    /// cannot read, so nothing was heard (checked with `--listen-test`).
+    var voiceProcessing = false
+    /// The microphone format after setup, for diagnostics.
+    private(set) var inputFormatDescription = ""
 
     private let audioEngine = AVAudioEngine()
     private let recognizer = SFSpeechRecognizer()
@@ -57,9 +65,10 @@ final class LiveTranscriber {
 
         let input = audioEngine.inputNode
         // Echo cancellation, so Beluga's own voice does not trigger barge-in.
-        try? input.setVoiceProcessingEnabled(true)
+        try? input.setVoiceProcessingEnabled(voiceProcessing)
 
         let format = input.outputFormat(forBus: 0)
+        inputFormatDescription = "\(format.sampleRate) Hz, \(format.channelCount) ch, voice processing \(input.isVoiceProcessingEnabled ? "on" : "off")"
         input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
             guard let self else { return }
             self.requestLock.lock()
@@ -97,7 +106,14 @@ final class LiveTranscriber {
         request = newRequest
         requestLock.unlock()
 
-        task = recognizer.recognitionTask(with: newRequest) { [weak self] result, _ in
+        task = recognizer.recognitionTask(with: newRequest) { [weak self] result, error in
+            if let error, result == nil {
+                DispatchQueue.main.async {
+                    guard let self, self.request === newRequest else { return }
+                    self.onRecognitionError?(error)
+                }
+                return
+            }
             guard let result else { return }
             let text = result.bestTranscription.formattedString
             DispatchQueue.main.async {
