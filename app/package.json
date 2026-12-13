@@ -6,6 +6,7 @@
   "scripts": {
     "prebuild": "bun run prebuild.ts",
     "build": "bun run build.ts",
+    "update": "bun run update.ts",
     "test": "swift build"
   },
   "keywords": [
