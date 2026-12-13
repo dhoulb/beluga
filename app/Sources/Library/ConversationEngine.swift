@@ -104,6 +104,12 @@ public final class ConversationEngine {
     private var config: ConversationConfig
     /// When the last short pause and the last turn end happened (latency log).
     private var pauseAt: Date?
+    /// With a listening model: `transcript` holds all the words so far
+    /// (transcribed on the last pause, nothing said since).
+    private var transcriptIsCurrent = false
+    /// True between a short pause and the next speech.
+    private var isPaused = false
+    private var pauseTranscribeTask: Task<Void, Never>?
     /// A Brain answer started on the last short pause (see `startDraft`).
     private var draft: AnswerDraft?
     private var turnEndedAt: Date?
@@ -155,8 +161,9 @@ public final class ConversationEngine {
         }
         guard shouldStart else { return }
         do {
-            try await LiveTranscriber.requestPermissions()
             let stack = try await stackProvider()
+            // Speech recognition permission only when Apple's recogniser is used.
+            try await LiveTranscriber.requestPermissions(speech: stack.listening == .mac)
             // Load the models while the user talks (cheap when already loaded).
             let prompts = await MainActor.run { () -> (String, String) in let config = self.configProvider(); return (config.mainPrompt, config.emotionPrompt) }
             Task.detached(priority: .userInitiated) {
@@ -168,6 +175,7 @@ public final class ConversationEngine {
                 self.speaker = makeSpeaker(for: stack.voice, speed: stack.speed)
                 self.lastUser = nil
                 self.lastAssistant = nil
+                self.transcriber.usesSpeechRecognizer = stack.listening == .mac
                 try self.transcriber.start()
                 self.beginTurn()
             }
@@ -223,6 +231,9 @@ public final class ConversationEngine {
         detector.reset()
         dropDraft()
         recognitionError = nil
+        isPaused = false
+        transcriptIsCurrent = false
+        pauseTranscribeTask?.cancel()
         transcript = ""
         loudSince = nil
         turnStartTime = ProcessInfo.processInfo.systemUptime
@@ -258,7 +269,9 @@ public final class ConversationEngine {
         let liveText = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
         // Use the answer started on the pause if it was for these same words.
         var early: AnswerDraft?
-        if let draft, stack.listening == .mac, AnswerDraft.sameWords(draft.question, liveText) {
+        let wordsAreFinal = stack.listening == .mac || transcriptIsCurrent
+        pauseTranscribeTask?.cancel()
+        if let draft, wordsAreFinal, AnswerDraft.sameWords(draft.question, liveText) {
             early = draft
             self.draft = nil
             latencyLog.log("Using the answer started on the pause")
@@ -291,7 +304,10 @@ public final class ConversationEngine {
             // A listening model gives a better transcript of the saved turn.
             // If it fails, the live transcript is used.
             var question = liveText
-            if let recording {
+            if let recording, wordsAreFinal, !liveText.isEmpty, stack.listening != .mac {
+                // Transcribed on the pause and nothing said since: reuse it.
+                try? FileManager.default.removeItem(at: recording)
+            } else if let recording {
                 var better: String?
                 switch stack.listening {
                 case .mac:
@@ -392,7 +408,8 @@ public final class ConversationEngine {
     /// Only with Mac speech, whose live transcript is the final question.
     private func startDraft() {
         dropDraft()
-        guard config.detectEndOfTurn, let stack, stack.emotion != nil, stack.listening == .mac else { return }
+        guard config.detectEndOfTurn, let stack, stack.emotion != nil,
+              stack.listening == .mac || transcriptIsCurrent else { return }
         let question = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !question.isEmpty else { return }
         let messages = Self.brainMessages(question: question, lastUser: lastUser, lastAssistant: lastAssistant)
@@ -400,6 +417,47 @@ public final class ConversationEngine {
             question: question,
             source: stack.client.streamChat(model: stack.brain, messages: messages, system: config.mainPrompt)
         )
+    }
+
+    /// With a listening model (no live transcript): on a short pause,
+    /// transcribe the turn so far, then ask the emotion model and start the
+    /// Brain. Parakeet takes about 0.3–0.45 s for a 2–20 s turn.
+    private func transcribeOnPause() {
+        guard let stack, let audio = transcriber.turnAudioSoFar() else { return }
+        let turnGeneration = generation
+        pauseTranscribeTask?.cancel()
+        pauseTranscribeTask = Task { [weak self] in
+            let started = Date()
+            let text = await Self.transcribe(audio, with: stack)
+            try? FileManager.default.removeItem(at: audio)
+            if Task.isCancelled { return }
+            await MainActor.run {
+                guard let self, self.generation == turnGeneration, self.phase == .listening,
+                      let text, !text.isEmpty else { return }
+                latencyLog.log("Pause transcribed in \(Date().timeIntervalSince(started), format: .fixed(precision: 2)) s")
+                self.transcript = text
+                self.heardText = text
+                self.transcriptIsCurrent = true
+                if self.config.detectEndOfTurn {
+                    self.runEmotionModel()
+                    self.startDraft()
+                }
+            }
+        }
+    }
+
+    /// Transcribes a turn with the selected listening model. nil on failure.
+    static func transcribe(_ audio: URL, with stack: ModelStack) async -> String? {
+        let text: String?
+        switch stack.listening {
+        case .mac:
+            return nil
+        case .runner(let model):
+            text = try? await stack.client.transcribe(fileURL: audio, model: model)
+        case .builtIn(let model):
+            text = try? await WhisperCpp.transcribe(audio, with: model)
+        }
+        return text?.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private func dropDraft() {
@@ -459,6 +517,7 @@ public final class ConversationEngine {
         let client = stack.client
 
         emotionTask = Task { [weak self] in
+            let asked = Date()
             let content: String
             do {
                 content = try await client.chat(
@@ -472,10 +531,14 @@ public final class ConversationEngine {
             } catch {
                 // A failure only means no reaction this time. The long
                 // silence still ends the turn.
+                if Task.isCancelled { return }
+                latencyLog.error("Emotion model failed: \(error.localizedDescription, privacy: .public)")
                 return
             }
             if Task.isCancelled { return }
-            let result = EmotionModel.parse(content)
+            let parsed = EmotionModel.parse(content)
+            let result = EmotionResult(turn: EmotionModel.decideTurn(transcript: snapshot, model: parsed.turn), emoji: parsed.emoji)
+            latencyLog.log("Emotion model: \(String(describing: result.turn), privacy: .public) \(result.emoji, privacy: .public) in \(Date().timeIntervalSince(asked), format: .fixed(precision: 2)) s for \"\(snapshot, privacy: .public)\"")
             await MainActor.run { [weak self] in
                 guard let self, self.generation == turnGeneration, self.phase == .listening else { return }
                 self.onEmoji?(result.emoji, .reaction)
@@ -492,8 +555,16 @@ public final class ConversationEngine {
 
     private func handlePartial(_ text: String) {
         guard phase == .listening else { return }
+        let changed = text != transcript
         transcript = text
         heardText = text
+        // Apple's live text often arrives just after the pause was detected
+        // ("…on the" at the pause, "…on the outside" a moment later). Ask
+        // again with the new words, or the pause is judged on stale text.
+        if changed, isPaused, stack?.listening == .mac, config.detectEndOfTurn {
+            runEmotionModel()
+            startDraft()
+        }
     }
 
     private func handleLevel(_ level: Float) {
@@ -507,15 +578,23 @@ public final class ConversationEngine {
             if let event = detector.process(level: level, at: now) {
                 switch event {
                 case .speechStarted:
+                    isPaused = false
                     dropDraft()
+                    transcriptIsCurrent = false
+                    pauseTranscribeTask?.cancel()
                     // The user is still going: drop any pending reaction.
                     generation += 1
                     emotionTask?.cancel()
                     emotionTask = nil
                 case .shortPause:
                     pauseAt = Date()
-                    runEmotionModel()
-                    startDraft()
+                    isPaused = true
+                    if stack?.listening == .mac {
+                        runEmotionModel()
+                        startDraft()
+                    } else {
+                        transcribeOnPause()
+                    }
                 case .longSilence:
                     endTurn(byUser: false)
                 }

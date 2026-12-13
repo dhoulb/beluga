@@ -63,8 +63,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             Task { @MainActor in
                 await model.modelSetup.refresh()
                 model.hotkeyPressed()
-                try? await Task.sleep(nanoseconds: 7_000_000_000)
-                model.hotkeyPressed()
+                // An optional number after the file: seconds before the hotkey
+                // ends the turn; 0 lets the turn end by itself.
+                let seconds = index + 2 < args.count ? Double(args[index + 2]) ?? 7 : 7
+                if seconds > 0 {
+                    try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+                    model.hotkeyPressed()
+                }
                 for _ in 0..<60 where model.isConversationActive {
                     try? await Task.sleep(nanoseconds: 500_000_000)
                 }
