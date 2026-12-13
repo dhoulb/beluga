@@ -133,11 +133,7 @@ public final class ConversationEngine {
             try await MainActor.run {
                 guard self.phase == .starting else { return }
                 self.stack = stack
-                if let voice = stack.voice {
-                    self.speaker = ModelSentenceSpeaker(client: stack.client, model: voice, voice: stack.voiceName)
-                } else {
-                    self.speaker = SentenceSpeaker()
-                }
+                self.speaker = makeSpeaker(for: stack.voice, speed: stack.speed)
                 self.lastUser = nil
                 self.lastAssistant = nil
                 try self.transcriber.start()
@@ -196,7 +192,7 @@ public final class ConversationEngine {
         loudSince = nil
         turnStartTime = ProcessInfo.processInfo.systemUptime
         transcriber.beginRecognition()
-        if stack?.listening != nil {
+        if let listening = stack?.listening, listening != .mac {
             transcriber.beginTurnRecording()
         }
         phase = .listening
@@ -234,9 +230,17 @@ public final class ConversationEngine {
             // A listening model gives a better transcript of the saved turn.
             // If it fails, the live transcript is used.
             var question = liveText
-            if let recording, let listening = stack.listening {
-                if let better = try? await stack.client.transcribe(fileURL: recording, model: listening),
-                   !better.isEmpty {
+            if let recording {
+                var better: String?
+                switch stack.listening {
+                case .mac:
+                    break
+                case .runner(let model):
+                    better = try? await stack.client.transcribe(fileURL: recording, model: model)
+                case .builtIn(let model):
+                    better = try? await WhisperCpp.transcribe(recording, with: model)
+                }
+                if let better, !better.isEmpty {
                     question = better
                 }
                 try? FileManager.default.removeItem(at: recording)

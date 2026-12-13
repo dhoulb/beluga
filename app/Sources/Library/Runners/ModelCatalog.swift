@@ -62,15 +62,21 @@ public struct ModelChoice: Equatable, Identifiable {
     public let label: String
     /// True for "Mac …" and "None" and for installed models.
     public let isInstalled: Bool
-    /// Set when Beluga can download this choice.
+    /// Set when the runner can download this choice.
     public let catalog: CatalogModel?
+    /// Set for a model Beluga runs itself (Kokoro, Whisper, Parakeet).
+    public let builtIn: BuiltInModel?
 
-    public init(id: String, label: String, isInstalled: Bool, catalog: CatalogModel? = nil) {
+    public init(id: String, label: String, isInstalled: Bool, catalog: CatalogModel? = nil, builtIn: BuiltInModel? = nil) {
         self.id = id
         self.label = label
         self.isInstalled = isInstalled
         self.catalog = catalog
+        self.builtIn = builtIn
     }
+
+    /// The download size, if Beluga can download this choice.
+    public var downloadSize: Int64? { catalog?.approximateSize ?? builtIn?.approximateSize }
 }
 
 // MARK: - Catalog
@@ -171,10 +177,12 @@ public enum ModelCatalog {
         }
     }
 
-    /// The options for a role's picker: fixed options first, then the
+    /// The options for a role's picker: fixed options first, then Beluga's
+    /// built-in models (listed whatever the runner), then the runner's
     /// catalog models (always listed, downloaded or not), then every other
-    /// installed model that can do the job.
-    public static func choices(for role: ModelRole, runner: RunnerKind, installed: [RunnerModel]) -> [ModelChoice] {
+    /// installed model that can do the job. `builtInInstalled` holds the ids
+    /// of downloaded built-in models.
+    public static func choices(for role: ModelRole, runner: RunnerKind, installed: [RunnerModel], builtInInstalled: Set<String> = []) -> [ModelChoice] {
         var result: [ModelChoice] = []
         switch role {
         case .listening:
@@ -187,7 +195,19 @@ public enum ModelCatalog {
             break
         }
 
-        let suitable = installed.filter { $0.capabilities.contains(role.capability) }
+        for model in BuiltInModels.models(for: role) {
+            let isInstalled = builtInInstalled.contains(model.id)
+            result.append(ModelChoice(
+                id: model.id,
+                label: model.displayName + (isInstalled ? " (local, downloaded)" : " (local)"),
+                isInstalled: isInstalled,
+                builtIn: model
+            ))
+        }
+
+        let suitable = installed.filter {
+            $0.capabilities.contains(role.capability) && !BuiltInModels.hiddenRunnerIDs.contains($0.id)
+        }
         var listedIDs = Set<String>()
         for option in options(for: role, runner: runner) {
             let match = suitable.first { option.matches($0.id) }

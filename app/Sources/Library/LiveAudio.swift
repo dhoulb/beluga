@@ -187,6 +187,16 @@ protocol AnswerSpeaker: AnyObject {
     func stopNow()
 }
 
+/// The speaker for a voice engine.
+func makeSpeaker(for voice: VoiceEngine, speed: Double) -> AnswerSpeaker {
+    switch voice {
+    case .mac(let identifier):
+        return SentenceSpeaker(voiceIdentifier: identifier, speed: speed)
+    case .model(let client, let model, let name):
+        return ModelSentenceSpeaker(client: client, model: model, voice: name, speed: speed)
+    }
+}
+
 // MARK: - Mac voice
 
 /// Speaks sentences one after another with `AVSpeechSynthesizer`.
@@ -194,8 +204,13 @@ final class SentenceSpeaker: NSObject, AnswerSpeaker, AVSpeechSynthesizerDelegat
     private let synthesizer = AVSpeechSynthesizer()
     private var active = Set<ObjectIdentifier>()
     private var waiters: [CheckedContinuation<Void, Never>] = []
+    private let voice: AVSpeechSynthesisVoice?
+    private let rate: Float
 
-    override init() {
+    /// `voiceIdentifier` nil: the system default voice.
+    init(voiceIdentifier: String? = nil, speed: Double = VoiceSpeed.normal) {
+        voice = voiceIdentifier.flatMap(AVSpeechSynthesisVoice.init(identifier:))
+        rate = VoiceSpeed.macRate(for: speed)
         super.init()
         synthesizer.delegate = self
     }
@@ -207,6 +222,8 @@ final class SentenceSpeaker: NSObject, AnswerSpeaker, AVSpeechSynthesizerDelegat
     /// Queues a sentence. Speech starts at once if nothing else is queued.
     func enqueue(_ text: String) {
         let utterance = AVSpeechUtterance(string: text)
+        if let voice { utterance.voice = voice }
+        utterance.rate = rate
         active.insert(ObjectIdentifier(utterance))
         synthesizer.speak(utterance)
     }
@@ -263,7 +280,8 @@ final class ModelSentenceSpeaker: NSObject, AnswerSpeaker, AVAudioPlayerDelegate
     private let client: OpenAICompatibleClient
     private let model: String
     private let voice: String?
-    private let fallback = SentenceSpeaker()
+    private let speed: Double
+    private let fallback: SentenceSpeaker
 
     private var queue: [(text: String, audio: Task<Data, Error>)] = []
     private var player: AVAudioPlayer?
@@ -271,15 +289,17 @@ final class ModelSentenceSpeaker: NSObject, AnswerSpeaker, AVAudioPlayerDelegate
     private var generation = 0
     private var waiters: [CheckedContinuation<Void, Never>] = []
 
-    init(client: OpenAICompatibleClient, model: String, voice: String?) {
+    init(client: OpenAICompatibleClient, model: String, voice: String?, speed: Double = VoiceSpeed.normal) {
         self.client = client
         self.model = model
         self.voice = voice
+        self.speed = speed
+        fallback = SentenceSpeaker(speed: speed)
     }
 
     func enqueue(_ text: String) {
-        let client = client, model = model, voice = voice
-        let audio = Task { try await client.speech(text: text, model: model, voice: voice) }
+        let client = client, model = model, voice = voice, speed = speed
+        let audio = Task { try await client.speech(text: text, model: model, voice: voice, speed: speed) }
         queue.append((text, audio))
         playNextIfIdle()
     }

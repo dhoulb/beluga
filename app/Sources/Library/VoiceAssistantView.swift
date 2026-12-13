@@ -203,7 +203,7 @@ struct ModelsView: View {
         let choices = setup.choices(for: role)
         let selected = setup.selectedChoice(for: role)
         return Section {
-            Picker(title, selection: Binding(
+            Picker(role == .voice ? "Provider" : title, selection: Binding(
                 get: { selected?.id ?? setup.selection(for: role) },
                 set: { setup.select($0, for: role) }
             )) {
@@ -211,40 +211,17 @@ struct ModelsView: View {
                     Text(choice.label).tag(choice.id)
                 }
             }
-            if let selected, !selected.isInstalled, let catalog = selected.catalog {
-                HStack {
-                    Text(setup.isRunnerInstalled ? "Not downloaded yet." : "Install a runner first.")
-                        .foregroundColor(.secondary)
-                    Spacer()
-                    if let transfer = setup.transfers[catalog.id] {
-                        TransferView(progress: transfer)
-                    } else {
-                        Button("Download (\(ModelCatalog.formatSize(catalog.approximateSize)))") { setup.download(catalog) }
-                            .disabled(!setup.isRunnerInstalled)
-                    }
-                }
-            } else if let selected, selected.catalog != nil || !isFixed(selected) {
-                HStack {
-                    Label("Downloaded", systemImage: "checkmark.circle.fill").foregroundColor(.green)
-                    Spacer()
-                    if let transfer = setup.transfers[selected.id] {
-                        TransferView(progress: transfer)
-                    } else if setup.canDelete(selected) {
-                        Button("Delete", role: .destructive) { pendingDelete = selected }
-                    }
+            if let selected {
+                statusRow(for: selected)
+                if let builtIn = selected.builtIn, let problem = setup.builtInProblem(builtIn) {
+                    Text(problem)
+                        .font(.caption)
+                        .foregroundColor(.orange)
+                        .textSelection(.enabled)
                 }
             }
             if role == .voice {
-                if !setup.availableVoices.isEmpty {
-                    Picker("Voice", selection: $setup.voiceName) {
-                        ForEach(setup.availableVoices, id: \.self) { Text($0).tag($0) }
-                    }
-                }
-                if setup.runnerKind == .llamaCpp {
-                    Text("llama.cpp has no voice models Beluga supports yet. Choose Ollama to use Phonon.")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                }
+                voiceRows
             }
         } header: {
             Text(title)
@@ -253,6 +230,57 @@ struct ModelsView: View {
                 .font(.caption)
                 .foregroundColor(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    /// "Not downloaded yet" with Download, or "Downloaded" with Delete.
+    @ViewBuilder
+    private func statusRow(for selected: ModelChoice) -> some View {
+        let canRun = selected.builtIn != nil || setup.isRunnerInstalled
+        if !selected.isInstalled, let size = selected.downloadSize {
+            HStack {
+                Text(canRun ? "Not downloaded yet." : "Install a runner first.")
+                    .foregroundColor(.secondary)
+                Spacer()
+                if let transfer = setup.transfers[selected.builtIn?.id ?? selected.catalog?.id ?? selected.id] {
+                    TransferView(progress: transfer)
+                } else {
+                    Button("Download (\(ModelCatalog.formatSize(size)))") { setup.download(selected) }
+                        .disabled(!canRun)
+                }
+            }
+        } else if selected.catalog != nil || selected.builtIn != nil || !isFixed(selected) {
+            HStack {
+                Label("Downloaded", systemImage: "checkmark.circle.fill").foregroundColor(.green)
+                Spacer()
+                if let transfer = setup.transfers[selected.id] {
+                    TransferView(progress: transfer)
+                } else if setup.canDelete(selected) {
+                    Button("Delete", role: .destructive) { pendingDelete = selected }
+                }
+            }
+        }
+    }
+
+    /// Voice and speed for the selected provider, and a sample.
+    @ViewBuilder
+    private var voiceRows: some View {
+        let options = setup.voiceOptions
+        if !options.isEmpty {
+            Picker("Voice", selection: Binding(get: { setup.voiceID }, set: { setup.voiceID = $0 })) {
+                ForEach(options) { Text($0.label).tag($0.id) }
+            }
+        }
+        HStack {
+            Text("Speed")
+            Slider(value: $setup.speed, in: VoiceSpeed.range, step: 0.05)
+            Text(VoiceSpeed.label(setup.speed))
+                .monospacedDigit()
+                .frame(width: 44, alignment: .trailing)
+        }
+        HStack {
+            Spacer()
+            Button("Play sample") { setup.playSample() }
         }
     }
 

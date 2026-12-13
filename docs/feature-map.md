@@ -4,7 +4,7 @@ The intended features of Beluga, and the status of each. Keep this file true: wh
 
 Status values: **Working** (checked on a Mac), **Built** (compiles and unit tests pass, not yet checked by real use), **Stub** (shows in the UI, does nothing yet), **Planned** (agreed, no code yet).
 
-Last checked: 2026-12-13. The app builds and all 50 unit tests pass. The Models window, Settings and the notch overlay were checked with `--snapshot`. A real spoken conversation has not been tested yet.
+Last checked: 2026-12-13. The app builds and all 62 unit tests pass. The Models window, Settings and the notch overlay were checked with `--snapshot`. A real spoken conversation has not been tested yet.
 
 ## Principles
 
@@ -48,7 +48,7 @@ Last checked: 2026-12-13. The app builds and all 50 unit tests pass. The Models 
 | Feature | Status | Notes |
 | --- | --- | --- |
 | Live speech to text with partial results | Built | Apple Speech, on-device when available |
-| Better transcript from a Listening model at the end of the turn | Built | Turn saved as WAV, sent to `/v1/audio/transcriptions`; falls back to the live transcript |
+| Better transcript from a Listening model at the end of the turn | Built | Turn saved as WAV, sent to the runner (`/v1/audio/transcriptions`) or to whisper.cpp; falls back to the live transcript |
 | Pause detection from audio level | Built | Detection on only; times set by "Pause detection" (low, medium, high) |
 | Emotion model on each short pause | Built | Detection on only. JSON schema output: `turn` (continue or respond) and one `emotion` emoji |
 | Emotion model decides end of turn | Built | `respond` sends the transcript to the Brain |
@@ -94,9 +94,14 @@ Last checked: 2026-12-13. The app builds and all 50 unit tests pass. The Models 
 | "OpenAI and other cloud services, coming soon (needs internet)" | Stub | Shown, not selectable |
 | Banner until a runner and Brain are installed | Working | Checked with `--snapshot` |
 | Listening: Mac speech recognition (local), or a speech model | Built | Ollama models with the `audio` capability; llama.cpp by name. Default download Gemma 4 E2B |
+| Listening: Parakeet, Whisper Large v3 Turbo, Whisper Small (English), always listed whatever the runner | Built | Run by whisper.cpp (`parakeet-cli`, `whisper-cli`, Homebrew `whisper-cpp`); weights downloaded on demand into `Beluga/speech/`. CLI checked on this Mac: Parakeet 0.3 to 0.6 s, Whisper Turbo 0.8 to 1.1 s per clip including load. Not yet used in a real conversation |
 | Emotion: None or a chat model | Built | Catalog of 5 to 6 small models (Gemma 3 1B default), always listed, plus other installed chat models |
 | Brain: any chat model | Working | Catalog of 8 to 9 models (Gemma 4 default), always listed, plus other installed chat models; shows Downloaded with Ollama on this Mac |
-| Voice: Mac voice (local), or a voice model | Built | Ollama Phonon offered, with a voice picker from `/api/show`. llama.cpp: Mac voice only |
+| Voice: Provider (Mac voice, Kokoro, runner voice models such as Phonon) | Built | Checked with `--snapshot` |
+| Voice: Kokoro (local), always listed whatever the runner | Built | Runs in Beluga's own llama-server (needs llama.cpp 1.1.1 or newer; this Mac has 1.0.0, so not yet heard). 270 MB from ggml-org, downloaded on demand. Shows "Kokoro needs llama.cpp 1.1.1 or newer" when too old |
+| Voice picker per provider | Built | Mac voices by name with (Enhanced)/(Premium), 28 English Kokoro voices ("Heart (US, female)"), Phonon voices from `/api/show` |
+| Speed slider, 0.75× to 1.5× | Built | Mac `rate`; `speed` in `/v1/audio/speech` for model voices |
+| Play sample | Built | Speaks one line with the chosen provider, voice and speed |
 | Download button with size and progress | Working | Ollama `/api/pull`; llama.cpp GGUF files from Hugging Face. Gemma 3 1B downloaded for real through llama.cpp |
 | Downloads keep going when the Models window is closed | Working | Run in `ModelSetup`, not the window; quitting Beluga stops them |
 | "(local, downloaded)" label on downloaded models; no "(recommended)" labels | Built | Checked with `--snapshot` |

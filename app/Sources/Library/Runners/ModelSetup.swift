@@ -3,17 +3,36 @@ import AppKit
 
 // MARK: - Model stack
 
+/// How the end of a turn is transcribed. Apple's live speech always runs
+/// for partial results, pauses and the emotion model.
+public enum ListeningEngine: Equatable {
+    /// The live Apple transcript is the final transcript.
+    case mac
+    /// A runner model transcribes the saved turn audio.
+    case runner(model: String)
+    /// Whisper or Parakeet in whisper.cpp transcribes the saved turn audio.
+    case builtIn(BuiltInModel)
+}
+
+/// How the answer is spoken.
+public enum VoiceEngine {
+    /// `AVSpeechSynthesizer`. `voice` is a voice identifier, nil for the system default.
+    case mac(voice: String?)
+    /// A text-to-speech model (`/v1/audio/speech`): Kokoro in Beluga's own
+    /// llama-server, or a runner model like Phonon.
+    case model(client: OpenAICompatibleClient, model: String, voice: String?)
+}
+
 /// The resolved models for one conversation.
 public struct ModelStack {
     public let client: OpenAICompatibleClient
     public let brain: String
     /// nil: no emotion model (no reactions, no detection).
     public let emotion: String?
-    /// nil: Mac speech recognition only.
-    public let listening: String?
-    /// nil: Mac voice.
-    public let voice: String?
-    public let voiceName: String?
+    public let listening: ListeningEngine
+    public let voice: VoiceEngine
+    /// 0.75…1.5, 1 is normal.
+    public let speed: Double
 }
 
 // MARK: - Model setup
@@ -24,7 +43,9 @@ public final class ModelSetup: ObservableObject {
     enum Key {
         static let runner = "runner"
         static func selection(_ role: ModelRole, _ runner: RunnerKind) -> String { "model.\(runner.rawValue).\(role.rawValue)" }
-        static func voiceName(_ runner: RunnerKind) -> String { "voiceName.\(runner.rawValue)" }
+        /// The voice picked for a voice provider (a choice id).
+        static func voiceName(_ provider: String) -> String { "voiceName.\(provider)" }
+        static let speed = "voice.speed"
     }
 
     /// The key for runner installs in `transfers`.
@@ -43,10 +64,16 @@ public final class ModelSetup: ObservableObject {
     }
     /// Selected choice id per role, for the current runner.
     @Published public private(set) var selections: [ModelRole: String] = [:]
-    /// Voice name for a TTS model that has voices (Phonon).
-    @Published public var voiceName: String {
-        didSet { defaults.set(voiceName, forKey: Key.voiceName(runnerKind)) }
+    /// Speaking speed for every voice, 0.75…1.5.
+    @Published public var speed: Double {
+        didSet { defaults.set(speed, forKey: Key.speed) }
     }
+    /// Ids of downloaded built-in models (Kokoro, Whisper, Parakeet).
+    @Published public private(set) var builtInInstalled: Set<String> = []
+    /// True when whisper.cpp (for Whisper and Parakeet) is installed.
+    @Published public private(set) var isWhisperCppInstalled = false
+    /// True when the llama.cpp found is new enough for Kokoro.
+    @Published public private(set) var llamaCppSupportsKokoro = true
     @Published public private(set) var installedRunners: Set<RunnerKind> = []
     @Published public private(set) var installedModels: [RunnerModel] = []
     /// Downloads and installs in progress, by model id or `runnerTransferKey`.
@@ -65,8 +92,10 @@ public final class ModelSetup: ObservableObject {
         let kind = defaults.string(forKey: Key.runner).flatMap(RunnerKind.init(rawValue:))
             ?? RunnerKind.defaultKind(llamaCppFound: found.contains(.llamaCpp), ollamaFound: found.contains(.ollama))
         runnerKind = kind
-        voiceName = defaults.string(forKey: Key.voiceName(kind)) ?? "default"
+        let savedSpeed = defaults.double(forKey: Key.speed)
+        speed = savedSpeed == 0 ? VoiceSpeed.normal : VoiceSpeed.clamp(savedSpeed)
         loadSelections()
+        refreshBuiltIns()
     }
 
     private var runner: ModelRunner? { runners[runnerKind] }
@@ -78,7 +107,6 @@ public final class ModelSetup: ObservableObject {
                 ?? ModelCatalog.defaultChoiceID(for: role, runner: runnerKind)
         }
         selections = loaded
-        voiceName = defaults.string(forKey: Key.voiceName(runnerKind)) ?? "default"
     }
 
     public func selection(for role: ModelRole) -> String {
@@ -91,21 +119,80 @@ public final class ModelSetup: ObservableObject {
     }
 
     public func choices(for role: ModelRole) -> [ModelChoice] {
-        ModelCatalog.choices(for: role, runner: runnerKind, installed: installedModels)
+        ModelCatalog.choices(for: role, runner: runnerKind, installed: installedModels, builtInInstalled: builtInInstalled)
     }
 
     /// The choice currently selected for a role (it may not be installed).
+    /// Falls back to the default when the saved choice is not listed.
     public func selectedChoice(for role: ModelRole) -> ModelChoice? {
         let id = selection(for: role)
         let all = choices(for: role)
         return all.first { $0.id == id } ?? all.first { $0.catalog?.matches(id) ?? false }
+            ?? all.first { $0.id == ModelCatalog.defaultChoiceID(for: role, runner: runnerKind) }
     }
 
-    /// Voices of the selected voice model (empty for the Mac voice).
-    public var availableVoices: [String] {
-        guard let ollama = runner as? OllamaRunner,
-              let model = Self.resolve(selection: selection(for: .voice), role: .voice, installed: installedModels) else { return [] }
-        return ollama.voices[model] ?? []
+    // MARK: Voice
+
+    /// The voices of the selected voice provider.
+    public var voiceOptions: [VoiceOption] {
+        guard let choice = selectedChoice(for: .voice) else { return [] }
+        return Self.voiceOptions(for: choice, runnerVoices: (runner as? OllamaRunner)?.voices ?? [:])
+    }
+
+    /// Voices for a provider: the Mac's voices, Kokoro's preset voices, or
+    /// the voices a runner reports for a model (Phonon).
+    public static func voiceOptions(for choice: ModelChoice, runnerVoices: [String: [String]]) -> [VoiceOption] {
+        if choice.id == ModelCatalog.macID { return MacVoices.options }
+        if choice.builtIn?.engine == .kokoro { return KokoroVoices.options }
+        let names = runnerVoices[choice.id] ?? []
+        return names.map { VoiceOption(id: $0, label: $0.prefix(1).uppercased() + $0.dropFirst()) }
+    }
+
+    /// The default voice for a provider.
+    public static func defaultVoiceID(for choice: ModelChoice, options: [VoiceOption]) -> String {
+        if choice.id == ModelCatalog.macID { return MacVoices.systemDefaultID }
+        if choice.builtIn?.engine == .kokoro { return KokoroVoices.defaultID }
+        return options.first { $0.id == "default" }?.id ?? options.first?.id ?? ""
+    }
+
+    /// The voice picked for the selected provider.
+    public var voiceID: String {
+        get {
+            guard let choice = selectedChoice(for: .voice) else { return "" }
+            let options = voiceOptions
+            let saved = defaults.string(forKey: Key.voiceName(choice.id))
+            if let saved, options.contains(where: { $0.id == saved }) { return saved }
+            return Self.defaultVoiceID(for: choice, options: options)
+        }
+        set {
+            guard let choice = selectedChoice(for: .voice) else { return }
+            objectWillChange.send()
+            defaults.set(newValue, forKey: Key.voiceName(choice.id))
+        }
+    }
+
+    // MARK: Built-in models
+
+    /// Checks which built-in models are downloaded and which engines are installed.
+    public func refreshBuiltIns() {
+        builtInInstalled = Set(BuiltInModels.all.filter { $0.isInstalled() }.map(\.id))
+        isWhisperCppInstalled = WhisperCpp.isInstalled
+        llamaCppSupportsKokoro = (runners[.llamaCpp] as? LlamaCppRunner)?.supportsKokoro() ?? true
+    }
+
+    /// Why a built-in model cannot run yet, or nil.
+    public func builtInProblem(_ model: BuiltInModel) -> String? {
+        switch model.engine {
+        case .whisper, .parakeet:
+            return isWhisperCppInstalled ? nil
+                : "\(model.displayName) runs in whisper.cpp. Install it with Homebrew: \(WhisperCpp.installCommand)"
+        case .kokoro:
+            if !installedRunners.contains(.llamaCpp) {
+                return "Kokoro runs in llama.cpp. Choose llama.cpp above and install it, then come back."
+            }
+            return llamaCppSupportsKokoro ? nil
+                : "Kokoro needs llama.cpp 1.1.1 or newer. Update it with Homebrew: brew upgrade llama.cpp"
+        }
     }
 
     // MARK: Readiness
@@ -145,6 +232,7 @@ public final class ModelSetup: ObservableObject {
     public func refresh() async {
         await MainActor.run {
             self.installedRunners = Set(self.runners.values.filter { $0.isInstalled() }.map(\.kind))
+            self.refreshBuiltIns()
             self.isRefreshing = true
         }
         guard let runner, runner.isInstalled() else {
@@ -194,15 +282,61 @@ public final class ModelSetup: ObservableObject {
         }
     }
 
-    /// True if the selected choice for a role is downloaded and Beluga can delete it.
+    /// Downloads a choice: a built-in model, or the runner's catalog model.
+    public func download(_ choice: ModelChoice) {
+        if let model = choice.builtIn {
+            downloadBuiltIn(model)
+        } else if let catalog = choice.catalog {
+            download(catalog)
+        }
+    }
+
+    private func downloadBuiltIn(_ model: BuiltInModel) {
+        guard transfers[model.id] == nil else { return }
+        transfers[model.id] = TransferProgress(fraction: 0, status: "Starting")
+        problem = nil
+        Task {
+            do {
+                try await BuiltInStore.download(model) { update in
+                    DispatchQueue.main.async { self.transfers[model.id] = update }
+                }
+                // llama.cpp's router only lists new folders after a restart.
+                if model.engine == .kokoro { self.runners[.llamaCpp]?.shutdown() }
+                await MainActor.run {
+                    self.transfers[model.id] = nil
+                    self.refreshBuiltIns()
+                }
+            } catch {
+                await MainActor.run {
+                    self.transfers[model.id] = nil
+                    self.problem = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    /// True if the choice is downloaded and Beluga can delete it.
     public func canDelete(_ choice: ModelChoice) -> Bool {
-        choice.isInstalled && choice.id != ModelCatalog.macID && choice.id != ModelCatalog.noneID
+        if choice.builtIn != nil { return choice.isInstalled }
+        return choice.isInstalled && choice.id != ModelCatalog.macID && choice.id != ModelCatalog.noneID
             && (runner?.canDelete(modelID: choice.id) ?? false)
     }
 
     /// Deletes a downloaded model, then lists models again. Deleting is
     /// tracked in `transfers` like a download, so the window can show it.
     public func delete(_ choice: ModelChoice) {
+        if let model = choice.builtIn {
+            guard canDelete(choice), transfers[model.id] == nil else { return }
+            if model.engine == .kokoro { runners[.llamaCpp]?.shutdown() }
+            do {
+                try BuiltInStore.delete(model)
+                problem = nil
+            } catch {
+                problem = error.localizedDescription
+            }
+            refreshBuiltIns()
+            return
+        }
         guard let runner, canDelete(choice), transfers[choice.id] == nil else { return }
         transfers[choice.id] = TransferProgress(fraction: nil, status: "Deleting…")
         problem = nil
@@ -260,16 +394,70 @@ public final class ModelSetup: ObservableObject {
             Self.resolve(selection: picks[role] ?? ModelCatalog.defaultChoiceID(for: role, runner: runner.kind), role: role, installed: models)
         }
         guard let brain = pick(.brain) else { throw RunnerError.noBrainModel }
-        let voice = pick(.voice)
-        let name = await MainActor.run { self.voiceName }
+
+        let (listeningChoice, voiceChoice, voiceID, speed) = await MainActor.run {
+            (self.selectedChoice(for: .listening), self.selectedChoice(for: .voice), self.voiceID, self.speed)
+        }
+
+        let listening: ListeningEngine
+        if let model = listeningChoice?.builtIn {
+            // A built-in model that cannot run falls back to Mac speech.
+            listening = model.isInstalled() && WhisperCpp.binary(for: model.engine) != nil ? .builtIn(model) : .mac
+        } else if let model = pick(.listening) {
+            listening = .runner(model: model)
+        } else {
+            listening = .mac
+        }
+
+        let voice = await resolveVoice(choice: voiceChoice, voiceID: voiceID, runner: runner, installed: models)
+
         return ModelStack(
             client: runner.client,
             brain: brain,
             emotion: pick(.emotion),
-            listening: pick(.listening),
+            listening: listening,
             voice: voice,
-            voiceName: voice == nil ? nil : name
+            speed: speed
         )
+    }
+
+    /// The voice engine for a provider. Falls back to the Mac voice when
+    /// the provider cannot run.
+    private func resolveVoice(choice: ModelChoice?, voiceID: String, runner: ModelRunner, installed: [RunnerModel]) async -> VoiceEngine {
+        let macVoice = VoiceEngine.mac(voice: choice?.id == ModelCatalog.macID && !voiceID.isEmpty ? voiceID : nil)
+        guard let choice, choice.id != ModelCatalog.macID else { return macVoice }
+        if choice.builtIn?.engine == .kokoro {
+            // Kokoro runs in Beluga's own llama-server, whatever the runner.
+            guard choice.isInstalled, let llama = runners[.llamaCpp], llama.isInstalled() else { return macVoice }
+            do {
+                try await llama.ensureRunning()
+            } catch {
+                return macVoice
+            }
+            return .model(client: llama.client, model: BuiltInModels.kokoroServerID, voice: voiceID)
+        }
+        guard let model = Self.resolve(selection: choice.id, role: .voice, installed: installed) else { return macVoice }
+        return .model(client: runner.client, model: model, voice: voiceID.isEmpty ? nil : voiceID)
+    }
+
+    private var preview: AnswerSpeaker?
+
+    /// Speaks a short sample with the selected voice and speed.
+    public func playSample() {
+        preview?.stopNow()
+        let choice = selectedChoice(for: .voice), voiceID = voiceID, speed = speed, installed = installedModels
+        let runner = runner
+        Task { @MainActor in
+            var engine = VoiceEngine.mac(voice: nil)
+            if let runner {
+                engine = await self.resolveVoice(choice: choice, voiceID: voiceID, runner: runner, installed: installed)
+            } else if choice?.id == ModelCatalog.macID, !voiceID.isEmpty {
+                engine = .mac(voice: voiceID)
+            }
+            let speaker = makeSpeaker(for: engine, speed: speed)
+            self.preview = speaker
+            speaker.enqueue("Hi, I'm Beluga. This is how I sound.")
+        }
     }
 
     /// Stops the llama.cpp server Beluga started. Call at quit.

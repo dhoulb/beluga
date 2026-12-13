@@ -6,10 +6,11 @@ Instructions for coding agents that work in this repository.
 
 Beluga is a macOS menu bar voice assistant. It listens to your voice, turns the speech into text, sends the text to a local model, and speaks the answer. Models run in a local **runner**: llama.cpp (the default) or Ollama.
 
-- Language: Swift 5.9, Swift Package Manager. No external dependencies.
+- Language: Swift 5.9, Swift Package Manager. No Swift package dependencies.
 - Platform: macOS 13 or later (`Package.swift` sets `.macOS(.v13)`).
 - Frameworks: SwiftUI (`MenuBarExtra`), AppKit, AVFoundation, Speech, Carbon (global hotkey).
 - Runners: llama.cpp (`llama-server` in router mode, started by Beluga on a free local port) or Ollama (`http://127.0.0.1:11434`). Beluga talks to both through their OpenAI-compatible `/v1` API.
+- Built-in models (listed whatever the runner): Kokoro (voice) runs in Beluga's own `llama-server`; Whisper and Parakeet (listening) run in whisper.cpp's `whisper-cli` and `parakeet-cli` (Homebrew `whisper-cpp`). llama.cpp cannot run Whisper or Parakeet, which is why whisper.cpp is used for those.
 
 ## Feature map
 
@@ -82,7 +83,8 @@ app/
       LlamaCppRunner.swift     Finds and starts llama-server, lists and downloads GGUF models; LlamaCppInstaller; FileDownloader
       OllamaRunner.swift       Finds or opens Ollama, lists models with capabilities and voices, pulls models
       ModelCatalog.swift       ModelRole, the catalog of models per role and runner, picker choices
-      ModelSetup.swift         Models window state: runner, selections, downloads, readiness, makeStack()
+      ModelSetup.swift         Models window state: runner, selections, voices, speed, downloads, readiness, makeStack()
+      BuiltInModels.swift      Kokoro, Whisper, Parakeet; voice lists; speed; whisper.cpp runner; built-in downloads
   Tests/VoiceAssistantTests/   XCTest unit tests
   scripts/make-app.sh          Builds and packages build/Beluga.app
   build.ts, package.json       Bun wrapper: clean, swift build, make-app.sh
@@ -132,9 +134,11 @@ Notes:
 | Listening | Mac speech (default); recommended `gemma4:e2b` | Mac speech (default); recommended `gemma-4-E2B-it` (Q4_0 + mmproj) |
 | Emotion | `gemma3:1b` (default), or None | `gemma-3-1b-it` (Q4_K_M, default), or None |
 | Brain | `gemma4` (default) | `gemma-4-E4B-it` (Q4_0 + mmproj, default) |
-| Voice | Mac voice (default); recommended `phonon` (Apache 2.0), with a voice picker | Mac voice only |
+| Voice | Mac voice (default), Kokoro (built in), `phonon` (Apache 2.0) | Mac voice (default), Kokoro (built in) |
 
 - Do not use the `phonon:40m-*` tags: they are CC BY-NC.
+- Built-in models (`BuiltInModels`) are listed first in Listening and Voice, whatever the runner. Weights download on demand (`BuiltInStore`): Kokoro into `models/Kokoro-82M/` (so router mode serves it; hidden from the runner's own list), Whisper and Parakeet into `Beluga/speech/<id>/`. Kokoro needs llama.cpp 1.1.1 or newer (`LlamaCppRunner.supportsKokoro`); Beluga uses its own llama.cpp install when the system one is too old, and the Models window says so. Whisper and Parakeet need whisper.cpp; the window shows `brew install whisper-cpp` when it is missing. Each turn runs the CLI on the turn WAV (any sample rate). Dave's Hugging Face cache has Parakeet GGUFs from another app: whisper.cpp cannot load them ("bad magic"), so Beluga downloads ggml-org's.
+- Voice section: Provider (the Voice role choice), Voice (`ModelSetup.voiceOptions`, saved per provider as `voiceName.<choice id>`), Speed (`voice.speed`, 0.75…1.5) and Play sample. `ModelStack` carries a `ListeningEngine` (mac, runner, builtIn) and a `VoiceEngine` (mac voice, or a model with client, model, voice) plus speed.
 - Selections are saved per runner (`model.<runner>.<role>`). `ModelSetup.makeStack()` starts the runner and maps each selection to an installed model (`ModelStack`). The catalog id `gemma4` matches the installed `gemma4:latest`. No Brain → `RunnerError.noBrainModel`.
 - Chat requests send `reasoning_effort: "none"`, so thinking models (Gemma 4, Qwen) answer at once.
 
@@ -170,6 +174,7 @@ Main thread rule: `ConversationEngine`, `LiveTranscriber`, the speakers and `Mod
   - `RunnerTests.swift`: `/v1` request bodies and reply parsing, Ollama tags/show/pull parsing, capability rules, llama.cpp model list, PATH search, release asset picking, default runner.
   - `ModelCatalogTests.swift`: catalog models always listed, labels, delete, choices per role, matching, Hugging Face URLs, `ModelSetup` selections and persistence per runner, `makeStack()`.
   - `ConversationTests.swift`: emotion parsing and emoji check, `PauseDetector`, `SentenceSplitter`, prompts.
+  - `BuiltInModelTests.swift`: built-ins always listed, labels, Kokoro and Mac voice names, voice options per provider, speed, speech body, whisper.cpp arguments and output, llama.cpp version check.
   - `TestHelpers.swift`: `FakeRunner`, `makeTestDefaults()`, `ModelSetup.forTesting()`, `VoiceAssistantModel.forTesting()`. Always use them in tests.
 - Tests never start a runner or use the network, the microphone or speech services. Keep it that way: use `FakeRunner`, and test pure functions (`EmotionModel`, `PauseDetector`, `SentenceSplitter`, `ModelCatalog`, the `parse…` functions).
 

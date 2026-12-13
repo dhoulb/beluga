@@ -49,7 +49,7 @@ final class ModelCatalogTests: XCTestCase {
 
         // Speech models are only offered as voices, chat models never are.
         let voice = ModelCatalog.choices(for: .voice, runner: .ollama, installed: installed)
-        XCTAssertEqual(voice.map(\.id), [ModelCatalog.macID, "phonon:latest"])
+        XCTAssertEqual(voice.map(\.id), [ModelCatalog.macID, "kokoro", "phonon:latest"])
 
         // gemma4 takes audio, so it is offered for listening too.
         let listening = ModelCatalog.choices(for: .listening, runner: .ollama, installed: installed)
@@ -122,9 +122,21 @@ final class ModelSetupTests: XCTestCase {
         let stack = try await setup.makeStack()
         XCTAssertEqual(stack.brain, "gemma4:latest")
         XCTAssertEqual(stack.emotion, "gemma3:1b")
-        XCTAssertEqual(stack.listening, "gemma4:latest")
-        XCTAssertEqual(stack.voice, "phonon:latest")
-        XCTAssertEqual(stack.voiceName, "default")
+        XCTAssertEqual(stack.listening, .runner(model: "gemma4:latest"))
+        guard case .model(_, let voice, let name) = stack.voice else { return XCTFail("Expected a model voice") }
+        XCTAssertEqual(voice, "phonon:latest")
+        XCTAssertNil(name) // The fake runner reports no voices.
+        XCTAssertEqual(stack.speed, 1)
+    }
+
+    func testBuiltInListeningNotDownloadedFallsBackToMac() async throws {
+        let runner = FakeRunner(.ollama, models: [RunnerModel(id: "gemma4:latest", capabilities: [.chat])])
+        let setup = ModelSetup.forTesting(runners: [FakeRunner(.llamaCpp, installed: false), runner])
+        setup.select("whisper-small-en", for: .listening)
+        setup.select(ModelCatalog.macID, for: .voice)
+        if BuiltInModels.whisperSmall.isInstalled() { return } // Only meaningful on a Mac without it.
+        let stack = try await setup.makeStack()
+        XCTAssertEqual(stack.listening, .mac)
     }
 
     func testStackWithoutBrainThrows() async {

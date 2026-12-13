@@ -39,13 +39,60 @@ public final class LlamaCppRunner: ModelRunner {
         return paths
     }
 
-    /// The `llama-server` binary to use, or nil if none is found.
+    /// The `llama-server` binary to use, or nil if none is found. Prefers
+    /// the system one, unless it is too old for Kokoro and Beluga has its own.
     public func serverBinary() -> URL? {
         let system = Self.candidatePaths(environmentPath: ProcessInfo.processInfo.environment["PATH"])
-        if let path = system.first(where: { fileManager.isExecutableFile(atPath: $0) }) {
-            return URL(fileURLWithPath: path)
+            .first(where: { fileManager.isExecutableFile(atPath: $0) })
+            .map(URL.init(fileURLWithPath:))
+        let own = Self.findServer(in: Self.installDirectory, fileManager: fileManager)
+        if let system, let own, !Self.supportsKokoro(versionOutput: versionOutput(of: system)) {
+            return own
         }
-        return Self.findServer(in: Self.installDirectory, fileManager: fileManager)
+        return system ?? own
+    }
+
+    // MARK: Version
+
+    private var versionCache: [String: String] = [:]
+
+    /// The output of `llama-server --version`, cached per binary.
+    private func versionOutput(of binary: URL) -> String {
+        if let cached = lock.withLock({ versionCache[binary.path] }) { return cached }
+        let process = Process()
+        process.executableURL = binary
+        process.arguments = ["--version"]
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.standardError = pipe
+        var output = ""
+        if (try? process.run()) != nil {
+            output = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            process.waitUntilExit()
+        }
+        lock.withLock { versionCache[binary.path] = output }
+        return output
+    }
+
+    /// Reads "version: 1.1.1 (build …)". nil for other formats (older
+    /// builds print a build number only).
+    public static func parseVersion(_ output: String) -> [Int]? {
+        guard let range = output.range(of: #"version: (\d+)\.(\d+)\.(\d+)"#, options: .regularExpression) else { return nil }
+        let numbers = output[range].dropFirst("version: ".count).split(separator: ".").compactMap { Int($0) }
+        return numbers.count == 3 ? numbers : nil
+    }
+
+    /// Kokoro arrived in llama.cpp 1.1.1. An unknown version format is
+    /// assumed to be new enough.
+    public static func supportsKokoro(versionOutput: String) -> Bool {
+        guard let version = parseVersion(versionOutput) else { return true }
+        return version.lexicographicallyPrecedes([1, 1, 1]) == false
+    }
+
+    /// True when the llama.cpp in use can run Kokoro.
+    public func supportsKokoro() -> Bool {
+        guard let binary = serverBinary() else { return false }
+        return Self.supportsKokoro(versionOutput: versionOutput(of: binary))
     }
 
     /// Finds `llama-server` anywhere under a folder (release archives nest it).

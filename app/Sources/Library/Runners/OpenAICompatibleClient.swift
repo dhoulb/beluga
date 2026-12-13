@@ -151,14 +151,22 @@ public final class OpenAICompatibleClient {
     }
 
     /// Turns text into speech (`POST /v1/audio/speech`). Returns WAV data.
-    public func speech(text: String, model: String, voice: String? = nil) async throws -> Data {
-        var body: [String: Any] = ["model": model, "input": text, "response_format": "wav"]
-        if let voice { body["voice"] = voice }
+    public func speech(text: String, model: String, voice: String? = nil, speed: Double = 1) async throws -> Data {
+        let body = Self.speechBody(text: text, model: model, voice: voice, speed: speed)
         let request = try makeJSONRequest(path: "v1/audio/speech", body: body, timeout: 120)
         return try await send(request)
     }
 
     // MARK: Requests
+
+    /// The `/v1/audio/speech` body. `speed` is left out at 1 (some servers
+    /// reject it).
+    public static func speechBody(text: String, model: String, voice: String?, speed: Double) -> [String: Any] {
+        var body: [String: Any] = ["model": model, "input": text, "response_format": "wav"]
+        if let voice, !voice.isEmpty { body["voice"] = voice }
+        if abs(speed - 1) > 0.001 { body["speed"] = speed }
+        return body
+    }
 
     /// Builds a chat completions body. Public for tests.
     public static func chatBody(
