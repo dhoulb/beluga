@@ -17,8 +17,9 @@ public enum ListeningMode: String, CaseIterable, Identifiable {
 /// Settings the conversation reads at the start of each turn.
 public struct ConversationConfig {
     public var mode: ListeningMode
-    /// "Detect when to respond": the emotion model and long silences end
-    /// the turn. Off: the emotion model is not used at all.
+    /// "Respond automatically": on each short pause the emotion model reacts
+    /// and can end the turn when it hears a question or request. Off: the
+    /// emotion model is not used at all.
     public var detectEndOfTurn: Bool
     public var mainPrompt: String
     public var emotionPrompt: String
@@ -32,10 +33,17 @@ public struct ConversationConfig {
         self.timings = timings
     }
 
-    /// True if Beluga listens again after it answers. Only a toggle
-    /// conversation with detection keeps going on its own.
+    /// True when something other than the hotkey can end a turn: the
+    /// emotion model or a long pause.
+    public var endsTurnsAutomatically: Bool {
+        detectEndOfTurn || timings.longSilence != nil
+    }
+
+    /// True if Beluga listens again after an answer to a turn that ended by
+    /// itself. Only a toggle conversation keeps going on its own; a turn the
+    /// user ended (hotkey or "Stop listening") stops after the answer.
     public var continuesAfterAnswer: Bool {
-        mode == .toggle && detectEndOfTurn
+        mode == .toggle && endsTurnsAutomatically
     }
 }
 
@@ -204,8 +212,11 @@ public final class ConversationEngine {
         }
     }
 
-    private func endTurn() {
+    /// Ends the turn and sends it to the Brain. `byUser`: the hotkey or the
+    /// menu ended it, so the conversation stops after this answer.
+    private func endTurn(byUser: Bool = true) {
         guard phase == .listening, let stack else { return }
+        let keepGoing = config.continuesAfterAnswer && !byUser
         generation += 1
         emotionTask?.cancel()
         emotionTask = nil
@@ -214,7 +225,7 @@ public final class ConversationEngine {
         transcriber.endRecognition()
         let recording = transcriber.endTurnRecording()
         guard !liveText.isEmpty || recording != nil else {
-            finishedTurnWithoutQuestion()
+            finishedTurnWithoutQuestion(keepGoing: keepGoing)
             return
         }
 
@@ -250,7 +261,7 @@ public final class ConversationEngine {
             guard !finalQuestion.isEmpty else {
                 await MainActor.run {
                     guard self.generation == turnGeneration else { return }
-                    self.finishedTurnWithoutQuestion()
+                    self.finishedTurnWithoutQuestion(keepGoing: keepGoing)
                 }
                 return
             }
@@ -288,7 +299,7 @@ public final class ConversationEngine {
                     guard self.generation == turnGeneration else { return }
                     self.lastUser = finalQuestion
                     self.lastAssistant = finalAnswer.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if self.config.continuesAfterAnswer {
+                    if keepGoing {
                         self.beginTurn()
                     } else {
                         self.stop()
@@ -306,8 +317,8 @@ public final class ConversationEngine {
 
     /// The turn ended with nothing said: listen again in a hands-free
     /// conversation, else stop.
-    private func finishedTurnWithoutQuestion() {
-        if config.continuesAfterAnswer {
+    private func finishedTurnWithoutQuestion(keepGoing: Bool) {
+        if keepGoing {
             beginTurn()
         } else {
             stop()
@@ -367,7 +378,7 @@ public final class ConversationEngine {
                 guard let self, self.generation == turnGeneration, self.phase == .listening else { return }
                 self.onEmoji?(result.emoji, .reaction)
                 if result.turn == .respond {
-                    self.endTurn()
+                    self.endTurn(byUser: false)
                 }
             }
         }
@@ -386,8 +397,8 @@ public final class ConversationEngine {
         case .idle, .starting:
             return
         case .listening:
-            // Without detection only the hotkey or the menu ends the turn.
-            guard config.detectEndOfTurn else { return }
+            // With nothing automatic only the hotkey or the menu ends the turn.
+            guard config.endsTurnsAutomatically else { return }
             if let event = detector.process(level: level, at: now) {
                 switch event {
                 case .speechStarted:
@@ -398,7 +409,7 @@ public final class ConversationEngine {
                 case .shortPause:
                     runEmotionModel()
                 case .longSilence:
-                    endTurn()
+                    endTurn(byUser: false)
                 }
             } else if !detector.heardSpeech && now - turnStartTime > idleTimeout {
                 stop()

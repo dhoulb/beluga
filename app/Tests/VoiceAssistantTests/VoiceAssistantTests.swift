@@ -9,6 +9,7 @@ final class VoiceAssistantTests: XCTestCase {
         XCTAssertEqual(model.pipelineStatus, .idle)
         XCTAssertEqual(model.listeningMode, .toggle)
         XCTAssertTrue(model.detectEndOfTurn)
+        XCTAssertEqual(model.respondAfterPauses, 0, "Respond after pauses is Off by default")
         XCTAssertEqual(model.hotkey, "Command+Shift+V")
         XCTAssertEqual(model.mainSystemPrompt, SystemPrompts.main)
         XCTAssertEqual(model.emotionSystemPrompt, SystemPrompts.emotion)
@@ -17,8 +18,8 @@ final class VoiceAssistantTests: XCTestCase {
     func testMenuAsksForSetupUntilBrainIsInstalled() {
         let model = VoiceAssistantModel.forTesting()
         XCTAssertFalse(model.isReady)
-        XCTAssertEqual(model.primaryActionTitle, "Set up models to start")
-        XCTAssertEqual(model.statusText, "Models need setting up")
+        XCTAssertTrue(model.needsSetup)
+        XCTAssertEqual(model.listenMenuTitle, "Start listening")
     }
 
     func testReadyWhenBrainIsInstalled() async {
@@ -26,8 +27,8 @@ final class VoiceAssistantTests: XCTestCase {
         let model = VoiceAssistantModel.forTesting(runners: [runner, FakeRunner(.ollama, installed: false)])
         await model.modelSetup.refresh()
         XCTAssertTrue(model.isReady)
-        XCTAssertEqual(model.primaryActionTitle, "Start Listening")
-        XCTAssertEqual(model.statusText, "Ready")
+        XCTAssertFalse(model.needsSetup)
+        XCTAssertEqual(model.listenMenuTitle, "Start listening")
     }
 
     func testDetectionNeedsAnEmotionModel() {
@@ -44,25 +45,27 @@ final class VoiceAssistantTests: XCTestCase {
         first.listeningMode = .pushToTalk
         first.detectEndOfTurn = false
         first.mainSystemPrompt = "Be brief."
-        first.pauseDetection = "high"
+        first.respondAfterPauses = 8
 
         let second = VoiceAssistantModel.forTesting(defaults: defaults)
         XCTAssertEqual(second.listeningMode, .pushToTalk)
         XCTAssertFalse(second.detectEndOfTurn)
         XCTAssertEqual(second.mainSystemPrompt, "Be brief.")
-        XCTAssertEqual(second.pauseDetection, "high")
+        XCTAssertEqual(second.respondAfterPauses, 8)
 
         second.resetMainSystemPrompt()
         XCTAssertEqual(second.mainSystemPrompt, SystemPrompts.main)
     }
 
     func testOnlyHandsFreeToggleContinuesAfterAnswer() {
-        func config(_ mode: ListeningMode, _ detect: Bool) -> ConversationConfig {
-            ConversationConfig(mode: mode, detectEndOfTurn: detect, mainPrompt: "", emotionPrompt: "", timings: .forSensitivity("medium"))
+        func config(_ mode: ListeningMode, _ detect: Bool, pause: Int = 0) -> ConversationConfig {
+            ConversationConfig(mode: mode, detectEndOfTurn: detect, mainPrompt: "", emotionPrompt: "", timings: .afterPause(seconds: pause))
         }
         XCTAssertTrue(config(.toggle, true).continuesAfterAnswer)
         XCTAssertFalse(config(.toggle, false).continuesAfterAnswer)
+        XCTAssertTrue(config(.toggle, false, pause: 4).continuesAfterAnswer, "Pauses alone can end turns")
         XCTAssertFalse(config(.pushToTalk, true).continuesAfterAnswer)
-        XCTAssertFalse(config(.pushToTalk, false).continuesAfterAnswer)
+        XCTAssertFalse(config(.pushToTalk, false, pause: 8).continuesAfterAnswer)
+        XCTAssertFalse(config(.toggle, false).endsTurnsAutomatically)
     }
 }

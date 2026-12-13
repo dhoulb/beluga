@@ -81,10 +81,19 @@ final class PauseDetectorTests: XCTestCase {
         XCTAssertEqual(detector.process(level: 0, at: 1.3), .shortPause)
     }
 
-    func testSensitivityTimings() {
-        XCTAssertLessThan(PauseTimings.forSensitivity("high").longSilence, PauseTimings.forSensitivity("medium").longSilence)
-        XCTAssertGreaterThan(PauseTimings.forSensitivity("low").longSilence, PauseTimings.forSensitivity("medium").longSilence)
-        XCTAssertEqual(PauseTimings.forSensitivity("unknown"), PauseTimings.forSensitivity("medium"))
+    func testRespondAfterPausesChoices() {
+        XCTAssertEqual(PauseTimings.pauseChoices, [0, 4, 8, 12])
+        XCTAssertNil(PauseTimings.afterPause(seconds: 0).longSilence)
+        XCTAssertEqual(PauseTimings.afterPause(seconds: 8).longSilence, 8)
+        XCTAssertEqual(PauseTimings.pauseLabel(seconds: 0), "Off")
+        XCTAssertEqual(PauseTimings.pauseLabel(seconds: 12), "12 sec")
+    }
+
+    func testNoLongSilenceWhenPausesAreOff() {
+        let detector = PauseDetector(threshold: 0.1, timings: .afterPause(seconds: 0))
+        XCTAssertEqual(detector.process(level: 0.5, at: 0), .speechStarted)
+        XCTAssertEqual(detector.process(level: 0, at: 0.5), .shortPause)
+        XCTAssertNil(detector.process(level: 0, at: 60))
     }
 }
 

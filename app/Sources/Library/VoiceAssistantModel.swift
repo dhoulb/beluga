@@ -32,7 +32,7 @@ public class VoiceAssistantModel: ObservableObject {
     /// `UserDefaults` keys.
     enum Key {
         static let hotkey = "hotkey"
-        static let pauseDetection = "pauseDetection"
+        static let respondAfterPauses = "respondAfterPauses"
         static let listeningMode = "listeningMode.v2"
         static let detectEndOfTurn = "detectEndOfTurn"
         static let mainPrompt = "mainSystemPrompt"
@@ -48,8 +48,9 @@ public class VoiceAssistantModel: ObservableObject {
     @Published public var hotkey: String {
         didSet { defaults.set(hotkey, forKey: Key.hotkey) }
     }
-    @Published public var pauseDetection: String {
-        didSet { defaults.set(pauseDetection, forKey: Key.pauseDetection) }
+    /// "Respond after pauses" in seconds, 0 for Off (the default).
+    @Published public var respondAfterPauses: Int {
+        didSet { defaults.set(respondAfterPauses, forKey: Key.respondAfterPauses) }
     }
     @Published public var listeningMode: ListeningMode {
         didSet { defaults.set(listeningMode.rawValue, forKey: Key.listeningMode) }
@@ -90,7 +91,7 @@ public class VoiceAssistantModel: ObservableObject {
         self.defaults = defaults
         self.modelSetup = modelSetup ?? ModelSetup(defaults: defaults)
         hotkey = defaults.string(forKey: Key.hotkey) ?? "Command+Shift+V"
-        pauseDetection = defaults.string(forKey: Key.pauseDetection) ?? "medium"
+        respondAfterPauses = defaults.integer(forKey: Key.respondAfterPauses)
         listeningMode = defaults.string(forKey: Key.listeningMode).flatMap(ListeningMode.init(rawValue:)) ?? .toggle
         detectEndOfTurn = defaults.object(forKey: Key.detectEndOfTurn) as? Bool ?? true
         mainSystemPrompt = defaults.string(forKey: Key.mainPrompt) ?? SystemPrompts.main
@@ -112,20 +113,14 @@ public class VoiceAssistantModel: ObservableObject {
     /// True when a conversation can start (runner and Brain installed).
     public var isReady: Bool { modelSetup.isReady }
 
-    /// Title of the main menu button for the current state.
-    public var primaryActionTitle: String {
-        if !isConversationActive && !isReady { return "Set up models to start" }
-        switch phase {
-        case .idle: return "Start Listening"
-        case .starting, .listening: return "Done Talking"
-        case .thinking, .speaking: return "Interrupt"
-        }
+    /// The menu's first item: "Start listening" or "Stop listening".
+    public var listenMenuTitle: String {
+        isConversationActive ? "Stop listening" : "Start listening"
     }
 
-    /// Status line for the menu.
-    public var statusText: String {
-        if pipelineStatus != .idle { return pipelineStatus.displayLabel }
-        return isReady ? "Ready" : "Models need setting up"
+    /// True when "Start listening" should open the Models window instead.
+    public var needsSetup: Bool {
+        !isConversationActive && !isReady
     }
 
     // MARK: - Hotkey and menu
@@ -151,16 +146,18 @@ public class VoiceAssistantModel: ObservableObject {
         conversation.finishTurn()
     }
 
-    /// The menu's main button. The menu cannot be held down, so it always
-    /// behaves like toggle.
-    public func performPrimaryAction() {
+    /// "Start listening" / "Stop listening" in the menu. Start works in both
+    /// modes. Stop while listening sends the turn to the Brain (Beluga
+    /// answers, then stops); stop while thinking or speaking ends everything.
+    public func listenMenuSelected() {
+        lastErrorMessage = nil
         switch phase {
         case .idle:
             startConversation()
         case .starting, .listening:
             conversation.finishTurn()
         case .thinking, .speaking:
-            conversation.interrupt()
+            conversation.stop()
         }
     }
 
@@ -182,14 +179,14 @@ public class VoiceAssistantModel: ObservableObject {
             configProvider: { [weak self] in
                 guard let self else {
                     return ConversationConfig(mode: .toggle, detectEndOfTurn: false, mainPrompt: SystemPrompts.main,
-                                              emotionPrompt: SystemPrompts.emotion, timings: .forSensitivity("medium"))
+                                              emotionPrompt: SystemPrompts.emotion, timings: .afterPause(seconds: 0))
                 }
                 return ConversationConfig(
                     mode: self.listeningMode,
                     detectEndOfTurn: self.isDetectionActive,
                     mainPrompt: self.mainSystemPrompt,
                     emotionPrompt: self.emotionSystemPrompt,
-                    timings: .forSensitivity(self.pauseDetection)
+                    timings: .afterPause(seconds: self.respondAfterPauses)
                 )
             },
             stackProvider: { [weak self] in

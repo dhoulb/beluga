@@ -32,22 +32,28 @@ struct SettingsView: View {
                         set: { model.detectEndOfTurn = $0 }
                     )) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Detect when to respond")
+                            Text("Respond automatically")
                             Text(setup.emotionSelected
-                                 ? "Beluga answers when it thinks you've finished, without pressing the hotkey."
+                                 ? "Respond when the emotion model hears a question (\u{201C}What fruit has its seeds on the outside?\u{201D}) or a request (\u{201C}Tell me how to prepare an avocado\u{201D}). Off: Beluga only responds when listening stops."
                                  : "Choose an Emotion model to use this.")
                                 .font(.caption)
                                 .foregroundColor(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                     }
                     .disabled(!setup.emotionSelected)
 
-                    Picker("Pause detection", selection: $model.pauseDetection) {
-                        Text("Low").tag("low")
-                        Text("Medium").tag("medium")
-                        Text("High").tag("high")
+                    VStack(alignment: .leading, spacing: 2) {
+                        Picker("Respond after pauses", selection: $model.respondAfterPauses) {
+                            ForEach(PauseTimings.pauseChoices, id: \.self) { seconds in
+                                Text(PauseTimings.pauseLabel(seconds: seconds)).tag(seconds)
+                            }
+                        }
+                        Text("A backup for when the emotion model doesn't spot a question or request: after this much silence, Beluga responds anyway. Off: only the emotion model, the hotkey or Stop listening ends your turn.")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                    .disabled(!model.isDetectionActive)
                 }
 
                 Section {

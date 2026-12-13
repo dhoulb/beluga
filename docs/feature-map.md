@@ -4,7 +4,7 @@ The intended features of Beluga, and the status of each. Keep this file true: wh
 
 Status values: **Working** (checked on a Mac), **Built** (compiles and unit tests pass, not yet checked by real use), **Stub** (shows in the UI, does nothing yet), **Planned** (agreed, no code yet).
 
-Last checked: 2026-12-13. The app builds and all 62 unit tests pass. The Models window, Settings and the notch overlay were checked with `--snapshot`. A real spoken conversation has not been tested yet.
+Last checked: 2026-12-13. The app builds and all 63 unit tests pass. The Models window, Settings and the notch overlay were checked with `--snapshot`. A real spoken conversation has not been tested yet.
 
 ## Principles
 
@@ -22,9 +22,9 @@ Last checked: 2026-12-13. The app builds and all 62 unit tests pass. The Models 
 | --- | --- | --- |
 | Menu bar app, no Dock icon | Working | `LSUIElement`; `MenuBarExtra` |
 | Menu bar icon shows state | Built | Grey ready, orange needs setup, green listening, other icons while working |
-| Menu: Start Listening / Done Talking / Interrupt / End Conversation | Built | Button title follows the state |
-| Menu: "Models…" and "Settings…" | Built | No model picking in the menu |
-| Menu says "Set up models to start" until a runner and Brain are installed | Built | The button opens the Models window |
+| Menu is exactly: Start listening / Stop listening, Models…, Settings…, Quit | Built | Plain macOS menu (`.menuBarExtraStyle(.menu)`) |
+| Start listening opens the Models window when setup is incomplete | Built | |
+| Stop listening while listening sends the turn to the Brain, then stops; while thinking or speaking it stops everything | Built | |
 | First run opens the Models window if Beluga cannot talk yet | Built | |
 | Menu shows the current reaction emoji and last error | Built | |
 | Works with no runner installed | Built | Errors show in the menu and the Models window, never crash |
@@ -40,7 +40,9 @@ Last checked: 2026-12-13. The app builds and all 62 unit tests pass. The Models 
 | Push to talk: hold the hotkey, release to send | Built | A release before the microphone is ready still sends |
 | Sending skips the emotion model and goes straight to the Brain | Built | |
 | Hotkey (or "Interrupt") while Beluga thinks or speaks stops it and listens | Built | All modes |
-| "Detect when to respond" | Built | Needs an Emotion model; greyed out with "Choose an Emotion model to use this." when Emotion is None |
+| "Respond automatically" | Built | The emotion model ends the turn when it hears a question or request. Needs an Emotion model; greyed out with "Choose an Emotion model to use this." when Emotion is None |
+| "Respond after pauses": Off (default), 4, 8 or 12 sec | Built | Backup end of turn after that much silence, with or without the emotion model |
+| A turn ended by the hotkey or Stop listening stops after the answer | Built | Only turns that ended by themselves keep a Toggle conversation going |
 | Detection off: no emotion model calls at all | Built | Only the hotkey or menu ends the turn |
 
 ## Conversation
@@ -49,8 +51,8 @@ Last checked: 2026-12-13. The app builds and all 62 unit tests pass. The Models 
 | --- | --- | --- |
 | Live speech to text with partial results | Built | Apple Speech, on-device when available |
 | Better transcript from a Listening model at the end of the turn | Built | Turn saved as WAV, sent to the runner (`/v1/audio/transcriptions`) or to whisper.cpp; falls back to the live transcript |
-| Pause detection from audio level | Built | Detection on only; times set by "Pause detection" (low, medium, high) |
-| Emotion model on each short pause | Built | Detection on only. JSON schema output: `turn` (continue or respond) and one `emotion` emoji |
+| Pause detection from audio level | Built | Short pause (0.4 s) asks the emotion model; long silence only when "Respond after pauses" is set |
+| Emotion model on each short pause | Built | "Respond automatically" on only. JSON schema output: `turn` (continue or respond) and one `emotion` emoji |
 | Emotion model decides end of turn | Built | `respond` sends the transcript to the Brain |
 | Long silence ends the turn | Built | Detection on only. About 2.5 s (medium) |
 | Brain answers once per turn | Built | Transcript plus the last exchange, streamed |
@@ -115,7 +117,7 @@ Last checked: 2026-12-13. The app builds and all 62 unit tests pass. The Models 
 | Feature | Status | Notes |
 | --- | --- | --- |
 | One full-width grouped form | Working | Checked with `--snapshot` |
-| Listening mode, hotkey, Detect when to respond, Pause detection | Working | Checked with `--snapshot` |
+| Listening mode, hotkey, Respond automatically, Respond after pauses | Working | Checked with `--snapshot` |
 | Editable system instruction per model, with Reset | Built | Defaults in `SystemPrompts.swift` |
 | All settings saved between launches | Built | `UserDefaults` |
 | Change the hotkey | Planned | Fixed at Cmd+Shift+V for now |

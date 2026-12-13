@@ -3,26 +3,28 @@ import Foundation
 // MARK: - Pause Timings
 
 /// How long a silence counts as a short pause (ask the emotion model) or a
-/// long silence (end the turn). Set by the "Pause detection" setting.
+/// long silence (end the turn as a backup). `longSilence` nil: pauses never
+/// end the turn ("Respond after pauses" is Off).
 public struct PauseTimings: Equatable {
     public let shortPause: TimeInterval
-    public let longSilence: TimeInterval
+    public let longSilence: TimeInterval?
 
-    public init(shortPause: TimeInterval, longSilence: TimeInterval) {
+    public init(shortPause: TimeInterval = 0.4, longSilence: TimeInterval?) {
         self.shortPause = shortPause
         self.longSilence = longSilence
     }
 
-    /// "high" reacts fastest, "low" waits longest. Unknown values use "medium".
-    public static func forSensitivity(_ level: String) -> PauseTimings {
-        switch level {
-        case "high":
-            return PauseTimings(shortPause: 0.3, longSilence: 1.8)
-        case "low":
-            return PauseTimings(shortPause: 0.6, longSilence: 3.5)
-        default:
-            return PauseTimings(shortPause: 0.4, longSilence: 2.5)
-        }
+    /// "Respond after pauses" choices in seconds; 0 is Off (the default).
+    public static let pauseChoices = [0, 4, 8, 12]
+
+    /// Timings for a "Respond after pauses" choice. 0 or less is Off.
+    public static func afterPause(seconds: Int) -> PauseTimings {
+        PauseTimings(longSilence: seconds > 0 ? TimeInterval(seconds) : nil)
+    }
+
+    /// "Off" or "4 sec".
+    public static func pauseLabel(seconds: Int) -> String {
+        seconds > 0 ? "\(seconds) sec" : "Off"
     }
 }
 
@@ -57,7 +59,7 @@ public final class PauseDetector {
     private var firedShort = false
     private var firedLong = false
 
-    public init(threshold: Float = 0.015, timings: PauseTimings = .forSensitivity("medium")) {
+    public init(threshold: Float = 0.015, timings: PauseTimings = .afterPause(seconds: 0)) {
         self.threshold = threshold
         self.timings = timings
     }
@@ -89,7 +91,7 @@ public final class PauseDetector {
         if silence >= speechGap {
             isSpeaking = false
         }
-        if !firedLong && silence >= timings.longSilence {
+        if !firedLong, let longSilence = timings.longSilence, silence >= longSilence {
             firedLong = true
             firedShort = true
             return .longSilence

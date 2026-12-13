@@ -12,6 +12,7 @@ struct BelugaApp: App {
         } label: {
             MenuBarIcon()
         }
+        .menuBarExtraStyle(.menu)
     }
 }
 
@@ -79,96 +80,28 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
-// Menu bar extra menu
+// Menu bar extra menu: exactly these four items.
 struct MenuBarExtraMenu: View {
     @ObservedObject var model: VoiceAssistantModel
 
     var body: some View {
-        VStack(spacing: 10) {
-            HStack {
-                if let emoji = model.currentStatusEmoji, model.isConversationActive {
-                    Text(emoji)
-                        .font(.system(size: 22))
-                }
-                Image(systemName: statusIcon)
-                    .foregroundColor(statusColor)
-                    .font(.system(size: 24))
-
-                Text(model.statusText)
-                    .font(.headline)
-            }
-
-            Button(action: {
-                if !model.isConversationActive && !model.isReady {
-                    BelugaWindows.showModels(for: model)
-                } else {
-                    model.performPrimaryAction()
-                }
-            }) {
-                Text(model.primaryActionTitle)
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 10)
-                    .background(model.isListening ? Color.red : Color.blue)
-                    .foregroundColor(.white)
-                    .cornerRadius(8)
-            }
-
-            if model.isConversationActive {
-                Button("End Conversation") {
-                    model.endConversation()
-                }
-            }
-
-            if let errorMessage = model.lastErrorMessage {
-                Text(errorMessage)
-                    .font(.caption)
-                    .foregroundColor(.red)
-                    .lineLimit(3)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            Divider()
-
-            Button("Models…") {
+        Button(model.listenMenuTitle) {
+            if model.needsSetup {
                 BelugaWindows.showModels(for: model)
-            }
-            Button("Settings…") {
-                BelugaWindows.showSettings(for: model)
-            }
-            Button("Quit") {
-                NSApplication.shared.terminate(nil)
+            } else {
+                model.listenMenuSelected()
             }
         }
-        .frame(width: 220)
-    }
-
-    // MARK: - Status presentation
-
-    private var statusIcon: String {
-        switch model.pipelineStatus {
-        case .idle:
-            return model.isReady ? "mic.circle" : "exclamationmark.circle"
-        case .recording:
-            return "mic.circle.fill"
-        case .thinking:
-            return "brain.head.profile"
-        case .speaking:
-            return "speaker.wave.2.circle.fill"
-        case .error:
-            return "exclamationmark.triangle.fill"
+        Divider()
+        Button("Models…") {
+            BelugaWindows.showModels(for: model)
         }
-    }
-
-    private var statusColor: Color {
-        switch model.pipelineStatus {
-        case .recording:
-            return .green
-        case .thinking, .speaking:
-            return .blue
-        case .error:
-            return .red
-        case .idle:
-            return model.isReady ? .gray : .orange
+        Button("Settings…") {
+            BelugaWindows.showSettings(for: model)
+        }
+        Divider()
+        Button("Quit") {
+            NSApplication.shared.terminate(nil)
         }
     }
 }

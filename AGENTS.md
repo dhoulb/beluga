@@ -23,12 +23,14 @@ Beluga is a private voice assistant. You talk to it and it answers out loud. All
 Core requirements:
 
 - Menu bar app only (no Dock icon). The icon shows the state: grey = ready, orange = needs setup, green = listening, other icons while it works.
-- Menu: Start Listening / Done Talking / Interrupt, End Conversation, "Models…", "Settings…", Quit. No model picking in the menu.
+- Menu, exactly: Start listening / Stop listening, Models…, Settings…, Quit. No model picking, no status lines. Start listening with incomplete setup opens the Models window.
 - **Models window**: Runner (llama.cpp or Ollama, with Install), then one model for each role: Listening, Emotion, Brain, Voice. Each list shows a short catalog of good models (always listed, with a Download button when missing) plus every other suitable installed model. Downloaded models say "(local, downloaded)" and have a Delete button (with a confirmation). Every option that works offline says "(local)". No "(recommended)" labels: the default selection is enough.
-- **Settings window**: listening mode, hotkey, "Detect when to respond", pause detection, system instructions.
+- **Settings window**: listening mode, hotkey, "Respond automatically", "Respond after pauses", system instructions.
 - Global hotkey Cmd+Shift+V. Two listening modes on the same hotkey: **Toggle** (press to start, press again to send) and **Push to talk** (hold, release to send). Sending skips the emotion model and goes straight to the Brain.
-- **Detect when to respond** (needs an Emotion model): the emotion model reacts and can end the turn, long silences end the turn, and a toggle conversation keeps listening after each answer. Off: the emotion model is never called; only the hotkey or the menu ends the turn.
-- The app must start and work without a runner. Runner errors must never crash or block it. If Beluga cannot talk yet, it opens the Models window and the menu says "Set up models to start".
+- **Respond automatically** (`detectEndOfTurn`, needs an Emotion model): on each short pause the emotion model reacts and ends the turn when it hears a question or request. Off: the emotion model is never called.
+- **Respond after pauses**: Off (default), 4, 8 or 12 sec. A backup: after that much silence the turn ends anyway, with or without the emotion model.
+- The hotkey ends listening on key down (Toggle) or key up (Push to talk) and goes straight to the Brain. A turn ended by the hotkey or Stop listening stops after the answer; a Toggle conversation whose turns end by themselves keeps listening after each answer.
+- The app must start and work without a runner. Runner errors must never crash or block it. If Beluga cannot talk yet, Start listening and the hotkey open the Models window.
 - Every model has a default system instruction that the user can edit in Settings. The Brain answers in one or two short sentences, spoken sentence by sentence.
 - Use llama.cpp or Ollama for all models. Do not write our own inference code.
 
@@ -148,10 +150,10 @@ Notes:
 
 1. `start()` asks for speech and microphone permission, gets the `ModelStack`, picks the speaker (Mac voice or `ModelSentenceSpeaker`) and starts `LiveTranscriber`.
 2. Each turn: live partial transcripts (Apple Speech). If a Listening model is selected, the turn is also saved as a WAV file.
-3. Detection on (`ConversationConfig.detectEndOfTurn`): `PauseDetector` turns audio levels into `speechStarted`, `shortPause`, `longSilence`. `shortPause` → emotion model (chat with `EmotionModel.schema`): a reaction emoji, and `respond` ends the turn. `longSilence` ends the turn. 10 s with no speech stops. Detection off: no emotion model calls and no pause handling.
-4. `finishTurn()` (toggle off, push-to-talk release, "Done Talking") ends the turn at once. A release before the microphone is ready is remembered and ends the first turn.
+3. `PauseDetector` turns audio levels into `speechStarted`, `shortPause` (0.4 s) and `longSilence` (`PauseTimings.longSilence`, nil when "Respond after pauses" is Off). With "Respond automatically" (`ConversationConfig.detectEndOfTurn`), `shortPause` → emotion model (chat with `EmotionModel.schema`): a reaction emoji, and `respond` ends the turn. `longSilence` ends the turn. 10 s with no speech stops. With neither (`endsTurnsAutomatically` false), no pause handling at all.
+4. `finishTurn()` (toggle press, push-to-talk release, Stop listening) ends the turn at once and marks it as ended by the user. A release before the microphone is ready is remembered and ends the first turn.
 5. End of turn: the WAV goes to the Listening model; if that fails, the live transcript is used. The transcript and the last exchange go to the Brain via `streamChat`; `SentenceSplitter` sends each sentence to the speaker. `ModelSentenceSpeaker` asks for each sentence's audio as soon as it is queued and plays them in order; a failed sentence is spoken with the Mac voice.
-6. After the answer, a toggle conversation with detection listens again (`continuesAfterAnswer`); otherwise it stops. Talking over Beluga interrupts only that hands-free conversation; the hotkey (or "Interrupt") interrupts in every mode.
+6. After the answer, a Toggle conversation whose turn ended by itself listens again (`continuesAfterAnswer`); a turn the user ended, or Push to talk, stops. Talking over Beluga interrupts only that hands-free conversation; the hotkey interrupts in every mode, and Stop listening while thinking or speaking stops everything.
 7. Callbacks (`onPhaseChange`, `onEmoji`, `onError`) update `pipelineStatus`, `currentStatusEmoji` and `overlay` on the model.
 
 Main thread rule: `ConversationEngine`, `LiveTranscriber`, the speakers and `ModelSetup` are used from the main queue. Audio and Speech callbacks hop to main. Async work hops back with `MainActor.run`. A `generation` counter drops results from cancelled turns.
@@ -161,7 +163,7 @@ Main thread rule: `ConversationEngine`, `LiveTranscriber`, the speakers and `Mod
 ### Settings
 
 - All settings persist in `UserDefaults` (keys in `VoiceAssistantModel.Key` and `ModelSetup.Key`).
-- "Detect when to respond" is stored as the user set it. `isDetectionActive` is false while Emotion is None; the toggle is then greyed out with "Choose an Emotion model to use this."
+- "Respond automatically" is stored as the user set it (`detectEndOfTurn`). "Respond after pauses" is `respondAfterPauses` in seconds (0 = Off). `isDetectionActive` is false while Emotion is None; the toggle is then greyed out with "Choose an Emotion model to use this."
 - System instructions: one editable box per model, defaults in `SystemPrompts`. "Reset to default" restores them.
 - The hotkey is fixed at Cmd+Shift+V for now (shown in Settings).
 - `BelugaWindows` makes each window once and reuses it, because a sheet does not show reliably from a `MenuBarExtra`. Both windows are one grouped `Form`. Do not wrap them in `NavigationView`: on macOS that makes a thin sidebar column.
