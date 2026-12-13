@@ -94,7 +94,7 @@ final class EngineFactoryTests: XCTestCase {
 
 final class ModelPipelineWiringTests: XCTestCase {
     func testPipelineStartsIdle() {
-        let model = VoiceAssistantModel()
+        let model = VoiceAssistantModel.forTesting()
         XCTAssertEqual(model.pipelineStatus, .idle)
         XCTAssertNil(model.lastErrorMessage)
         XCTAssertFalse(model.isPipelineBusy)
@@ -102,7 +102,7 @@ final class ModelPipelineWiringTests: XCTestCase {
     }
 
     func testEngineSelectionsAreSyncedToPipeline() {
-        let model = VoiceAssistantModel()
+        let model = VoiceAssistantModel.forTesting()
         model.setSTTEngine("lfm3-audio")
         model.setLLMEngine("qwen3-coder:30b")
         model.setTTSEngine("lfm3-omni")
@@ -112,7 +112,7 @@ final class ModelPipelineWiringTests: XCTestCase {
     }
 
     func testPipelineDefaultsMatchModelDefaults() {
-        let model = VoiceAssistantModel()
+        let model = VoiceAssistantModel.forTesting()
         XCTAssertEqual(model.voiceEngine.sttEngineID, model.currentSTTEngine)
         XCTAssertEqual(model.voiceEngine.llmEngineID, model.currentLLMEngine)
         XCTAssertEqual(model.voiceEngine.ttsEngineID, model.currentTTSEngine)

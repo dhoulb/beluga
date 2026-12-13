@@ -66,6 +66,14 @@ struct SettingsView: View {
                             Text(engine).tag(engine)
                         }
                     }
+                    Picker("Emotion model", selection: Binding(
+                        get: { model.currentEmotionModel },
+                        set: { model.setEmotionModel($0) }
+                    )) {
+                        ForEach(model.availableEmotionModels, id: \.self) { name in
+                            Text(name).tag(name)
+                        }
+                    }
                     Button("Refresh models from Ollama") {
                         Task {
                             await model.refreshLLMEngines()
@@ -99,10 +107,29 @@ struct SettingsView: View {
                         Text("High").tag("high")
                     }
                     Picker("Mode", selection: $model.listeningMode) {
-                        Text("Manual").tag("manual")
-                        Text("Interactive").tag("interactive")
+                        Text("Conversation").tag(VoiceAssistantModel.ListeningMode.interactive)
+                        Text("Push to talk").tag(VoiceAssistantModel.ListeningMode.manual)
                     }
                     LabeledContent("Hotkey", value: model.hotkey)
+                }
+
+                Section {
+                    SystemPromptEditor(
+                        title: "Main model",
+                        text: $model.mainSystemPrompt,
+                        onReset: model.resetMainSystemPrompt
+                    )
+                    SystemPromptEditor(
+                        title: "Emotion model",
+                        text: $model.emotionSystemPrompt,
+                        onReset: model.resetEmotionSystemPrompt
+                    )
+                } header: {
+                    Text("System instructions")
+                } footer: {
+                    Text("Instructions each model follows. Edit or add to them; Reset restores the default.")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
                 }
             }
             .formStyle(.grouped)
@@ -123,6 +150,35 @@ struct SettingsView: View {
     }
 }
 
+// MARK: - System Prompt Editor
+
+/// A labelled, editable system instruction with a Reset button.
+struct SystemPromptEditor: View {
+    let title: String
+    @Binding var text: String
+    let onReset: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(title)
+                    .font(.headline)
+                Spacer()
+                Button("Reset to default", action: onReset)
+                    .controlSize(.small)
+            }
+            TextEditor(text: $text)
+                .font(.system(.body, design: .monospaced))
+                .frame(minHeight: 140)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 6)
+                        .stroke(Color.secondary.opacity(0.3))
+                )
+        }
+        .padding(.vertical, 4)
+    }
+}
+
 // MARK: - Settings window presentation
 
 /// Presents the settings view in a standalone window. (A SwiftUI sheet does
@@ -135,7 +191,7 @@ public func presentBelugaSettings(for model: VoiceAssistantModel) {
     )
     let window = NSWindow(contentViewController: controller)
     window.title = "Beluga Settings"
-    window.setContentSize(NSSize(width: 520, height: 640))
+    window.setContentSize(NSSize(width: 560, height: 720))
     window.isReleasedWhenClosed = false
     settingsWindow = window
     window.makeKeyAndOrderFront(nil)

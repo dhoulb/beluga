@@ -77,7 +77,7 @@ final class OllamaTagListParsingTests: XCTestCase {
 
 final class AutomaticModelWiringTests: XCTestCase {
     func testDefaultLLMEngineIsAutomatic() {
-        let model = VoiceAssistantModel()
+        let model = VoiceAssistantModel.forTesting()
         XCTAssertEqual(model.currentLLMEngine, EngineFactory.automaticEngineID)
         XCTAssertEqual(model.voiceEngine.llmEngineID, EngineFactory.automaticEngineID)
     }
@@ -87,26 +87,26 @@ final class AutomaticModelWiringTests: XCTestCase {
         // the Automatic sentinel — no configuration required. (Checked as
         // "first element" so the test stays valid even if a background
         // refresh happens to land mid-test.)
-        let model = VoiceAssistantModel()
+        let model = VoiceAssistantModel.forTesting()
         XCTAssertEqual(model.availableLLMEngines.first, EngineFactory.automaticEngineID)
     }
 
     func testSetLLMEngineAcceptsAutomaticSentinel() {
-        let model = VoiceAssistantModel()
+        let model = VoiceAssistantModel.forTesting()
         model.setLLMEngine(EngineFactory.automaticEngineID)
         XCTAssertEqual(model.currentLLMEngine, EngineFactory.automaticEngineID)
         XCTAssertEqual(model.voiceEngine.llmEngineID, EngineFactory.automaticEngineID)
     }
 
     func testSetLLMEngineAcceptsOllamaModelNames() {
-        let model = VoiceAssistantModel()
+        let model = VoiceAssistantModel.forTesting()
         model.setLLMEngine("gemma3:4b")
         XCTAssertEqual(model.currentLLMEngine, "gemma3:4b")
         XCTAssertEqual(model.voiceEngine.llmEngineID, "gemma3:4b")
     }
 
     func testSTTAndTTSEngineListsAreUnchanged() {
-        let model = VoiceAssistantModel()
+        let model = VoiceAssistantModel.forTesting()
         XCTAssertEqual(model.availableSTTEngines, ["mac_builtin", "whisper_cpp", "lfm3-audio"])
         XCTAssertEqual(model.availableTTSEngines, ["mac_builtin", "phonon", "lfm3-omni"])
         XCTAssertEqual(model.currentSTTEngine, "mac_builtin")

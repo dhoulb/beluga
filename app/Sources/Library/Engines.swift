@@ -266,6 +266,31 @@ public enum EngineFactory {
             ?? names.first
     }
 
+    /// Picks the main model for the Automatic selection.
+    ///
+    /// Prefers the largest installed Gemma that is not a tiny model (270m,
+    /// 1b, e2b) and not larger than `maxSize` bytes. Embedding, guard and
+    /// function-calling models are never picked. Falls back to
+    /// `resolveAutomaticModel(from:)` over the remaining names.
+    public static func resolveAutomaticMainModel(from models: [OllamaModelInfo], maxSize: Int64 = 20_000_000_000) -> String? {
+        let excluded = ["embed", "shield", "guard", "functiongemma"]
+        let usable = models.filter { model in
+            let name = model.name.lowercased()
+            return !excluded.contains { name.contains($0) }
+        }
+        let tinyMarkers = [":270m", ":1b", "e2b"]
+        let gemmas = usable.filter { model in
+            let name = model.name.lowercased()
+            return name.contains("gemma")
+                && !tinyMarkers.contains { name.contains($0) }
+                && (model.size == 0 || model.size <= maxSize)
+        }
+        if let best = gemmas.max(by: { $0.size < $1.size }) {
+            return best.name
+        }
+        return resolveAutomaticModel(from: usable.map(\.name))
+    }
+
     public static func makeSTTEngine(for id: String) -> STTEngine {
         switch id {
         case "mac_builtin":

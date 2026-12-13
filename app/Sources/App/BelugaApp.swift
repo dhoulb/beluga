@@ -8,7 +8,7 @@ struct BelugaApp: App {
 
     var body: some Scene {
         MenuBarExtra {
-            MenuBarExtraMenu()
+            MenuBarExtraMenu(model: appDelegate.model)
         } label: {
             MenuBarIcon()
         }
@@ -38,11 +38,16 @@ struct MenuBarIcon: View {
     }
 }
 
-// Application delegate for handling app lifecycle
+// Application delegate for handling app lifecycle. Owns the model, so the
+// menu and the notch overlay share it for the whole app run.
 class AppDelegate: NSObject, NSApplicationDelegate {
+    let model = VoiceAssistantModel()
+    private var notchOverlay: NotchOverlayController?
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Run as an ambient menu bar agent (no Dock icon)
         NSApp.setActivationPolicy(.accessory)
+        notchOverlay = NotchOverlayController(model: model)
         print("Beluga application started")
     }
 
@@ -54,11 +59,15 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
 // Menu bar extra menu
 struct MenuBarExtraMenu: View {
-    @StateObject private var model = VoiceAssistantModel()
+    @ObservedObject var model: VoiceAssistantModel
 
     var body: some View {
         VStack(spacing: 10) {
             HStack {
+                if let emoji = model.currentStatusEmoji, model.isConversationActive {
+                    Text(emoji)
+                        .font(.system(size: 22))
+                }
                 Image(systemName: statusIcon)
                     .foregroundColor(statusColor)
                     .font(.system(size: 24))
@@ -68,13 +77,9 @@ struct MenuBarExtraMenu: View {
             }
 
             Button(action: {
-                if model.isListening {
-                    model.stopListeningAndRespond()
-                } else {
-                    model.startListening()
-                }
+                model.performPrimaryAction()
             }) {
-                Text(model.isListening ? "Stop Listening" : "Start Listening")
+                Text(model.primaryActionTitle)
                     .padding(.horizontal, 20)
                     .padding(.vertical, 10)
                     .background(model.isListening ? Color.red : Color.blue)
@@ -82,6 +87,12 @@ struct MenuBarExtraMenu: View {
                     .cornerRadius(8)
             }
             .disabled(model.isPipelineBusy)
+
+            if model.isConversationActive {
+                Button("End Conversation") {
+                    model.endConversation()
+                }
+            }
 
             if let errorMessage = model.lastErrorMessage {
                 Text(errorMessage)

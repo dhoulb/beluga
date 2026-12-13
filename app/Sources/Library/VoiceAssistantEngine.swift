@@ -39,8 +39,11 @@ public enum PipelineStatus: String {
 /// The UI drives it through `startListening()` / `stopListeningAndRespond()`
 /// and observes progress via `onStatusChange` (or by polling `status`).
 public final class VoiceAssistantEngine {
-    /// System prompt for the LLM; tuned for spoken answers.
-    public static let defaultSystemPrompt = "You are Beluga, a friendly voice assistant. Answer briefly and conversationally in one to three sentences, suitable for listening."
+    /// Default system prompt for the main model; tuned for short spoken answers.
+    public static let defaultSystemPrompt = SystemPrompts.main
+
+    /// System prompt used for the main model (kept in sync with Settings).
+    public var systemPrompt = SystemPrompts.main
 
     // Engine selections (kept in sync with VoiceAssistantModel).
     public var sttEngineID = "mac_builtin"
@@ -112,7 +115,7 @@ public final class VoiceAssistantEngine {
 
             setStatus(.thinking)
             let llmEngine = try await makeLLMEngine()
-            let response = try await llmEngine.generate(prompt: prompt, system: Self.defaultSystemPrompt)
+            let response = try await llmEngine.generate(prompt: prompt, system: systemPrompt)
             lastResponse = response
 
             setStatus(.speaking)
@@ -131,7 +134,8 @@ public final class VoiceAssistantEngine {
     /// Builds the LLM engine for the current selection.
     ///
     /// The "Automatic" sentinel asks the Ollama server which models are
-    /// installed and picks the best one (gemma → llama → qwen → first);
+    /// installed and picks the best one (largest non-tiny Gemma, else
+    /// gemma → llama → qwen → first);
     /// any other engine ID is mapped to an Ollama model name as usual.
     /// Ollama being unreachable (or having no models installed) throws a
     /// human-readable error rather than crashing.
@@ -139,8 +143,8 @@ public final class VoiceAssistantEngine {
         guard llmEngineID == EngineFactory.automaticEngineID else {
             return EngineFactory.makeLLMEngine(for: llmEngineID, client: ollamaClient)
         }
-        let installed = try await ollamaClient.listModels()
-        guard let modelName = EngineFactory.resolveAutomaticModel(from: installed) else {
+        let installed = try await ollamaClient.listModelInfos()
+        guard let modelName = EngineFactory.resolveAutomaticMainModel(from: installed) else {
             throw VoiceEngineError.noModelsInstalled
         }
         return OllamaLLMEngine(model: modelName, client: ollamaClient)

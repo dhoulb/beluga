@@ -1,6 +1,6 @@
 # Real-time conversation spec
 
-Status: Draft, agreed direction with Dave (2026-12-13). Not built yet.
+Status: Agreed with Dave (2026-12-13). Steps 1 to 7 of §8 are written; not yet built or tested on a Mac.
 
 ## 1. Goal
 
@@ -59,6 +59,9 @@ Beluga is not human and must not pretend to be. Its reactions are emojis that gi
 3. Long silence (default 2.5 s) → end the turn, whatever the emotion model said. Show 💭 while the main model works.
 4. End of turn: stop STT, send the full transcript to the main model with streaming on. Speak each sentence as soon as it is complete.
 5. Barge-in: if the user speaks while Beluga speaks, stop TTS, cancel the main model call, and start a new turn.
+6. After Beluga answers, a new turn starts at once, so the user can follow up. A turn with no speech for 10 s ends the conversation and the overlay hides.
+
+"Mode" in Settings: "Conversation" (default) runs this flow. "Push to talk" keeps the old record → Stop → answer flow.
 
 The "Pause detection" setting (low, medium, high) sets the short-pause and long-silence times.
 
@@ -81,7 +84,7 @@ The emotion shows in a small black panel that drops down from the MacBook notch.
   | Reaction from emotion model | the returned emoji | Pop in (scale 0.4 → 1.15 → 1.0 spring), then slow pulse |
   | Thinking (main model working) | 💭 | Faster pulse (about 0.6 s per cycle) |
   | Speaking | 🔵 | Gentle pulse that follows the speech |
-  | Error | 🟠 | One shake, then hide after 3 s |
+  | Error | ⚠️ | No pulse, hide after 3 s |
 
 - Respect "Reduce motion": use fades in place of scale animations.
 - The menu bar icon still shows the state as it does now.
