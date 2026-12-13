@@ -1,148 +1,74 @@
 import SwiftUI
-
-// MARK: - Main Voice Assistant View
-
-struct VoiceAssistantView: View {
-    @StateObject private var model = VoiceAssistantModel()
-    @State private var showingSettings = false
-    
-    var body: some View {
-        VStack(spacing: 10) {
-            // Status indicator
-            HStack {
-                Image(systemName: model.isListening ? "mic.circle.fill" : "mic.circle")
-                    .foregroundColor(model.isListening ? .green : .gray)
-                    .font(.system(size: 24))
-                
-                Text(model.isListening ? "Listening" : "Not Listening")
-                    .font(.headline)
-            }
-            
-            // Toggle button
-            Button(action: {
-                model.toggleListening()
-            }) {
-                Text(model.isListening ? "Stop Listening" : "Start Listening")
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 10)
-                    .background(model.isListening ? Color.red : Color.blue)
-                    .foregroundColor(.white)
-                    .cornerRadius(8)
-            }
-            
-            // Settings button
-            Button("Settings") {
-                showingSettings = true
-            }
-            .padding(.top, 5)
-        }
-        .frame(width: 200)
-        .sheet(isPresented: $showingSettings) {
-            SettingsView(model: model)
-        }
-    }
-}
+import AppKit
 
 // MARK: - Settings View
 
-/// Settings form. A single grouped `Form` (not a `NavigationView`, which on
-/// macOS adds a thin sidebar column and leaves the rest of the window empty).
+/// Settings: listening mode, detection, hotkey and system instructions.
+/// Models live in their own window (`ModelsView`). A single grouped `Form`,
+/// not a `NavigationView` (which on macOS adds a thin sidebar column).
 struct SettingsView: View {
     @ObservedObject var model: VoiceAssistantModel
-    @Environment(\.presentationMode) var presentationMode
-    /// Invoked after "Done". Used when the view is hosted outside a sheet
-    /// (e.g. in the standalone settings window opened from the menu).
+    @ObservedObject var setup: ModelSetup
     var onDismiss: (() -> Void)? = nil
 
     var body: some View {
         VStack(spacing: 0) {
             Form {
-                Section("Models") {
-                    Picker("Main model", selection: Binding(
-                        get: { model.currentLLMEngine },
-                        set: { model.setLLMEngine($0) }
-                    )) {
-                        ForEach(model.availableLLMEngines, id: \.self) { engine in
-                            Text(engine).tag(engine)
-                        }
-                    }
-                    Picker("Emotion model", selection: Binding(
-                        get: { model.currentEmotionModel },
-                        set: { model.setEmotionModel($0) }
-                    )) {
-                        ForEach(model.availableEmotionModels, id: \.self) { name in
-                            Text(name).tag(name)
-                        }
-                    }
-                    Button("Refresh models from Ollama") {
-                        Task {
-                            await model.refreshLLMEngines()
-                        }
-                    }
-                }
-
-                Section("Speech") {
-                    Picker("Speech to text", selection: Binding(
-                        get: { model.currentSTTEngine },
-                        set: { model.setSTTEngine($0) }
-                    )) {
-                        ForEach(model.availableSTTEngines, id: \.self) { engine in
-                            Text(model.sttCapabilities[engine] ?? engine).tag(engine)
-                        }
-                    }
-                    Picker("Text to speech", selection: Binding(
-                        get: { model.currentTTSEngine },
-                        set: { model.setTTSEngine($0) }
-                    )) {
-                        ForEach(model.availableTTSEngines, id: \.self) { engine in
-                            Text(model.ttsCapabilities[engine] ?? engine).tag(engine)
-                        }
-                    }
-                }
-
                 Section("Listening") {
+                    Picker("Listening mode", selection: $model.listeningMode) {
+                        Text("Toggle").tag(ListeningMode.toggle)
+                        Text("Push to talk").tag(ListeningMode.pushToTalk)
+                    }
+                    .pickerStyle(.radioGroup)
+                    Text(model.listeningMode == .toggle
+                         ? "Press the hotkey to start, press again to send."
+                         : "Hold the hotkey while you speak, release to send.")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                    LabeledContent("Hotkey", value: model.hotkey)
+
+                    Toggle(isOn: Binding(
+                        get: { model.isDetectionActive },
+                        set: { model.detectEndOfTurn = $0 }
+                    )) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Detect when to respond")
+                            Text(setup.emotionSelected
+                                 ? "Beluga answers when it thinks you've finished, without pressing the hotkey."
+                                 : "Choose an Emotion model to use this.")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+                    }
+                    .disabled(!setup.emotionSelected)
+
                     Picker("Pause detection", selection: $model.pauseDetection) {
                         Text("Low").tag("low")
                         Text("Medium").tag("medium")
                         Text("High").tag("high")
                     }
-                    Picker("Mode", selection: $model.listeningMode) {
-                        Text("Conversation").tag(VoiceAssistantModel.ListeningMode.interactive)
-                        Text("Push to talk").tag(VoiceAssistantModel.ListeningMode.manual)
-                    }
-                    LabeledContent("Hotkey", value: model.hotkey)
+                    .disabled(!model.isDetectionActive)
                 }
 
                 Section {
-                    SystemPromptEditor(
-                        title: "Main model",
-                        text: $model.mainSystemPrompt,
-                        onReset: model.resetMainSystemPrompt
-                    )
-                    SystemPromptEditor(
-                        title: "Emotion model",
-                        text: $model.emotionSystemPrompt,
-                        onReset: model.resetEmotionSystemPrompt
-                    )
+                    SystemPromptEditor(title: "Brain", text: $model.mainSystemPrompt, onReset: model.resetMainSystemPrompt)
+                    SystemPromptEditor(title: "Emotion", text: $model.emotionSystemPrompt, onReset: model.resetEmotionSystemPrompt)
                 } header: {
                     Text("System instructions")
                 } footer: {
                     Text("Instructions each model follows. Edit or add to them; Reset restores the default.")
                         .font(.caption)
                         .foregroundColor(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
             .formStyle(.grouped)
 
             Divider()
-
             HStack {
                 Spacer()
-                Button("Done") {
-                    presentationMode.wrappedValue.dismiss()
-                    onDismiss?()
-                }
-                .keyboardShortcut(.defaultAction)
+                Button("Done") { onDismiss?() }
+                    .keyboardShortcut(.defaultAction)
             }
             .padding(12)
         }
@@ -161,47 +87,213 @@ struct SystemPromptEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text(title)
-                    .font(.headline)
+                Text(title).font(.headline)
                 Spacer()
                 Button("Reset to default", action: onReset)
                     .controlSize(.small)
             }
             TextEditor(text: $text)
-                .font(.system(.body, design: .monospaced))
+                .font(.body)
                 .frame(minHeight: 140)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 6)
-                        .stroke(Color.secondary.opacity(0.3))
-                )
+                .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.secondary.opacity(0.3)))
         }
         .padding(.vertical, 4)
     }
 }
 
-// MARK: - Settings window presentation
+// MARK: - Models View
 
-/// Presents the settings view in a standalone window. (A SwiftUI sheet does
-/// not present reliably from inside a `MenuBarExtra` menu, so the settings
-/// get their own window instead.)
-public func presentBelugaSettings(for model: VoiceAssistantModel) {
-    var settingsWindow: NSWindow?
-    let controller = NSHostingController(
-        rootView: SettingsView(model: model, onDismiss: { settingsWindow?.close() })
-    )
-    let window = NSWindow(contentViewController: controller)
-    window.title = "Beluga Settings"
-    window.setContentSize(NSSize(width: 560, height: 720))
-    window.isReleasedWhenClosed = false
-    settingsWindow = window
-    window.makeKeyAndOrderFront(nil)
-    NSApp.activate(ignoringOtherApps: true)
+/// The Models window: runner, then the model for each role.
+struct ModelsView: View {
+    @ObservedObject var setup: ModelSetup
+    var onDismiss: (() -> Void)? = nil
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Form {
+                if !setup.isReady {
+                    Section {
+                        Label("Beluga needs a runner and a Brain model before it can talk. Set them up below.",
+                              systemImage: "exclamationmark.circle.fill")
+                            .foregroundColor(.orange)
+                    }
+                }
+                if let problem = setup.problem {
+                    Section {
+                        Label(problem, systemImage: "exclamationmark.triangle.fill")
+                            .foregroundColor(.red)
+                    }
+                }
+
+                runnerSection
+
+                roleSection(.listening, title: "Listening",
+                            detail: "Turns your speech into text. Your Mac's built-in recognition works, but a local speech model is more accurate.")
+                roleSection(.emotion, title: "Emotion",
+                            detail: "A small, fast model that reacts while you speak and decides when you've finished.")
+                roleSection(.brain, title: "Brain",
+                            detail: "A smarter model that reads everything you said and writes the spoken answer.")
+                roleSection(.voice, title: "Voice",
+                            detail: "Speaks the answer. Your Mac's built-in voice works, but a local voice model sounds more natural.")
+            }
+            .formStyle(.grouped)
+
+            Divider()
+            HStack {
+                Button("Refresh") { Task { await setup.refresh() } }
+                if setup.isRefreshing {
+                    ProgressView().controlSize(.small)
+                }
+                Spacer()
+                Button("Done") { onDismiss?() }
+                    .keyboardShortcut(.defaultAction)
+            }
+            .padding(12)
+        }
+        .frame(minWidth: 520, minHeight: 600)
+    }
+
+    // MARK: Runner
+
+    private var runnerSection: some View {
+        Section {
+            Picker("Runner", selection: $setup.runnerKind) {
+                Text("llama.cpp (local, recommended)").tag(RunnerKind.llamaCpp)
+                Text("Ollama (local)").tag(RunnerKind.ollama)
+            }
+            .pickerStyle(.radioGroup)
+            Text("OpenAI and other cloud services, coming soon (needs internet)")
+                .foregroundColor(.secondary)
+            HStack {
+                Text(setup.isRunnerInstalled ? "\(setup.runnerKind.displayName) is installed." : "\(setup.runnerKind.displayName) is not installed.")
+                    .foregroundColor(.secondary)
+                Spacer()
+                if let transfer = setup.transfers[ModelSetup.runnerTransferKey] {
+                    TransferView(progress: transfer)
+                } else if setup.isRunnerInstalled {
+                    Label("Installed", systemImage: "checkmark.circle.fill").foregroundColor(.green)
+                } else {
+                    Button(setup.runnerKind == .ollama ? "Install…" : "Install") { setup.installRunner() }
+                }
+            }
+        } header: {
+            Text("Runner")
+        } footer: {
+            Text("Apps that run AI models on your Mac. Install one to get started.")
+                .font(.caption)
+                .foregroundColor(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    // MARK: Roles
+
+    private func roleSection(_ role: ModelRole, title: String, detail: String) -> some View {
+        let choices = setup.choices(for: role)
+        let selected = setup.selectedChoice(for: role)
+        return Section {
+            Picker(title, selection: Binding(
+                get: { selected?.id ?? setup.selection(for: role) },
+                set: { setup.select($0, for: role) }
+            )) {
+                ForEach(choices) { choice in
+                    Text(choice.label).tag(choice.id)
+                }
+            }
+            if let selected, !selected.isInstalled, let catalog = selected.catalog {
+                HStack {
+                    Text(setup.isRunnerInstalled ? "Not downloaded yet." : "Install a runner first.")
+                        .foregroundColor(.secondary)
+                    Spacer()
+                    if let transfer = setup.transfers[catalog.id] {
+                        TransferView(progress: transfer)
+                    } else {
+                        Button("Download (\(ModelCatalog.formatSize(catalog.approximateSize)))") { setup.download(catalog) }
+                            .disabled(!setup.isRunnerInstalled)
+                    }
+                }
+            } else if let selected, selected.catalog != nil || !isFixed(selected) {
+                Label("Installed", systemImage: "checkmark.circle.fill").foregroundColor(.green)
+            }
+            if role == .voice {
+                if !setup.availableVoices.isEmpty {
+                    Picker("Voice", selection: $setup.voiceName) {
+                        ForEach(setup.availableVoices, id: \.self) { Text($0).tag($0) }
+                    }
+                }
+                if setup.runnerKind == .llamaCpp {
+                    Text("llama.cpp has no voice models Beluga supports yet. Choose Ollama to use Phonon.")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+            }
+        } header: {
+            Text(title)
+        } footer: {
+            Text(detail)
+                .font(.caption)
+                .foregroundColor(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func isFixed(_ choice: ModelChoice) -> Bool {
+        choice.id == ModelCatalog.macID || choice.id == ModelCatalog.noneID
+    }
 }
 
-// MARK: - Preview
+/// "Downloading… 42%" with a small bar.
+struct TransferView: View {
+    let progress: TransferProgress
 
-struct VoiceAssistantView_Previews: PreviewProvider {
-    static var previews: some View {
-        VoiceAssistantView()
+    var body: some View {
+        HStack(spacing: 8) {
+            if let fraction = progress.fraction {
+                ProgressView(value: fraction).frame(width: 120)
+                Text("Downloading… \(Int(fraction * 100))%").monospacedDigit()
+            } else {
+                ProgressView().controlSize(.small)
+                Text(progress.status.isEmpty ? "Working…" : progress.status)
+            }
+        }
+        .foregroundColor(.secondary)
+    }
+}
+
+// MARK: - Windows
+
+/// Opens the Settings and Models windows. Each window is made once and
+/// reused. (A SwiftUI sheet does not show reliably from a `MenuBarExtra`.)
+public enum BelugaWindows {
+    private static var windows: [String: NSWindow] = [:]
+
+    public static func showSettings(for model: VoiceAssistantModel) {
+        show(title: "Beluga Settings", size: NSSize(width: 560, height: 680)) { close in
+            AnyView(SettingsView(model: model, setup: model.modelSetup, onDismiss: close))
+        }
+    }
+
+    public static func showModels(for model: VoiceAssistantModel) {
+        show(title: "Beluga Models", size: NSSize(width: 600, height: 760)) { close in
+            AnyView(ModelsView(setup: model.modelSetup, onDismiss: close))
+        }
+        Task { await model.modelSetup.refresh() }
+    }
+
+    private static func show(title: String, size: NSSize, content: (@escaping () -> Void) -> AnyView) {
+        if let existing = windows[title] {
+            existing.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            return
+        }
+        let close: () -> Void = { windows[title]?.close() }
+        let window = NSWindow(contentViewController: NSHostingController(rootView: content(close)))
+        window.title = title
+        window.setContentSize(size)
+        window.isReleasedWhenClosed = false
+        window.center()
+        windows[title] = window
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
     }
 }

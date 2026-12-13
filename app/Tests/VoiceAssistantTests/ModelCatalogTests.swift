@@ -1,0 +1,134 @@
+import XCTest
+@testable import VoiceAssistantLibrary
+
+final class ModelCatalogTests: XCTestCase {
+    private let chat: Set<ModelCapability> = [.chat]
+
+    func testRecommendedModelsAreAlwaysListed() {
+        for runner in RunnerKind.allCases {
+            for role in [ModelRole.emotion, .brain, .listening] {
+                let recommended = try! XCTUnwrap(ModelCatalog.recommended(for: role, runner: runner))
+                let choices = ModelCatalog.choices(for: role, runner: runner, installed: [])
+                let entry = choices.first { $0.catalog == recommended }
+                XCTAssertNotNil(entry, "\(role) on \(runner)")
+                XCTAssertFalse(entry!.isInstalled)
+                XCTAssertTrue(entry!.label.hasSuffix("(local, recommended)"))
+            }
+        }
+        XCTAssertNotNil(ModelCatalog.recommended(for: .voice, runner: .ollama))
+        XCTAssertNil(ModelCatalog.recommended(for: .voice, runner: .llamaCpp))
+    }
+
+    func testFixedChoicesComeFirst() {
+        XCTAssertEqual(ModelCatalog.choices(for: .listening, runner: .ollama, installed: []).first?.label, "Mac speech recognition (local)")
+        XCTAssertEqual(ModelCatalog.choices(for: .voice, runner: .ollama, installed: []).first?.label, "Mac voice (local)")
+        XCTAssertEqual(ModelCatalog.choices(for: .emotion, runner: .ollama, installed: []).first?.id, ModelCatalog.noneID)
+        XCTAssertNotEqual(ModelCatalog.choices(for: .brain, runner: .ollama, installed: []).first?.id, ModelCatalog.noneID)
+    }
+
+    func testInstalledRecommendedUsesInstalledTag() {
+        let installed = [RunnerModel(id: "gemma4:latest", capabilities: [.chat, .transcription]),
+                         RunnerModel(id: "qwen4:latest", capabilities: chat),
+                         RunnerModel(id: "phonon:latest", capabilities: [.speech])]
+        let brain = ModelCatalog.choices(for: .brain, runner: .ollama, installed: installed)
+        XCTAssertEqual(brain.map(\.id), ["gemma4:latest", "qwen4:latest"])
+        XCTAssertTrue(brain[0].isInstalled)
+        XCTAssertEqual(brain[1].label, "qwen4:latest (local)")
+
+        // Speech models are only offered as voices, chat models never are.
+        let voice = ModelCatalog.choices(for: .voice, runner: .ollama, installed: installed)
+        XCTAssertEqual(voice.map(\.id), [ModelCatalog.macID, "phonon:latest"])
+
+        // gemma4 takes audio, so it is offered for listening too.
+        let listening = ModelCatalog.choices(for: .listening, runner: .ollama, installed: installed)
+        XCTAssertTrue(listening.contains { $0.id == "gemma4:latest" })
+    }
+
+    func testCatalogMatching() {
+        let brain = ModelCatalog.recommended(for: .brain, runner: .ollama)!
+        XCTAssertTrue(brain.matches("gemma4"))
+        XCTAssertTrue(brain.matches("gemma4:latest"))
+        XCTAssertFalse(brain.matches("gemma4:e2b"))
+        let emotion = ModelCatalog.recommended(for: .emotion, runner: .ollama)!
+        XCTAssertFalse(emotion.matches("gemma3:1b:latest"))
+    }
+
+    func testHuggingFaceURLs() {
+        let brain = ModelCatalog.recommended(for: .brain, runner: .llamaCpp)!
+        XCTAssertEqual(brain.downloadURL(for: brain.files[0])?.absoluteString,
+                       "https://huggingface.co/ggml-org/gemma-4-E4B-it-GGUF/resolve/main/gemma-4-E4B-it-Q4_0.gguf")
+        XCTAssertTrue(brain.files.contains { $0.hasPrefix("mmproj-") })
+        XCTAssertNil(ModelCatalog.recommended(for: .brain, runner: .ollama)!.downloadURL(for: "x"))
+    }
+
+    func testDefaults() {
+        XCTAssertEqual(ModelCatalog.defaultChoiceID(for: .listening, runner: .llamaCpp), ModelCatalog.macID)
+        XCTAssertEqual(ModelCatalog.defaultChoiceID(for: .voice, runner: .ollama), ModelCatalog.macID)
+        XCTAssertEqual(ModelCatalog.defaultChoiceID(for: .emotion, runner: .ollama), "gemma3:1b")
+        XCTAssertEqual(ModelCatalog.defaultChoiceID(for: .brain, runner: .ollama), "gemma4")
+        XCTAssertEqual(ModelCatalog.defaultChoiceID(for: .brain, runner: .llamaCpp), "gemma-4-E4B-it")
+    }
+}
+
+final class ModelSetupTests: XCTestCase {
+    func testResolveSelection() {
+        let installed = [RunnerModel(id: "gemma4:latest", capabilities: [.chat]), RunnerModel(id: "phonon:latest", capabilities: [.speech])]
+        XCTAssertEqual(ModelSetup.resolve(selection: "gemma4", role: .brain, installed: installed), "gemma4:latest")
+        XCTAssertNil(ModelSetup.resolve(selection: "gemma3:1b", role: .emotion, installed: installed))
+        XCTAssertNil(ModelSetup.resolve(selection: ModelCatalog.macID, role: .voice, installed: installed))
+        XCTAssertNil(ModelSetup.resolve(selection: ModelCatalog.noneID, role: .emotion, installed: installed))
+        // A speech model cannot be the Brain.
+        XCTAssertNil(ModelSetup.resolve(selection: "phonon:latest", role: .brain, installed: installed))
+    }
+
+    func testSelectionsAreSavedPerRunner() {
+        let defaults = makeTestDefaults()
+        let setup = ModelSetup.forTesting(defaults: defaults)
+        XCTAssertEqual(setup.runnerKind, .llamaCpp)
+        setup.select("my-model", for: .brain)
+        XCTAssertEqual(ModelSetup.forTesting(defaults: defaults).selection(for: .brain), "my-model")
+
+        setup.runnerKind = .ollama
+        XCTAssertEqual(setup.selection(for: .brain), "gemma4")
+        XCTAssertEqual(ModelSetup.forTesting(defaults: defaults).runnerKind, .ollama)
+    }
+
+    func testOllamaIsDefaultWhenItIsTheOnlyRunner() {
+        let setup = ModelSetup.forTesting(runners: [FakeRunner(.llamaCpp, installed: false), FakeRunner(.ollama)])
+        XCTAssertEqual(setup.runnerKind, .ollama)
+    }
+
+    func testStackResolvesEveryRole() async throws {
+        let runner = FakeRunner(.ollama, models: [
+            RunnerModel(id: "gemma4:latest", capabilities: [.chat, .transcription]),
+            RunnerModel(id: "gemma3:1b", capabilities: [.chat]),
+            RunnerModel(id: "phonon:latest", capabilities: [.speech])
+        ])
+        let setup = ModelSetup.forTesting(runners: [FakeRunner(.llamaCpp, installed: false), runner])
+        setup.select("phonon:latest", for: .voice)
+        setup.select("gemma4:latest", for: .listening)
+        let stack = try await setup.makeStack()
+        XCTAssertEqual(stack.brain, "gemma4:latest")
+        XCTAssertEqual(stack.emotion, "gemma3:1b")
+        XCTAssertEqual(stack.listening, "gemma4:latest")
+        XCTAssertEqual(stack.voice, "phonon:latest")
+        XCTAssertEqual(stack.voiceName, "default")
+    }
+
+    func testStackWithoutBrainThrows() async {
+        let setup = ModelSetup.forTesting()
+        do {
+            _ = try await setup.makeStack()
+            XCTFail("Expected noBrainModel")
+        } catch {
+            XCTAssertEqual(error as? RunnerError, .noBrainModel)
+        }
+    }
+
+    func testMissingRunnerIsNotReady() async {
+        let setup = ModelSetup.forTesting(runners: [FakeRunner(.llamaCpp, installed: false), FakeRunner(.ollama, installed: false)])
+        await setup.refresh()
+        XCTAssertFalse(setup.isRunnerInstalled)
+        XCTAssertFalse(setup.isReady)
+    }
+}

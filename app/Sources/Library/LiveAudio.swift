@@ -24,6 +24,9 @@ final class LiveTranscriber {
     private var task: SFSpeechRecognitionTask?
     private let requestLock = NSLock()
     private(set) var isRunning = false
+    /// Records the current turn to a WAV file (for a listening model).
+    private var turnFile: AVAudioFile?
+    private var turnFileURL: URL?
 
     /// Asks for speech-recognition and microphone permission.
     static func requestPermissions() async throws {
@@ -61,6 +64,7 @@ final class LiveTranscriber {
             guard let self else { return }
             self.requestLock.lock()
             self.request?.append(buffer)
+            try? self.turnFile?.write(from: buffer)
             self.requestLock.unlock()
             let level = Self.rmsLevel(of: buffer)
             DispatchQueue.main.async {
@@ -104,6 +108,38 @@ final class LiveTranscriber {
         }
     }
 
+    /// Starts saving the microphone to a new WAV file. Replaces any
+    /// recording in progress.
+    func beginTurnRecording() {
+        let format = audioEngine.inputNode.outputFormat(forBus: 0)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("beluga-turn-\(UUID().uuidString).wav")
+        let settings: [String: Any] = [
+            AVFormatIDKey: kAudioFormatLinearPCM,
+            AVSampleRateKey: format.sampleRate,
+            AVNumberOfChannelsKey: format.channelCount,
+            AVLinearPCMBitDepthKey: 16,
+            AVLinearPCMIsFloatKey: false
+        ]
+        let file = try? AVAudioFile(forWriting: url, settings: settings, commonFormat: format.commonFormat, interleaved: format.isInterleaved)
+        requestLock.lock()
+        let old = turnFileURL
+        turnFile = file
+        turnFileURL = file == nil ? nil : url
+        requestLock.unlock()
+        if let old { try? FileManager.default.removeItem(at: old) }
+    }
+
+    /// Stops saving and returns the WAV file of the turn, if any. The
+    /// caller deletes it.
+    func endTurnRecording() -> URL? {
+        requestLock.lock()
+        let url = turnFileURL
+        turnFile = nil
+        turnFileURL = nil
+        requestLock.unlock()
+        return url
+    }
+
     /// Ends recognition for the current turn. The microphone keeps running.
     func endRecognition() {
         requestLock.lock()
@@ -118,6 +154,9 @@ final class LiveTranscriber {
     /// Stops the microphone and recognition.
     func stop() {
         endRecognition()
+        if let url = endTurnRecording() {
+            try? FileManager.default.removeItem(at: url)
+        }
         guard isRunning else { return }
         audioEngine.inputNode.removeTap(onBus: 0)
         audioEngine.stop()
@@ -138,11 +177,20 @@ final class LiveTranscriber {
     }
 }
 
-// MARK: - Sentence Speaker
+// MARK: - Answer speakers
 
-/// Speaks sentences one after another with `AVSpeechSynthesizer`, and can
-/// stop at once (barge-in). Use from the main queue.
-final class SentenceSpeaker: NSObject, AVSpeechSynthesizerDelegate {
+/// Speaks an answer sentence by sentence and can stop at once (barge-in).
+/// Use from the main queue.
+protocol AnswerSpeaker: AnyObject {
+    func enqueue(_ text: String)
+    func waitUntilDone() async
+    func stopNow()
+}
+
+// MARK: - Mac voice
+
+/// Speaks sentences one after another with `AVSpeechSynthesizer`.
+final class SentenceSpeaker: NSObject, AnswerSpeaker, AVSpeechSynthesizerDelegate {
     private let synthesizer = AVSpeechSynthesizer()
     private var active = Set<ObjectIdentifier>()
     private var waiters: [CheckedContinuation<Void, Never>] = []
@@ -202,5 +250,101 @@ final class SentenceSpeaker: NSObject, AVSpeechSynthesizerDelegate {
 
     func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
         DispatchQueue.main.async { self.finished(utterance) }
+    }
+}
+
+// MARK: - Model voice
+
+/// Speaks sentences with a text-to-speech model (`/v1/audio/speech`).
+/// Each sentence's audio is requested as soon as it is queued, and played
+/// in order with `AVAudioPlayer`. If a request fails, that sentence is
+/// spoken with the Mac voice instead, so the answer is never lost.
+final class ModelSentenceSpeaker: NSObject, AnswerSpeaker, AVAudioPlayerDelegate {
+    private let client: OpenAICompatibleClient
+    private let model: String
+    private let voice: String?
+    private let fallback = SentenceSpeaker()
+
+    private var queue: [(text: String, audio: Task<Data, Error>)] = []
+    private var player: AVAudioPlayer?
+    private var isPlaying = false
+    private var generation = 0
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    init(client: OpenAICompatibleClient, model: String, voice: String?) {
+        self.client = client
+        self.model = model
+        self.voice = voice
+    }
+
+    func enqueue(_ text: String) {
+        let client = client, model = model, voice = voice
+        let audio = Task { try await client.speech(text: text, model: model, voice: voice) }
+        queue.append((text, audio))
+        playNextIfIdle()
+    }
+
+    func waitUntilDone() async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            DispatchQueue.main.async {
+                if self.queue.isEmpty && !self.isPlaying {
+                    continuation.resume()
+                } else {
+                    self.waiters.append(continuation)
+                }
+            }
+        }
+    }
+
+    func stopNow() {
+        generation += 1
+        queue.forEach { $0.audio.cancel() }
+        queue.removeAll()
+        player?.stop()
+        player = nil
+        isPlaying = false
+        fallback.stopNow()
+        resumeWaiters()
+    }
+
+    private func playNextIfIdle() {
+        guard !isPlaying else { return }
+        guard !queue.isEmpty else {
+            resumeWaiters()
+            return
+        }
+        let next = queue.removeFirst()
+        isPlaying = true
+        let current = generation
+        Task { @MainActor in
+            let data = try? await next.audio.value
+            guard self.generation == current else { return }
+            if let data, let player = try? AVAudioPlayer(data: data) {
+                player.delegate = self
+                self.player = player
+                player.play()
+            } else {
+                self.fallback.enqueue(next.text)
+                await self.fallback.waitUntilDone()
+                guard self.generation == current else { return }
+                self.isPlaying = false
+                self.playNextIfIdle()
+            }
+        }
+    }
+
+    func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+        DispatchQueue.main.async {
+            guard player === self.player else { return }
+            self.player = nil
+            self.isPlaying = false
+            self.playNextIfIdle()
+        }
+    }
+
+    private func resumeWaiters() {
+        let pending = waiters
+        waiters.removeAll()
+        pending.forEach { $0.resume() }
     }
 }

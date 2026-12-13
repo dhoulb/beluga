@@ -39,10 +39,11 @@ struct MenuBarIcon: View {
 }
 
 // Application delegate for handling app lifecycle. Owns the model, so the
-// menu and the notch overlay share it for the whole app run.
+// menu, the windows and the notch overlay share it for the whole app run.
 class AppDelegate: NSObject, NSApplicationDelegate {
     let model = VoiceAssistantModel()
     private var notchOverlay: NotchOverlayController?
+    private var hotKey: GlobalHotKey?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Run as an ambient menu bar agent (no Dock icon)
@@ -52,12 +53,29 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         notchOverlay = NotchOverlayController(model: model)
-        print("Beluga application started")
+        hotKey = GlobalHotKey(
+            onPress: { [weak self] in self?.hotKeyPressed() },
+            onRelease: { [weak self] in self?.model.hotkeyReleased() }
+        )
+        // First run: if Beluga cannot talk yet, show the Models window.
+        Task { @MainActor in
+            await model.modelSetup.refresh()
+            if !model.isReady {
+                BelugaWindows.showModels(for: model)
+            }
+        }
+    }
+
+    private func hotKeyPressed() {
+        if !model.isConversationActive && !model.isReady {
+            BelugaWindows.showModels(for: model)
+        } else {
+            model.hotkeyPressed()
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        // Cleanup code
-        print("Beluga application terminating")
+        model.modelSetup.shutdown()
     }
 }
 
@@ -81,7 +99,11 @@ struct MenuBarExtraMenu: View {
             }
 
             Button(action: {
-                model.performPrimaryAction()
+                if !model.isConversationActive && !model.isReady {
+                    BelugaWindows.showModels(for: model)
+                } else {
+                    model.performPrimaryAction()
+                }
             }) {
                 Text(model.primaryActionTitle)
                     .padding(.horizontal, 20)
@@ -90,7 +112,6 @@ struct MenuBarExtraMenu: View {
                     .foregroundColor(.white)
                     .cornerRadius(8)
             }
-            .disabled(model.isPipelineBusy)
 
             if model.isConversationActive {
                 Button("End Conversation") {
@@ -108,15 +129,17 @@ struct MenuBarExtraMenu: View {
 
             Divider()
 
-            Button("Settings") {
-                presentBelugaSettings(for: model)
+            Button("Models…") {
+                BelugaWindows.showModels(for: model)
             }
-
+            Button("Settings…") {
+                BelugaWindows.showSettings(for: model)
+            }
             Button("Quit") {
                 NSApplication.shared.terminate(nil)
             }
         }
-        .frame(width: 200)
+        .frame(width: 220)
     }
 
     // MARK: - Status presentation
@@ -124,11 +147,9 @@ struct MenuBarExtraMenu: View {
     private var statusIcon: String {
         switch model.pipelineStatus {
         case .idle:
-            return model.isListening ? "mic.circle.fill" : "mic.circle"
+            return model.isReady ? "mic.circle" : "exclamationmark.circle"
         case .recording:
             return "mic.circle.fill"
-        case .transcribing:
-            return "waveform"
         case .thinking:
             return "brain.head.profile"
         case .speaking:
@@ -142,12 +163,12 @@ struct MenuBarExtraMenu: View {
         switch model.pipelineStatus {
         case .recording:
             return .green
-        case .transcribing, .thinking, .speaking:
+        case .thinking, .speaking:
             return .blue
         case .error:
             return .red
         case .idle:
-            return model.isListening ? .green : .gray
+            return model.isReady ? .gray : .orange
         }
     }
 }

@@ -2,35 +2,67 @@ import XCTest
 @testable import VoiceAssistantLibrary
 
 final class VoiceAssistantTests: XCTestCase {
-    func testInitialListeningState() {
+    func testDefaults() {
         let model = VoiceAssistantModel.forTesting()
         XCTAssertFalse(model.isListening)
+        XCTAssertFalse(model.isConversationActive)
+        XCTAssertEqual(model.pipelineStatus, .idle)
+        XCTAssertEqual(model.listeningMode, .toggle)
+        XCTAssertTrue(model.detectEndOfTurn)
+        XCTAssertEqual(model.hotkey, "Command+Shift+V")
+        XCTAssertEqual(model.mainSystemPrompt, SystemPrompts.main)
+        XCTAssertEqual(model.emotionSystemPrompt, SystemPrompts.emotion)
     }
 
-    func testToggleListening() {
+    func testMenuAsksForSetupUntilBrainIsInstalled() {
         let model = VoiceAssistantModel.forTesting()
-        model.toggleListening()
-        XCTAssertTrue(model.isListening)
-        model.toggleListening()
-        XCTAssertFalse(model.isListening)
+        XCTAssertFalse(model.isReady)
+        XCTAssertEqual(model.primaryActionTitle, "Set up models to start")
+        XCTAssertEqual(model.statusText, "Models need setting up")
     }
 
-    func testEngineDefaults() {
-        let model = VoiceAssistantModel.forTesting()
-        XCTAssertEqual(model.currentSTTEngine, "mac_builtin")
-        // The LLM engine defaults to the "Automatic" sentinel, which needs
-        // no configuration.
-        XCTAssertEqual(model.currentLLMEngine, "Automatic")
-        XCTAssertEqual(model.currentTTSEngine, "mac_builtin")
+    func testReadyWhenBrainIsInstalled() async {
+        let runner = FakeRunner(.llamaCpp, models: [RunnerModel(id: "gemma-4-E4B-it", capabilities: [.chat, .transcription])])
+        let model = VoiceAssistantModel.forTesting(runners: [runner, FakeRunner(.ollama, installed: false)])
+        await model.modelSetup.refresh()
+        XCTAssertTrue(model.isReady)
+        XCTAssertEqual(model.primaryActionTitle, "Start Listening")
+        XCTAssertEqual(model.statusText, "Ready")
     }
 
-    func testSetEngines() {
+    func testDetectionNeedsAnEmotionModel() {
         let model = VoiceAssistantModel.forTesting()
-        model.setSTTEngine("whisper_cpp")
-        model.setLLMEngine("ollama_mistral")
-        model.setTTSEngine("phonon")
-        XCTAssertEqual(model.currentSTTEngine, "whisper_cpp")
-        XCTAssertEqual(model.currentLLMEngine, "ollama_mistral")
-        XCTAssertEqual(model.currentTTSEngine, "phonon")
+        XCTAssertTrue(model.isDetectionActive)
+        model.modelSetup.select(ModelCatalog.noneID, for: .emotion)
+        XCTAssertFalse(model.isDetectionActive)
+        XCTAssertTrue(model.detectEndOfTurn, "The user's choice is kept for when an emotion model returns")
+    }
+
+    func testSettingsPersist() {
+        let defaults = makeTestDefaults()
+        let first = VoiceAssistantModel.forTesting(defaults: defaults)
+        first.listeningMode = .pushToTalk
+        first.detectEndOfTurn = false
+        first.mainSystemPrompt = "Be brief."
+        first.pauseDetection = "high"
+
+        let second = VoiceAssistantModel.forTesting(defaults: defaults)
+        XCTAssertEqual(second.listeningMode, .pushToTalk)
+        XCTAssertFalse(second.detectEndOfTurn)
+        XCTAssertEqual(second.mainSystemPrompt, "Be brief.")
+        XCTAssertEqual(second.pauseDetection, "high")
+
+        second.resetMainSystemPrompt()
+        XCTAssertEqual(second.mainSystemPrompt, SystemPrompts.main)
+    }
+
+    func testOnlyHandsFreeToggleContinuesAfterAnswer() {
+        func config(_ mode: ListeningMode, _ detect: Bool) -> ConversationConfig {
+            ConversationConfig(mode: mode, detectEndOfTurn: detect, mainPrompt: "", emotionPrompt: "", timings: .forSensitivity("medium"))
+        }
+        XCTAssertTrue(config(.toggle, true).continuesAfterAnswer)
+        XCTAssertFalse(config(.toggle, false).continuesAfterAnswer)
+        XCTAssertFalse(config(.pushToTalk, true).continuesAfterAnswer)
+        XCTAssertFalse(config(.pushToTalk, false).continuesAfterAnswer)
     }
 }

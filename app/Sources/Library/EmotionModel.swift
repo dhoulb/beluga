@@ -26,35 +26,8 @@ public struct EmotionResult: Equatable {
 /// The small, fast model that reacts with an emoji on each short pause and
 /// decides when the user has finished their turn.
 public enum EmotionModel {
-    /// Setting value meaning "pick a small installed model automatically".
-    public static let automaticID = "Automatic"
-    /// Setting value meaning "no emotion model" (silence timeout only).
-    public static let offID = "Off"
-
-    /// Automatic picks the first installed match, in this order.
-    public static let automaticCandidates = ["gemma3:1b", "gemma3:270m", "qwen3.5:0.8b", "granite4:1b"]
-
     /// Emoji used when the model returns something that is not one emoji.
     public static let fallbackEmoji = OverlayEmoji.thinking
-
-    /// Resolves the emotion model setting to an installed Ollama model name.
-    /// Returns `nil` when the emotion model is off or nothing suitable is
-    /// installed.
-    public static func resolve(setting: String, installed: [String]) -> String? {
-        switch setting {
-        case offID:
-            return nil
-        case automaticID:
-            for candidate in automaticCandidates {
-                if let match = installed.first(where: { $0 == candidate || $0.hasPrefix(candidate + "-") }) {
-                    return match
-                }
-            }
-            return nil
-        default:
-            return installed.contains(setting) ? setting : nil
-        }
-    }
 
     /// JSON schema passed as Ollama's `format`. Ollama constrains the reply to
     /// this shape. The emoji itself is free, so only its length is limited.

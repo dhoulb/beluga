@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 import VoiceAssistantLibrary
 
-/// Renders the Settings window and each notch overlay state to PNG files,
+/// Renders the Settings and Models windows and each notch overlay state to PNG files,
 /// then quits. Lets the UI be checked without clicking or screen-recording
 /// permission:
 ///
@@ -21,17 +21,37 @@ enum Snapshot {
     static func run(model: VoiceAssistantModel, into directory: URL) {
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
 
-        presentBelugaSettings(for: model)
-        after(1.0) {
-            if let window = NSApp.windows.first(where: { $0.title == "Beluga Settings" }) {
-                save(window, to: directory.appendingPathComponent("settings.png"))
-                window.close()
-            }
-            snapshotNotch(model: model, into: directory) {
-                print("Snapshots written to \(directory.path)")
-                NSApp.terminate(nil)
+        BelugaWindows.showSettings(for: model)
+        BelugaWindows.showModels(for: model)
+        let setup = model.modelSetup
+        let originalRunner = setup.runnerKind
+        // Give the Models window time to find the runner and list models.
+        after(4.0) {
+            capture("Beluga Settings", "settings.png", height: 1100, into: directory)
+            capture("Beluga Models", "models-\(originalRunner.rawValue).png", height: 1300, into: directory)
+            // The other runner too, then put the user's choice back.
+            let other: RunnerKind = originalRunner == .ollama ? .llamaCpp : .ollama
+            setup.runnerKind = other
+            after(4.0) {
+                capture("Beluga Models", "models-\(other.rawValue).png", height: 1300, into: directory)
+                setup.runnerKind = originalRunner
+                NSApp.windows.filter { $0.title.hasPrefix("Beluga ") }.forEach { $0.close() }
+                snapshotNotch(model: model, into: directory) {
+                    print("Snapshots written to \(directory.path)")
+                    setup.shutdown()
+                    NSApp.terminate(nil)
+                }
             }
         }
+    }
+
+    /// Resizes a window so all of its form shows, then saves it.
+    private static func capture(_ title: String, _ file: String, height: CGFloat, into directory: URL) {
+        guard let window = NSApp.windows.first(where: { $0.title == title }) else { return }
+        window.setContentSize(NSSize(width: window.frame.width, height: height))
+        window.layoutIfNeeded()
+        window.displayIfNeeded()
+        save(window, to: directory.appendingPathComponent(file))
     }
 
     private static let notchStates: [(String, OverlayState)] = [

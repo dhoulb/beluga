@@ -4,45 +4,60 @@ The intended features of Beluga, and the status of each. Keep this file true: wh
 
 Status values: **Working** (checked on a Mac), **Built** (compiles and unit tests pass, not yet checked by real use), **Stub** (shows in the UI, does nothing yet), **Planned** (agreed, no code yet).
 
-Last checked: 2026-12-13. The app builds and all 63 unit tests pass. A real spoken conversation has not been tested yet.
+Last checked: 2026-12-13. The app builds and all 49 unit tests pass. The Models window, Settings and the notch overlay were checked with `--snapshot`. A real spoken conversation has not been tested yet.
 
 ## Principles
 
-- Private and local. All models run on the Mac through Ollama. No data leaves the Mac unless the user picks a cloud provider (planned).
+- Private and local. All models run on the Mac through llama.cpp or Ollama. No data leaves the Mac unless the user picks a cloud provider (planned).
 - Natural pace of conversation, not "talk, stop, wait".
 - Beluga is not human and does not pretend to be. Its emoji reactions show feedback and mood, like the coloured auras of the drones in Iain M. Banks' Culture novels.
 - Short answers by default: one or two sentences, then stop.
-- Use Ollama (or later llama.cpp) for inference. Never write our own.
+- Use llama.cpp or Ollama for inference. Never write our own.
 - Native macOS code only (Swift, SwiftUI, AppKit). No external dependencies.
+- Every option that works offline says "(local)" in the UI.
 
 ## App shell
 
 | Feature | Status | Notes |
 | --- | --- | --- |
 | Menu bar app, no Dock icon | Working | `LSUIElement`; `MenuBarExtra` |
-| Menu bar icon shows state | Built | Grey idle, green listening, other icons while working |
-| Menu: Start Listening / Done Talking / Stop / End Conversation | Built | Button title follows the state |
+| Menu bar icon shows state | Built | Grey ready, orange needs setup, green listening, other icons while working |
+| Menu: Start Listening / Done Talking / Interrupt / End Conversation | Built | Button title follows the state |
+| Menu: "Models…" and "Settings…" | Built | No model picking in the menu |
+| Menu says "Set up models to start" until a runner and Brain are installed | Built | The button opens the Models window |
+| First run opens the Models window if Beluga cannot talk yet | Built | |
 | Menu shows the current reaction emoji and last error | Built | |
-| Works without Ollama | Built | Model list stays "Automatic"; errors show in the menu, never crash |
+| Works with no runner installed | Built | Errors show in the menu and the Models window, never crash |
 | `.app` bundle with icon, ad-hoc signed | Working | `scripts/make-app.sh` |
-| Global hotkey (Cmd+Shift+V) | Planned | Shown in Settings only |
-| `--snapshot` UI screenshots | Working | Renders Settings and the notch states to PNG, for checking UI without screen recording |
+| Global hotkey Cmd+Shift+V | Built | Carbon hotkey, press and release, no Accessibility permission. Not yet changeable |
+| `--snapshot` UI screenshots | Working | Settings, Models (both runners) and the notch states to PNG |
 
-## Conversation (default mode)
+## Listening modes
+
+| Feature | Status | Notes |
+| --- | --- | --- |
+| Toggle: press the hotkey to start, press again to send | Built | Default |
+| Push to talk: hold the hotkey, release to send | Built | A release before the microphone is ready still sends |
+| Sending skips the emotion model and goes straight to the Brain | Built | |
+| Hotkey (or "Interrupt") while Beluga thinks or speaks stops it and listens | Built | All modes |
+| "Detect when to respond" | Built | Needs an Emotion model; greyed out with "Choose an Emotion model to use this." when Emotion is None |
+| Detection off: no emotion model calls at all | Built | Only the hotkey or menu ends the turn |
+
+## Conversation
 
 | Feature | Status | Notes |
 | --- | --- | --- |
 | Live speech to text with partial results | Built | Apple Speech, on-device when available |
-| Pause detection from audio level | Built | Short pause and long silence; times set by "Pause detection" (low, medium, high) |
-| Emotion model on each short pause | Built | Small Ollama model, JSON schema output: `turn` (continue or respond) and one `emotion` emoji |
-| Emotion model decides end of turn | Built | `respond` sends the full transcript to the main model |
-| Long silence always ends the turn | Built | About 2.5 s (medium) |
-| Main model answers once per turn | Built | Full transcript plus the last exchange |
-| Answer streamed and spoken sentence by sentence | Built | `AVSpeechSynthesizer` |
-| Barge-in: talk over Beluga to stop it | Built | Echo cancellation on the microphone |
-| Follow-up turns | Built | Listens again after each answer; 10 s of no speech ends the conversation |
-| Works with no emotion model | Built | Silence timeout only, no reactions |
-| Test set of example transcripts to compare emotion models | Planned | Runs against Ollama on a Mac; not part of unit tests |
+| Better transcript from a Listening model at the end of the turn | Built | Turn saved as WAV, sent to `/v1/audio/transcriptions`; falls back to the live transcript |
+| Pause detection from audio level | Built | Detection on only; times set by "Pause detection" (low, medium, high) |
+| Emotion model on each short pause | Built | Detection on only. JSON schema output: `turn` (continue or respond) and one `emotion` emoji |
+| Emotion model decides end of turn | Built | `respond` sends the transcript to the Brain |
+| Long silence ends the turn | Built | Detection on only. About 2.5 s (medium) |
+| Brain answers once per turn | Built | Transcript plus the last exchange, streamed |
+| Answer spoken sentence by sentence | Built | Mac voice or a voice model |
+| Follow-up turns | Built | Toggle with detection only: listens again after each answer; 10 s of no speech ends the conversation |
+| Barge-in: talk over Beluga to stop it | Built | Toggle with detection only; echo cancellation on the microphone |
+| Test set of example transcripts to compare emotion models | Planned | Runs against a runner on a Mac; not part of unit tests |
 | Audio end-of-turn model (for example Smart Turn) | Planned, only if needed | Add if text-only turn detection cuts users off |
 
 ## Emoji reactions
@@ -60,39 +75,39 @@ Last checked: 2026-12-13. The app builds and all 63 unit tests pass. A real spok
 | --- | --- | --- |
 | Black panel drops down from the MacBook notch | Working | Shape and position checked with `--snapshot`; spring animation, click-through, all Spaces not yet checked live |
 | Pill under the menu bar on screens without a notch | Built | |
-| 👂 listening, slow pulse | Built | |
+| 👂 listening, slow pulse | Built | Also shown while the runner starts |
 | Reaction emoji pops in, then pulses slowly | Built | |
 | 💭 thinking, faster pulse | Built | |
 | 🔵 speaking, gentle pulse | Built | |
 | ⚠️ error, hides after 3 s | Built | |
 | Respects "Reduce motion" | Built | Fades in place of scale animations |
 
-## Push to talk (optional mode)
+## Models window
 
 | Feature | Status | Notes |
 | --- | --- | --- |
-| Record, press Stop, get a spoken answer | Built | Restored after the broken streaming change |
-| STT engine: macOS built-in | Working | |
-| STT engines: whisper.cpp, LFM3 audio | Stub | Throw "not implemented" |
-| TTS engine: macOS built-in | Working | |
-| TTS engines: Phonon, LFM3 Omni | Stub | Throw "not implemented" |
+| Runner: llama.cpp (local, recommended) or Ollama (local) | Working | Checked with `--snapshot`; both detected on this Mac |
+| llama.cpp is the default, unless only Ollama is installed | Built | |
+| Beluga starts and stops its own llama.cpp server | Working | Router mode on a free port; seen starting and stopping with the app |
+| Install llama.cpp from GitHub releases | Built | Newest release with a macOS archive, into Application Support. Not yet run for real |
+| Install Ollama | Built | Opens ollama.com/download |
+| "OpenAI and other cloud services, coming soon (needs internet)" | Stub | Shown, not selectable |
+| Banner until a runner and Brain are installed | Working | Checked with `--snapshot` |
+| Listening: Mac speech recognition (local), or a speech model | Built | Ollama models with the `audio` capability; llama.cpp by name. Recommended Gemma 4 E2B |
+| Emotion: None or a chat model | Built | Recommended Gemma 3 1B, always listed |
+| Brain: any chat model | Working | Recommended Gemma 4, always listed; shows Installed with Ollama on this Mac |
+| Voice: Mac voice (local), or a voice model | Built | Ollama Phonon recommended, with a voice picker from `/api/show`. llama.cpp: Mac voice only |
+| Download button with size and progress | Built | Ollama `/api/pull`; llama.cpp GGUF files from Hugging Face. Not yet run for real |
+| Choices saved per runner | Built | |
+| Refresh | Built | |
+| Cloud providers (OpenAI-compatible) for the Brain | Planned | Base URL, model, API key in the Keychain; clear warning that transcripts leave the Mac; emotion model stays local |
 
-## Models
+## Settings window
 
 | Feature | Status | Notes |
 | --- | --- | --- |
-| Main model "Automatic" | Built | Largest installed Gemma that is not tiny and not over 20 GB; else gemma → llama → qwen → first |
-| Emotion model "Automatic" | Built | `gemma3:1b`, then `gemma3:270m`, `qwen3.5:0.8b`, `granite4:1b`; else off. Needs `ollama pull gemma3:1b` |
-| Pick any installed Ollama model for either role | Built | "Refresh models from Ollama" in Settings |
-| Emotion model "Off" | Built | |
-| Cloud providers (OpenAI-compatible) for the main model | Planned | Base URL, model, API key in the Keychain; clear warning that transcripts leave the Mac; emotion model stays local |
-
-## Settings
-
-| Feature | Status | Notes |
-| --- | --- | --- |
-| One full-width grouped form | Working | Replaced the thin `NavigationView` column; checked with `--snapshot` |
-| Sections: Models, Speech, Listening, System instructions | Working | |
+| One full-width grouped form | Working | Checked with `--snapshot` |
+| Listening mode, hotkey, Detect when to respond, Pause detection | Working | Checked with `--snapshot` |
 | Editable system instruction per model, with Reset | Built | Defaults in `SystemPrompts.swift` |
 | All settings saved between launches | Built | `UserDefaults` |
-| Mode: Conversation or Push to talk | Built | Conversation is the default |
+| Change the hotkey | Planned | Fixed at Cmd+Shift+V for now |

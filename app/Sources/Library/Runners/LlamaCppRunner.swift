@@ -1,0 +1,331 @@
+import Foundation
+
+// MARK: - llama.cpp runner
+
+/// Runs `llama-server` in router mode. Beluga starts and owns the server
+/// (on a free local port) and keeps models in
+/// `~/Library/Application Support/Beluga/models/<model id>/`. Router mode
+/// also lists models in the shared Hugging Face cache.
+public final class LlamaCppRunner: ModelRunner {
+    public let kind = RunnerKind.llamaCpp
+    public private(set) var client: OpenAICompatibleClient
+    private let fileManager: FileManager
+    private var process: Process?
+    private let lock = NSLock()
+
+    public init(fileManager: FileManager = .default) {
+        self.fileManager = fileManager
+        client = OpenAICompatibleClient(baseURL: URL(string: "http://127.0.0.1:1")!, runnerName: "llama.cpp")
+    }
+
+    // MARK: Paths
+
+    public static var supportDirectory: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Beluga", isDirectory: true)
+    }
+    public static var modelsDirectory: URL { supportDirectory.appendingPathComponent("models", isDirectory: true) }
+    /// Where Beluga installs llama.cpp when the user has none.
+    public static var installDirectory: URL { supportDirectory.appendingPathComponent("llama.cpp", isDirectory: true) }
+
+    /// Places to look for `llama-server`, in order: Homebrew, /usr/local,
+    /// then each folder on PATH.
+    public static func candidatePaths(environmentPath: String?) -> [String] {
+        var paths = ["/opt/homebrew/bin/llama-server", "/usr/local/bin/llama-server"]
+        for folder in (environmentPath ?? "").split(separator: ":") {
+            let path = "\(folder)/llama-server"
+            if !paths.contains(path) { paths.append(path) }
+        }
+        return paths
+    }
+
+    /// The `llama-server` binary to use, or nil if none is found.
+    public func serverBinary() -> URL? {
+        let system = Self.candidatePaths(environmentPath: ProcessInfo.processInfo.environment["PATH"])
+        if let path = system.first(where: { fileManager.isExecutableFile(atPath: $0) }) {
+            return URL(fileURLWithPath: path)
+        }
+        return Self.findServer(in: Self.installDirectory, fileManager: fileManager)
+    }
+
+    /// Finds `llama-server` anywhere under a folder (release archives nest it).
+    static func findServer(in folder: URL, fileManager: FileManager) -> URL? {
+        guard let enumerator = fileManager.enumerator(at: folder, includingPropertiesForKeys: nil) else { return nil }
+        for case let url as URL in enumerator where url.lastPathComponent == "llama-server" {
+            if fileManager.isExecutableFile(atPath: url.path) { return url }
+        }
+        return nil
+    }
+
+    public func isInstalled() -> Bool {
+        serverBinary() != nil
+    }
+
+    // MARK: Server
+
+    public func ensureRunning() async throws {
+        if let process, process.isRunning, await isHealthy() { return }
+        guard let binary = serverBinary() else { throw RunnerError.notInstalled(runner: "llama.cpp") }
+        try fileManager.createDirectory(at: Self.modelsDirectory, withIntermediateDirectories: true)
+
+        let port = Self.freePort() ?? 18_931
+        let newProcess = Process()
+        newProcess.executableURL = binary
+        newProcess.arguments = [
+            "--models-dir", Self.modelsDirectory.path,
+            "--host", "127.0.0.1",
+            "--port", String(port),
+            "--models-max", "3"
+        ]
+        newProcess.standardOutput = FileHandle.nullDevice
+        newProcess.standardError = FileHandle.nullDevice
+        do {
+            try newProcess.run()
+        } catch {
+            throw RunnerError.failedToStart(runner: "llama.cpp", detail: error.localizedDescription)
+        }
+        lock.withLock {
+            process = newProcess
+            client = OpenAICompatibleClient(baseURL: URL(string: "http://127.0.0.1:\(port)")!, runnerName: "llama.cpp")
+        }
+
+        for _ in 0..<40 {
+            try await Task.sleep(nanoseconds: 250_000_000)
+            if !newProcess.isRunning { break }
+            if await isHealthy() { return }
+        }
+        shutdown()
+        throw RunnerError.failedToStart(runner: "llama.cpp", detail: "The llama.cpp server stopped while starting.")
+    }
+
+    private func isHealthy() async -> Bool {
+        var request = URLRequest(url: client.baseURL.appendingPathComponent("health"))
+        request.timeoutInterval = 1
+        guard let (_, response) = try? await URLSession.shared.data(for: request),
+              let http = response as? HTTPURLResponse else { return false }
+        return http.statusCode == 200
+    }
+
+    public func shutdown() {
+        let running: Process? = lock.withLock {
+            let current = process
+            process = nil
+            return current
+        }
+        if let running, running.isRunning {
+            running.terminate()
+        }
+    }
+
+    /// Asks the OS for a free local TCP port.
+    static func freePort() -> Int? {
+        let socketFD = socket(AF_INET, SOCK_STREAM, 0)
+        guard socketFD >= 0 else { return nil }
+        defer { close(socketFD) }
+        var address = sockaddr_in()
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_port = 0
+        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let bound = withUnsafeMutablePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                bind(socketFD, $0, length) == 0 && getsockname(socketFD, $0, &length) == 0
+            }
+        }
+        guard bound else { return nil }
+        return Int(UInt16(bigEndian: address.sin_port))
+    }
+
+    // MARK: Models
+
+    public func listModels() async throws -> [RunnerModel] {
+        try await ensureRunning()
+        var request = URLRequest(url: client.baseURL.appendingPathComponent("v1/models"))
+        request.timeoutInterval = 10
+        let (data, _) = try await URLSession.shared.data(for: request)
+        return try Self.parseModels(from: data).map { id in
+            RunnerModel(id: id, size: folderSize(Self.modelsDirectory.appendingPathComponent(id)), capabilities: [])
+        }.compactMap { model in
+            guard let capabilities = ModelClassifier.llamaCppCapabilities(id: model.id) else { return nil }
+            return RunnerModel(id: model.id, size: model.size, capabilities: capabilities)
+        }
+    }
+
+    /// Reads model ids from `GET /v1/models`.
+    public static func parseModels(from data: Data) throws -> [String] {
+        guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let list = object["data"] as? [[String: Any]] else {
+            throw RunnerError.malformedResponse("Bad model list from llama.cpp.")
+        }
+        return list.compactMap { $0["id"] as? String }
+    }
+
+    private func folderSize(_ folder: URL) -> Int64 {
+        guard let enumerator = fileManager.enumerator(at: folder, includingPropertiesForKeys: [.fileSizeKey]) else { return 0 }
+        var total: Int64 = 0
+        for case let url as URL in enumerator {
+            total += Int64((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+        }
+        return total
+    }
+
+    /// Downloads the model's files from Hugging Face into `models/<id>/`,
+    /// then restarts the server so router mode sees the new model.
+    public func download(_ model: CatalogModel, progress: @escaping (TransferProgress) -> Void) async throws {
+        let folder = Self.modelsDirectory.appendingPathComponent(model.id, isDirectory: true)
+        let partial = Self.modelsDirectory.appendingPathComponent(".\(model.id).partial", isDirectory: true)
+        try? fileManager.removeItem(at: partial)
+        try fileManager.createDirectory(at: partial, withIntermediateDirectories: true)
+
+        let count = Double(model.files.count)
+        for (index, file) in model.files.enumerated() {
+            guard let url = model.downloadURL(for: file) else { throw RunnerError.downloadFailed("No download address for \(file).") }
+            let status = "Downloading \(index + 1) of \(model.files.count)"
+            let downloaded = try await FileDownloader.download(url) { fraction in
+                progress(TransferProgress(fraction: (Double(index) + (fraction ?? 0)) / count, status: status))
+            }
+            try fileManager.moveItem(at: downloaded, to: partial.appendingPathComponent(file))
+        }
+        try? fileManager.removeItem(at: folder)
+        try fileManager.moveItem(at: partial, to: folder)
+        progress(TransferProgress(fraction: 1, status: "success"))
+        shutdown()
+        try await ensureRunning()
+    }
+}
+
+// MARK: - llama.cpp installer
+
+/// Installs llama.cpp from the official GitHub releases (no Homebrew).
+public enum LlamaCppInstaller {
+    public static let releasesURL = URL(string: "https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=10")!
+
+    /// Picks the macOS archive for this Mac from a releases list. Returns
+    /// the release tag and download URL.
+    public static func pickAsset(fromReleases data: Data, arm64: Bool) -> (tag: String, url: URL)? {
+        guard let releases = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]] else { return nil }
+        let suffix = arm64 ? "-bin-macos-arm64" : "-bin-macos-x64"
+        for release in releases {
+            guard let tag = release["tag_name"] as? String,
+                  let assets = release["assets"] as? [[String: Any]] else { continue }
+            for asset in assets {
+                guard let name = asset["name"] as? String,
+                      let link = asset["browser_download_url"] as? String,
+                      let url = URL(string: link) else { continue }
+                if name.contains(suffix) && (name.hasSuffix(".tar.gz") || name.hasSuffix(".zip")) {
+                    return (tag, url)
+                }
+            }
+        }
+        return nil
+    }
+
+    static var isArm64: Bool {
+        #if arch(arm64)
+        return true
+        #else
+        return false
+        #endif
+    }
+
+    /// Downloads and unpacks llama.cpp into Application Support.
+    public static func install(progress: @escaping (TransferProgress) -> Void) async throws {
+        progress(TransferProgress(fraction: nil, status: "Finding the latest llama.cpp"))
+        var request = URLRequest(url: releasesURL)
+        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        let (data, _) = try await URLSession.shared.data(for: request)
+        guard let asset = pickAsset(fromReleases: data, arm64: isArm64) else {
+            throw RunnerError.downloadFailed("No llama.cpp build for this Mac was found on GitHub.")
+        }
+
+        let archive = try await FileDownloader.download(asset.url) { fraction in
+            progress(TransferProgress(fraction: fraction, status: "Downloading llama.cpp \(asset.tag)"))
+        }
+        progress(TransferProgress(fraction: 1, status: "Unpacking"))
+
+        let fileManager = FileManager.default
+        let target = LlamaCppRunner.installDirectory.appendingPathComponent(asset.tag, isDirectory: true)
+        try? fileManager.removeItem(at: target)
+        try fileManager.createDirectory(at: target, withIntermediateDirectories: true)
+        let isZip = asset.url.lastPathComponent.hasSuffix(".zip")
+        try run(isZip ? "/usr/bin/ditto" : "/usr/bin/tar",
+                isZip ? ["-x", "-k", archive.path, target.path] : ["-xzf", archive.path, "-C", target.path])
+        try? fileManager.removeItem(at: archive)
+        // Downloads from a sandbox-free app are not quarantined, but clear it to be safe.
+        try? run("/usr/bin/xattr", ["-dr", "com.apple.quarantine", target.path])
+
+        guard LlamaCppRunner.findServer(in: target, fileManager: fileManager) != nil else {
+            throw RunnerError.downloadFailed("The llama.cpp download did not contain llama-server.")
+        }
+        progress(TransferProgress(fraction: 1, status: "success"))
+    }
+
+    private static func run(_ tool: String, _ arguments: [String]) throws {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: tool)
+        process.arguments = arguments
+        try process.run()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else {
+            throw RunnerError.downloadFailed("\(URL(fileURLWithPath: tool).lastPathComponent) failed.")
+        }
+    }
+}
+
+// MARK: - File downloader
+
+/// Downloads one file with progress. Returns a temporary file the caller
+/// must move.
+final class FileDownloader: NSObject, URLSessionDownloadDelegate {
+    private let onProgress: (Double?) -> Void
+    private var continuation: CheckedContinuation<URL, Error>?
+
+    private init(onProgress: @escaping (Double?) -> Void) {
+        self.onProgress = onProgress
+    }
+
+    static func download(_ url: URL, progress: @escaping (Double?) -> Void) async throws -> URL {
+        let downloader = FileDownloader(onProgress: progress)
+        let session = URLSession(configuration: .default, delegate: downloader, delegateQueue: nil)
+        defer { session.finishTasksAndInvalidate() }
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                downloader.continuation = continuation
+                session.downloadTask(with: url).resume()
+            }
+        } onCancel: {
+            session.invalidateAndCancel()
+        }
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
+        onProgress(totalBytesExpectedToWrite > 0 ? Double(totalBytesWritten) / Double(totalBytesExpectedToWrite) : nil)
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
+        if let http = downloadTask.response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+            finish(.failure(RunnerError.downloadFailed("The server answered \(http.statusCode).")))
+            return
+        }
+        // The file at `location` is deleted when this returns, so move it.
+        let kept = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        do {
+            try FileManager.default.moveItem(at: location, to: kept)
+            finish(.success(kept))
+        } catch {
+            finish(.failure(error))
+        }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        if let error {
+            finish(.failure(RunnerError.downloadFailed(error.localizedDescription)))
+        }
+    }
+
+    private func finish(_ result: Result<URL, Error>) {
+        guard let continuation else { return }
+        self.continuation = nil
+        continuation.resume(with: result)
+    }
+}

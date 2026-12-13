@@ -4,12 +4,12 @@ Instructions for coding agents that work in this repository.
 
 ## Project
 
-Beluga is a macOS menu bar voice assistant. It records your voice, converts the speech to text (STT), sends the text to a local LLM through Ollama, and speaks the answer (TTS).
+Beluga is a macOS menu bar voice assistant. It listens to your voice, turns the speech into text, sends the text to a local model, and speaks the answer. Models run in a local **runner**: llama.cpp (the default) or Ollama.
 
 - Language: Swift 5.9, Swift Package Manager. No external dependencies.
 - Platform: macOS 13 or later (`Package.swift` sets `.macOS(.v13)`).
-- Frameworks: SwiftUI (`MenuBarExtra`), AppKit, AVFoundation, Speech.
-- LLM server: Ollama at `http://localhost:11434`.
+- Frameworks: SwiftUI (`MenuBarExtra`), AppKit, AVFoundation, Speech, Carbon (global hotkey).
+- Runners: llama.cpp (`llama-server` in router mode, started by Beluga on a free local port) or Ollama (`http://127.0.0.1:11434`). Beluga talks to both through their OpenAI-compatible `/v1` API.
 
 ## Feature map
 
@@ -17,24 +17,19 @@ Beluga is a macOS menu bar voice assistant. It records your voice, converts the 
 
 ## Purpose and requirements
 
-Beluga is a private voice assistant. You talk to it and it answers out loud. All AI runs locally (Ollama). No data goes to the cloud. The goal is a natural pace of conversation, not "talk, stop, wait".
+Beluga is a private voice assistant. You talk to it and it answers out loud. All AI runs locally (llama.cpp or Ollama). No data goes to the cloud. The goal is a natural pace of conversation, not "talk, stop, wait".
 
 Core requirements:
 
-- Menu bar app only (no Dock icon). The icon shows the state: grey = idle, green = listening, other icons while it works.
-- Pipeline: record → speech to text → local LLM → speak a short, spoken-style answer.
-- Each step has a selectable engine in Settings. The LLM default is `Automatic`, which needs no setup.
-- The app must start and work without Ollama. Ollama errors must never crash or block it.
-
-Not built yet: a global hotkey (default Cmd+Shift+V).
-
-Real-time conversation (details in Architecture below):
-
-- Live speech to text while the user speaks.
-- On each short pause, a small **emotion model** (Ollama, structured output, default `gemma3:1b`) picks an emoji and decides if the user has finished. The emoji shows in a small black panel that drops from the MacBook notch.
-- Only at the end of the turn does the **main model** get the full transcript. It answers in one or two short sentences, spoken sentence by sentence.
-- Every model has a default system instruction that the user can edit in Settings.
-- Use Ollama for all models. Do not write our own inference code.
+- Menu bar app only (no Dock icon). The icon shows the state: grey = ready, orange = needs setup, green = listening, other icons while it works.
+- Menu: Start Listening / Done Talking / Interrupt, End Conversation, "Models…", "Settings…", Quit. No model picking in the menu.
+- **Models window**: Runner (llama.cpp or Ollama, with Install), then one model for each role: Listening, Emotion, Brain, Voice. The recommended model is always in each list, with a Download button when it is missing. Every option that works offline says "(local)".
+- **Settings window**: listening mode, hotkey, "Detect when to respond", pause detection, system instructions.
+- Global hotkey Cmd+Shift+V. Two listening modes on the same hotkey: **Toggle** (press to start, press again to send) and **Push to talk** (hold, release to send). Sending skips the emotion model and goes straight to the Brain.
+- **Detect when to respond** (needs an Emotion model): the emotion model reacts and can end the turn, long silences end the turn, and a toggle conversation keeps listening after each answer. Off: the emotion model is never called; only the hotkey or the menu ends the turn.
+- The app must start and work without a runner. Runner errors must never crash or block it. If Beluga cannot talk yet, it opens the Models window and the menu says "Set up models to start".
+- Every model has a default system instruction that the user can edit in Settings. The Brain answers in one or two short sentences, spoken sentence by sentence.
+- Use llama.cpp or Ollama for all models. Do not write our own inference code.
 
 ### Beluga is not human
 
@@ -46,9 +41,13 @@ Beluga must not pretend to be human. Its emoji reactions give feedback and mood,
 - Any emoji is allowed (🐶 🚀). The emotion model prompt gives a recommended set. Code checks only that the result is one emoji.
 - Prompts must not tell the LLM to act human or to claim feelings. Beluga speaks as Beluga.
 
+### UI wording
+
+Short, friendly, sentence case. Spell names correctly: llama.cpp, Ollama, Phonon, Whisper, Gemma. Put "(local)" after every option that works offline.
+
 ## Current state
 
-The package builds on macOS and all unit tests pass (2026-12-13). Settings and the notch overlay were checked with `--snapshot`. A real spoken conversation has not been tested yet. See `docs/feature-map.md` for the status of each feature and what is planned next.
+The package builds on macOS and all unit tests pass (2026-12-13). The Models window (both runners), Settings and the notch overlay were checked with `--snapshot`. A real spoken conversation has not been tested yet. See `docs/feature-map.md` for the status of each feature.
 
 ## Layout
 
@@ -63,21 +62,27 @@ icon.png                       App icon source (make-app.sh makes Beluga.icns)
 menubar.png                    Menu bar icon (template image)
 app/
   Package.swift                Targets: Beluga (exe), VoiceAssistantLibrary, VoiceAssistantTests
-  Sources/App/BelugaApp.swift  @main app, MenuBarExtra, menu UI, AppDelegate (owns the model)
+  Sources/App/BelugaApp.swift  @main app, MenuBarExtra, menu UI, AppDelegate (model, hotkey, first run)
+  Sources/App/GlobalHotKey.swift  Carbon RegisterEventHotKey: press and release, no Accessibility permission
   Sources/App/NotchOverlay.swift  Notch panel: NotchOverlayController, NotchPanel, NotchView
-  Sources/App/Snapshot.swift   --snapshot: renders Settings and notch states to PNG, then quits
+  Sources/App/Snapshot.swift   --snapshot: renders the windows and notch states to PNG, then quits
   Sources/Library/
-    VoiceAssistantModel.swift  ObservableObject for the UI; settings (persisted); overlay state
-    ConversationEngine.swift   Live conversation: turns, emotion model, streamed answer, barge-in
+    VoiceAssistantModel.swift  ObservableObject for the UI; PipelineStatus; settings; hotkey actions; overlay state
+    ConversationEngine.swift   ListeningMode, ConversationConfig, the conversation (turns, emotion, Brain, barge-in)
     ConversationSupport.swift  PauseDetector, SentenceSplitter, OverlayState (pure, tested)
-    LiveAudio.swift            LiveTranscriber (AVAudioEngine + live Speech), SentenceSpeaker
-    EmotionModel.swift         Emotion model: Automatic choice, JSON schema, parsing, emoji check
+    LiveAudio.swift            LiveTranscriber (mic, live Speech, turn WAV), SentenceSpeaker, ModelSentenceSpeaker
+    EmotionModel.swift         Emotion model JSON schema, parsing, emoji check
     SystemPrompts.swift        Default system instructions; overlay emojis
-    VoiceAssistantEngine.swift Push-to-talk pipeline: record → STT → LLM → TTS; PipelineStatus
-    Engines.swift              Engine protocols, engines, EngineFactory, VoiceEngineError
-    OllamaClient.swift         HTTP client for Ollama (/api/tags, /api/chat, streamed and not)
-    AudioManager.swift         AVAudioRecorder to ~/Documents/recording.caf (push to talk)
-    VoiceAssistantView.swift   SettingsView, SystemPromptEditor, presentBelugaSettings(for:)
+    VoiceEngineError.swift     Permission and microphone errors
+    OllamaClient.swift         Ollama's own API: /api/tags, /api/show (capabilities, voices), /api/pull
+    VoiceAssistantView.swift   SettingsView, ModelsView, BelugaWindows (opens and reuses the windows)
+    Runners/
+      OpenAICompatibleClient.swift  /v1 chat (plain, streamed, JSON schema), transcriptions, speech; RunnerError
+      ModelRunner.swift        RunnerKind, RunnerModel, ModelCapability, ModelRunner protocol, ModelClassifier
+      LlamaCppRunner.swift     Finds and starts llama-server, lists and downloads GGUF models; LlamaCppInstaller; FileDownloader
+      OllamaRunner.swift       Finds or opens Ollama, lists models with capabilities and voices, pulls models
+      ModelCatalog.swift       ModelRole, recommended models per runner, picker choices
+      ModelSetup.swift         Models window state: runner, selections, downloads, readiness, makeStack()
   Tests/VoiceAssistantTests/   XCTest unit tests
   scripts/make-app.sh          Builds and packages build/Beluga.app
   build.ts, package.json       Bun wrapper: clean, swift build, make-app.sh
@@ -93,7 +98,7 @@ Run from `app/`. You need macOS with Xcode. The Speech, AVFoundation and AppKit 
 | Debug build | `swift build` |
 | Release build | `swift build -c release` |
 | Run tests | `swift test` |
-| Run one test | `swift test --filter AutomaticResolverTests` |
+| Run one test | `swift test --filter ModelCatalogTests` |
 | Run the app (no bundle) | `swift run Beluga` |
 | Build `.app` bundle | `./scripts/make-app.sh` (output: `app/build/Beluga.app`) |
 | Bun build | `bun run build` (deletes `.build`, builds, then runs `make-app.sh`) |
@@ -104,85 +109,77 @@ Notes:
 - `swift run` starts the app without a bundle. The menu bar shows the `mic.circle` SF Symbol, because `menubar.png` is not in `Bundle.main`. Microphone and speech prompts can fail without a bundle. Use `make-app.sh` and `open build/Beluga.app` to test permissions.
 - `make-app.sh` tries a release build first and uses debug if that fails. It ad-hoc signs the bundle. Bundle ID: `ai.beluga.app`. `LSUIElement` is true (no Dock icon).
 - `bun run test` only runs `swift build`. It does not run tests.
-- `--snapshot <folder>` writes `settings.png` and `notch-listening.png`, `notch-reaction.png`, `notch-thinking.png`, `notch-speaking.png`, then quits. It needs no screen-recording permission. Use it to check UI changes yourself, and look at the PNGs before you say a UI change is done.
+- `--snapshot <folder>` writes `settings.png`, `models-llama.cpp.png`, `models-ollama.png` and `notch-listening.png`, `notch-reaction.png`, `notch-thinking.png`, `notch-speaking.png`, then quits. It starts the real runners to list models, switches runner for the second Models shot, then puts the user's choice back. It needs no screen-recording permission. Use it to check UI changes yourself, and look at the PNGs before you say a UI change is done.
 - A real conversation needs a person at the microphone. The first run asks for microphone and speech-recognition permission.
-- The default emotion model needs a small model in Ollama, for example `ollama pull gemma3:1b`.
+- Models are downloaded from the Models window. Do not download large models without asking the user.
+- llama.cpp: Beluga keeps its models in `~/Library/Application Support/Beluga/models/<id>/` and its own llama.cpp install in `…/Beluga/llama.cpp/<tag>/`. Router mode also lists the shared Hugging Face cache (`~/.cache/huggingface/hub`).
 
 ## Architecture
 
-`AppDelegate` owns one `VoiceAssistantModel`. The menu (`MenuBarExtraMenu`) and the notch overlay (`NotchOverlayController`) both observe it.
+`AppDelegate` owns one `VoiceAssistantModel`, which owns one `ModelSetup`. The menu, the windows and the notch overlay (`NotchOverlayController`) observe the model. `GlobalHotKey` calls `hotkeyPressed()` and `hotkeyReleased()`.
 
-"Mode" in Settings picks the flow:
+### Runners and models
 
-**Conversation (default, `listeningMode = "interactive"`)**: `ConversationEngine`.
+- `ModelRunner` has two implementations. Both give an `OpenAICompatibleClient` for chat, transcription and speech.
+  - `LlamaCppRunner` finds `llama-server` (Homebrew, /usr/local, PATH, then Beluga's own install). `ensureRunning()` starts it in router mode (`--models-dir`, free port) and owns the process; `shutdown()` stops it at quit. Models come from `GET /v1/models`. llama.cpp only knows a model's abilities after loading it, so `ModelClassifier.llamaCppCapabilities` decides by name and hides models it cannot run (Parakeet fails with "unknown model architecture"). A download fetches the GGUF files (plus the `mmproj` file, which adds audio input) from Hugging Face into `models/<id>/`, then restarts the server.
+  - `OllamaRunner` uses the Ollama app's server and opens the app if it is not running. Capabilities and TTS voices come from `/api/show` (`completion` → chat, `audio` → transcription, `speech` → voice). Downloads use `/api/pull`.
+  - `LlamaCppInstaller` installs llama.cpp from the newest GitHub release that has a `…-bin-macos-arm64.tar.gz` asset (the release tagged "latest" has none). Beluga does not install Ollama: Install opens ollama.com/download.
+- `ModelCatalog` has the recommended model per role and runner:
 
-1. `start()`: asks for speech and microphone permission, resolves the main and emotion models from `GET /api/tags`, starts `LiveTranscriber`.
-2. Each turn: live partial transcripts; `PauseDetector` turns audio levels into `speechStarted`, `shortPause`, `longSilence`.
-3. `shortPause` → emotion model (`OllamaClient.chat` with `format: EmotionModel.schema`). Result: reaction emoji, and `respond` ends the turn.
-4. `longSilence`, `respond` or "Done Talking" → main model via `streamChat`; `SentenceSplitter` sends each sentence to `SentenceSpeaker`.
-5. Loud input while thinking or speaking → barge-in (stop speech, new turn). After the answer a new turn starts. 10 s with no speech → stop.
-6. Callbacks (`onPhaseChange`, `onEmoji`, `onError`) update `pipelineStatus`, `currentStatusEmoji` and `overlay` on the model.
+| Role | Ollama | llama.cpp |
+| --- | --- | --- |
+| Listening | Mac speech (default); recommended `gemma4:e2b` | Mac speech (default); recommended `gemma-4-E2B-it` (Q4_0 + mmproj) |
+| Emotion | `gemma3:1b` (default), or None | `gemma-3-1b-it` (Q4_K_M, default), or None |
+| Brain | `gemma4` (default) | `gemma-4-E4B-it` (Q4_0 + mmproj, default) |
+| Voice | Mac voice (default); recommended `phonon` (Apache 2.0), with a voice picker | Mac voice only |
 
-Main thread rule: `ConversationEngine`, `LiveTranscriber` and `SentenceSpeaker` are used from the main queue. Audio and Speech callbacks hop to main. Async work hops back with `MainActor.run`. A `generation` counter drops results from cancelled turns.
+- Do not use the `phonon:40m-*` tags: they are CC BY-NC.
+- Selections are saved per runner (`model.<runner>.<role>`). `ModelSetup.makeStack()` starts the runner and maps each selection to an installed model (`ModelStack`). The recommended id `gemma4` matches the installed `gemma4:latest`. No Brain → `RunnerError.noBrainModel`.
+- Chat requests send `reasoning_effort: "none"`, so thinking models (Gemma 4, Qwen) answer at once.
 
-**Push to talk (`listeningMode = "manual"`)**: `VoiceAssistantEngine`. Record with `AudioManager` → STT engine → `generate(prompt:system:)` → TTS engine. Status goes through `onStatusChange`.
+### Conversation
 
-`PipelineStatus` values: `idle`, `recording`, `transcribing`, `thinking`, `speaking`, `error`.
+`ConversationEngine` runs both listening modes.
 
-### Engines
+1. `start()` asks for speech and microphone permission, gets the `ModelStack`, picks the speaker (Mac voice or `ModelSentenceSpeaker`) and starts `LiveTranscriber`.
+2. Each turn: live partial transcripts (Apple Speech). If a Listening model is selected, the turn is also saved as a WAV file.
+3. Detection on (`ConversationConfig.detectEndOfTurn`): `PauseDetector` turns audio levels into `speechStarted`, `shortPause`, `longSilence`. `shortPause` → emotion model (chat with `EmotionModel.schema`): a reaction emoji, and `respond` ends the turn. `longSilence` ends the turn. 10 s with no speech stops. Detection off: no emotion model calls and no pause handling.
+4. `finishTurn()` (toggle off, push-to-talk release, "Done Talking") ends the turn at once. A release before the microphone is ready is remembered and ends the first turn.
+5. End of turn: the WAV goes to the Listening model; if that fails, the live transcript is used. The transcript and the last exchange go to the Brain via `streamChat`; `SentenceSplitter` sends each sentence to the speaker. `ModelSentenceSpeaker` asks for each sentence's audio as soon as it is queued and plays them in order; a failed sentence is spoken with the Mac voice.
+6. After the answer, a toggle conversation with detection listens again (`continuesAfterAnswer`); otherwise it stops. Talking over Beluga interrupts only that hands-free conversation; the hotkey (or "Interrupt") interrupts in every mode.
+7. Callbacks (`onPhaseChange`, `onEmoji`, `onError`) update `pipelineStatus`, `currentStatusEmoji` and `overlay` on the model.
 
-Engine IDs are plain strings. The settings UI shows them and `EngineFactory` maps them to classes.
+Main thread rule: `ConversationEngine`, `LiveTranscriber`, the speakers and `ModelSetup` are used from the main queue. Audio and Speech callbacks hop to main. Async work hops back with `MainActor.run`. A `generation` counter drops results from cancelled turns.
 
-| Kind | ID | Class | Status |
-| --- | --- | --- | --- |
-| STT | `mac_builtin` | `MacBuiltinSTTEngine` (Speech framework) | Works. Default. |
-| STT | `whisper_cpp` | `WhisperCppSTTEngine` | Stub. Throws `notImplemented`. |
-| STT | `lfm3-audio` | `Lfm3AudioSTTEngine` | Stub. Throws `notImplemented`. |
-| LLM | `Automatic` | `OllamaLLMEngine` | Default. Picks an installed model. |
-| LLM | any Ollama model name | `OllamaLLMEngine` | Uses that model. |
-| TTS | `mac_builtin` | `MacBuiltinTTSEngine` (`AVSpeechSynthesizer`) | Works. Default. |
-| TTS | `phonon` | `PhononTTSEngine` | Stub. Throws `notImplemented`. |
-| TTS | `lfm3-omni` | `Lfm3OmniTTSEngine` | Stub. Throws `notImplemented`. |
-
-Rules:
-
-- Unknown STT and TTS IDs fall back to `mac_builtin`.
-- LLM IDs: `OllamaClient.ollamaModelName(for:)` removes an `ollama_` prefix (`ollama_llama3` → `llama3`). Other names pass through.
-- Main `Automatic`: `EngineFactory.resolveAutomaticMainModel(from:)` picks the largest installed Gemma that is not tiny (270m, 1b, e2b) and not over 20 GB. Otherwise `resolveAutomaticModel(from:)`: first name with `gemma`, else `llama`, else `qwen`, else the first. No models → `VoiceEngineError.noModelsInstalled`.
-- Emotion `Automatic`: `EmotionModel.resolve` picks `gemma3:1b`, then `gemma3:270m`, `qwen3.5:0.8b`, `granite4:1b`. None → emotion model off (silence timeout only).
-- The conversation flow always uses Apple live speech and `AVSpeechSynthesizer`. The STT and TTS engine settings apply to push to talk only.
-- `availableLLMEngines` starts as `["Automatic"]`. At launch, and from "Refresh models from Ollama" in Settings, it becomes `["Automatic"] + installed models`. If Ollama is not running, the list does not change and no error shows.
-- `llmCapabilities` still lists old IDs (`ollama_llama3`, `ollama_mistral`, `qwen3-coder:30b`). Nothing reads it.
-
-To add an engine: write a class that conforms to the protocol in `Engines.swift`, add a `case` to the `EngineFactory` method, add the ID to the `available…Engines` list in `VoiceAssistantModel`, and add a test in `PipelineTests.swift`.
+`PipelineStatus` values: `idle`, `recording`, `thinking`, `speaking`, `error`.
 
 ### Settings
 
-- All settings persist in `UserDefaults` (keys in `VoiceAssistantModel.Key`). Inject `UserDefaults` in tests with `VoiceAssistantModel.forTesting()`.
+- All settings persist in `UserDefaults` (keys in `VoiceAssistantModel.Key` and `ModelSetup.Key`).
+- "Detect when to respond" is stored as the user set it. `isDetectionActive` is false while Emotion is None; the toggle is then greyed out with "Choose an Emotion model to use this."
 - System instructions: one editable box per model, defaults in `SystemPrompts`. "Reset to default" restores them.
-- Hotkey: shown only. There is no global hotkey yet.
-- `VoiceAssistantView` is only used by its preview. Settings open in a separate `NSWindow`, because a sheet does not show reliably from a `MenuBarExtra`. `SettingsView` is one grouped `Form`. Do not wrap it in `NavigationView`: on macOS that makes a thin sidebar column.
+- The hotkey is fixed at Cmd+Shift+V for now (shown in Settings).
+- `BelugaWindows` makes each window once and reuses it, because a sheet does not show reliably from a `MenuBarExtra`. Both windows are one grouped `Form`. Do not wrap them in `NavigationView`: on macOS that makes a thin sidebar column.
 
 ## Tests
 
 - Framework: XCTest. Target: `VoiceAssistantTests`. Import with `@testable import VoiceAssistantLibrary`.
 - Files:
-  - `VoiceAssistantTests.swift`: model defaults and setters.
-  - `PipelineTests.swift`: model name mapping, `EngineFactory`, model-to-pipeline sync.
-  - `AutomaticLLMTests.swift`: `resolveAutomaticModel`, `/api/tags` parsing, `Automatic` default.
-  - `ConversationTests.swift`: emotion model parsing and emoji check, main Automatic, `PauseDetector`, `SentenceSplitter`, stream parsing, settings persistence.
-  - `TestHelpers.swift`: `VoiceAssistantModel.forTesting()` (isolated `UserDefaults`). Always use it in tests.
-- Tests do not call Ollama, the microphone or speech services. Keep it that way. Test pure functions and types (`resolveAutomaticModel`, `EmotionModel`, `PauseDetector`, `SentenceSplitter`, the `parse…` functions) and the factory.
-- `VoiceAssistantModel()` starts a background Ollama refresh. Do not assert the full `availableLLMEngines` list. Assert only its first item.
+  - `VoiceAssistantTests.swift`: model defaults, readiness, the detection rule, settings persistence, the follow-up rule.
+  - `RunnerTests.swift`: `/v1` request bodies and reply parsing, Ollama tags/show/pull parsing, capability rules, llama.cpp model list, PATH search, release asset picking, default runner.
+  - `ModelCatalogTests.swift`: recommended models always listed, choices per role, matching, Hugging Face URLs, `ModelSetup` selections and persistence per runner, `makeStack()`.
+  - `ConversationTests.swift`: emotion parsing and emoji check, `PauseDetector`, `SentenceSplitter`, prompts.
+  - `TestHelpers.swift`: `FakeRunner`, `makeTestDefaults()`, `ModelSetup.forTesting()`, `VoiceAssistantModel.forTesting()`. Always use them in tests.
+- Tests never start a runner or use the network, the microphone or speech services. Keep it that way: use `FakeRunner`, and test pure functions (`EmotionModel`, `PauseDetector`, `SentenceSplitter`, `ModelCatalog`, the `parse…` functions).
 
 ## Conventions
 
 - Keep UI code in `Sources/App` or `VoiceAssistantView.swift`. Keep logic in `Sources/Library`.
 - Mark library types `public` if the app target or tests need them.
-- Use `async`/`await`. Wrap callback APIs with `withCheckedContinuation`. Resume a continuation one time only (see `SpeechRecognitionBox` and `SynthesisDelegate`).
+- Use `async`/`await`. Wrap callback APIs with `withCheckedContinuation`. Resume a continuation one time only.
 - Notch overlay motion: pulse speeds live in `NotchView.pulseScale`. Respect "Reduce motion".
-- Errors shown to the user are `LocalizedError` with a short, plain `errorDescription` (`VoiceEngineError`, `OllamaError`).
-- Ollama failures must never block launch or crash the app.
+- Errors shown to the user are `LocalizedError` with a short, plain `errorDescription` (`VoiceEngineError`, `RunnerError`).
+- Runner failures must never block launch or crash the app.
 - Use `// MARK: -` sections and `///` doc comments, as the existing files do.
 
 ## Repository hygiene

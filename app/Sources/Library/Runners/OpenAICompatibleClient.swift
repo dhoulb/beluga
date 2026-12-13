@@ -1,0 +1,276 @@
+import Foundation
+
+// MARK: - Runner Errors
+
+/// Errors from a model runner (llama.cpp or Ollama) or its HTTP API.
+public enum RunnerError: LocalizedError, Equatable {
+    /// The runner's server could not be reached.
+    case unreachable(runner: String)
+    /// The server returned a non-2xx HTTP status.
+    case httpStatus(code: Int, message: String)
+    /// The body could not be read.
+    case malformedResponse(String)
+    /// The runner app is not installed.
+    case notInstalled(runner: String)
+    /// The runner was found but its server did not start.
+    case failedToStart(runner: String, detail: String)
+    /// No brain model is selected or installed.
+    case noBrainModel
+    /// A download or install failed.
+    case downloadFailed(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .unreachable(let runner):
+            return "Cannot reach \(runner). Open Models to check it is installed and running."
+        case .httpStatus(let code, let message):
+            return "The model server returned an error (\(code)): \(message)"
+        case .malformedResponse(let detail):
+            return "The model server sent a reply Beluga cannot read. \(detail)"
+        case .notInstalled(let runner):
+            return "\(runner) is not installed. Open Models to install it."
+        case .failedToStart(let runner, let detail):
+            return "\(runner) did not start. \(detail)"
+        case .noBrainModel:
+            return "No brain model is installed. Open Models to download one."
+        case .downloadFailed(let detail):
+            return "The download failed. \(detail)"
+        }
+    }
+}
+
+// MARK: - OpenAI-compatible client
+
+/// Client for the OpenAI-compatible API that both llama.cpp (`llama-server`)
+/// and Ollama serve under `/v1`: chat (plain, streamed, JSON schema),
+/// speech to text and text to speech.
+public final class OpenAICompatibleClient {
+    /// Server root, e.g. `http://127.0.0.1:11434` (no `/v1`).
+    public let baseURL: URL
+    /// Shown in errors ("llama.cpp", "Ollama").
+    public let runnerName: String
+    private let session: URLSession
+
+    public init(baseURL: URL, runnerName: String, session: URLSession = .shared) {
+        self.baseURL = baseURL
+        self.runnerName = runnerName
+        self.session = session
+    }
+
+    // MARK: Chat
+
+    /// Sends a chat request and returns the reply text. With `jsonSchema`
+    /// the server constrains the reply to that schema.
+    public func chat(
+        model: String,
+        messages: [[String: String]],
+        system: String? = nil,
+        jsonSchema: [String: Any]? = nil,
+        temperature: Double? = nil,
+        maxTokens: Int? = nil
+    ) async throws -> String {
+        let body = Self.chatBody(
+            model: model, messages: messages, system: system, stream: false,
+            jsonSchema: jsonSchema, temperature: temperature, maxTokens: maxTokens
+        )
+        let request = try makeJSONRequest(path: "v1/chat/completions", body: body, timeout: 120)
+        let data = try await send(request)
+        return try Self.parseChatContent(from: data)
+    }
+
+    /// Streams a chat reply. Yields text pieces as they arrive. Cancelling
+    /// the consuming task cancels the request.
+    public func streamChat(
+        model: String,
+        messages: [[String: String]],
+        system: String? = nil
+    ) -> AsyncThrowingStream<String, Error> {
+        AsyncThrowingStream { continuation in
+            let task = Task {
+                do {
+                    let body = Self.chatBody(
+                        model: model, messages: messages, system: system, stream: true,
+                        jsonSchema: nil, temperature: nil, maxTokens: nil
+                    )
+                    let request = try self.makeJSONRequest(path: "v1/chat/completions", body: body, timeout: 300)
+                    let bytes: URLSession.AsyncBytes
+                    let response: URLResponse
+                    do {
+                        (bytes, response) = try await self.session.bytes(for: request)
+                    } catch {
+                        throw RunnerError.unreachable(runner: self.runnerName)
+                    }
+                    guard let http = response as? HTTPURLResponse else {
+                        throw RunnerError.malformedResponse("No HTTP response.")
+                    }
+                    guard (200..<300).contains(http.statusCode) else {
+                        var errorBody = Data()
+                        for try await byte in bytes { errorBody.append(byte) }
+                        throw RunnerError.httpStatus(code: http.statusCode, message: Self.errorMessage(in: errorBody) ?? "the chat request failed")
+                    }
+                    for try await line in bytes.lines {
+                        if Task.isCancelled { break }
+                        let event = try Self.parseStreamLine(line)
+                        if let text = event.text, !text.isEmpty {
+                            continuation.yield(text)
+                        }
+                        if event.done { break }
+                    }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
+    // MARK: Audio
+
+    /// Transcribes an audio file (`POST /v1/audio/transcriptions`).
+    public func transcribe(fileURL: URL, model: String) async throws -> String {
+        let boundary = "Beluga-\(UUID().uuidString)"
+        let audio = try Data(contentsOf: fileURL)
+        var body = Data()
+        func field(_ name: String, _ value: String) {
+            body.append("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(name)\"\r\n\r\n\(value)\r\n")
+        }
+        field("model", model)
+        field("response_format", "json")
+        body.append("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"\(fileURL.lastPathComponent)\"\r\nContent-Type: audio/wav\r\n\r\n")
+        body.append(audio)
+        body.append("\r\n--\(boundary)--\r\n")
+
+        var request = URLRequest(url: baseURL.appendingPathComponent("v1/audio/transcriptions"))
+        request.httpMethod = "POST"
+        request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        request.timeoutInterval = 120
+        request.httpBody = body
+        let data = try await send(request)
+        return try Self.parseTranscription(from: data)
+    }
+
+    /// Turns text into speech (`POST /v1/audio/speech`). Returns WAV data.
+    public func speech(text: String, model: String, voice: String? = nil) async throws -> Data {
+        var body: [String: Any] = ["model": model, "input": text, "response_format": "wav"]
+        if let voice { body["voice"] = voice }
+        let request = try makeJSONRequest(path: "v1/audio/speech", body: body, timeout: 120)
+        return try await send(request)
+    }
+
+    // MARK: Requests
+
+    /// Builds a chat completions body. Public for tests.
+    public static func chatBody(
+        model: String,
+        messages: [[String: String]],
+        system: String?,
+        stream: Bool,
+        jsonSchema: [String: Any]?,
+        temperature: Double?,
+        maxTokens: Int?
+    ) -> [String: Any] {
+        var all = messages
+        if let system, !system.isEmpty {
+            all.insert(["role": "system", "content": system], at: 0)
+        }
+        var body: [String: Any] = ["model": model, "messages": all, "stream": stream]
+        if let jsonSchema {
+            body["response_format"] = [
+                "type": "json_schema",
+                "json_schema": ["name": "reply", "strict": true, "schema": jsonSchema] as [String: Any]
+            ] as [String: Any]
+        }
+        if let temperature { body["temperature"] = temperature }
+        if let maxTokens { body["max_tokens"] = maxTokens }
+        // Thinking models (Gemma 4, Qwen) are slow when they reason first.
+        // Both runners read this to turn reasoning off.
+        body["reasoning_effort"] = "none"
+        return body
+    }
+
+    private func makeJSONRequest(path: String, body: [String: Any], timeout: TimeInterval) throws -> URLRequest {
+        var request = URLRequest(url: baseURL.appendingPathComponent(path))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.timeoutInterval = timeout
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        return request
+    }
+
+    private func send(_ request: URLRequest) async throws -> Data {
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(for: request)
+        } catch {
+            throw RunnerError.unreachable(runner: runnerName)
+        }
+        guard let http = response as? HTTPURLResponse else {
+            throw RunnerError.malformedResponse("No HTTP response.")
+        }
+        guard (200..<300).contains(http.statusCode) else {
+            throw RunnerError.httpStatus(code: http.statusCode, message: Self.errorMessage(in: data) ?? "unknown error")
+        }
+        return data
+    }
+
+    // MARK: Parsing (public for tests)
+
+    /// Reads `choices[0].message.content` from a chat completion.
+    public static func parseChatContent(from data: Data) throws -> String {
+        guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let choices = object["choices"] as? [[String: Any]],
+              let message = choices.first?["message"] as? [String: Any],
+              let content = message["content"] as? String else {
+            throw RunnerError.malformedResponse("No reply text in: \(preview(data))")
+        }
+        return content
+    }
+
+    /// Reads one server-sent-events line of a streamed chat completion.
+    /// Lines that are empty or not `data:` give no text.
+    public static func parseStreamLine(_ line: String) throws -> (text: String?, done: Bool) {
+        let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.hasPrefix("data:") else { return (nil, false) }
+        let payload = trimmed.dropFirst(5).trimmingCharacters(in: .whitespaces)
+        if payload == "[DONE]" { return (nil, true) }
+        guard let object = (try? JSONSerialization.jsonObject(with: Data(payload.utf8))) as? [String: Any] else {
+            throw RunnerError.malformedResponse("Bad stream line: \(payload.prefix(50))")
+        }
+        if let error = object["error"] as? [String: Any] {
+            throw RunnerError.httpStatus(code: 0, message: error["message"] as? String ?? "stream error")
+        }
+        let choice = (object["choices"] as? [[String: Any]])?.first
+        let delta = choice?["delta"] as? [String: Any]
+        let finished = choice?["finish_reason"] is String
+        return (delta?["content"] as? String, finished)
+    }
+
+    /// Reads `text` from a transcription reply.
+    public static func parseTranscription(from data: Data) throws -> String {
+        guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let text = object["text"] as? String else {
+            throw RunnerError.malformedResponse("No transcript in: \(preview(data))")
+        }
+        return text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Reads the message from `{"error": "…"}` or `{"error": {"message": "…"}}`.
+    public static func errorMessage(in data: Data) -> String? {
+        guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
+        if let text = object["error"] as? String { return text }
+        if let error = object["error"] as? [String: Any] { return error["message"] as? String }
+        return nil
+    }
+
+    private static func preview(_ data: Data) -> String {
+        String((String(data: data, encoding: .utf8) ?? "<binary>").prefix(60))
+    }
+}
+
+extension Data {
+    mutating func append(_ string: String) {
+        append(Data(string.utf8))
+    }
+}

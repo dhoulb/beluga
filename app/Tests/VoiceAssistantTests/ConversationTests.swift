@@ -34,59 +34,10 @@ final class EmotionModelTests: XCTestCase {
         XCTAssertEqual(EmotionModel.sanitizeEmoji("🤔"), "💭")
     }
 
-    func testAutomaticPrefersTinyGemma() {
-        let installed = ["llama3:8b", "gemma3:270m", "gemma3:1b", "gemma3:12b"]
-        XCTAssertEqual(EmotionModel.resolve(setting: "Automatic", installed: installed), "gemma3:1b")
-    }
-
-    func testAutomaticWithNoSmallModelIsOff() {
-        XCTAssertNil(EmotionModel.resolve(setting: "Automatic", installed: ["gemma3:12b"]))
-    }
-
-    func testOffAndExplicitSettings() {
-        XCTAssertNil(EmotionModel.resolve(setting: "Off", installed: ["gemma3:1b"]))
-        XCTAssertEqual(EmotionModel.resolve(setting: "qwen3:0.6b", installed: ["qwen3:0.6b"]), "qwen3:0.6b")
-        XCTAssertNil(EmotionModel.resolve(setting: "qwen3:0.6b", installed: []))
-    }
-
     func testUserMessageIncludesContext() {
         let message = EmotionModel.makeUserMessage(transcript: "so anyway", lastUser: "hi", lastAssistant: "hello")
         XCTAssertTrue(message.contains("User: hi"))
         XCTAssertTrue(message.contains("so anyway"))
-    }
-}
-
-// MARK: - Main model Automatic
-
-final class AutomaticMainModelTests: XCTestCase {
-    func testPicksLargestNonTinyGemma() {
-        let models = [
-            OllamaModelInfo(name: "gemma3:1b", size: 800_000_000),
-            OllamaModelInfo(name: "gemma3:4b", size: 3_300_000_000),
-            OllamaModelInfo(name: "gemma3:12b", size: 8_100_000_000),
-            OllamaModelInfo(name: "llama3:8b", size: 4_700_000_000)
-        ]
-        XCTAssertEqual(EngineFactory.resolveAutomaticMainModel(from: models), "gemma3:12b")
-    }
-
-    func testSkipsGemmaLargerThanLimit() {
-        let models = [
-            OllamaModelInfo(name: "gemma3:27b", size: 17_000_000_000),
-            OllamaModelInfo(name: "gemma3:4b", size: 3_300_000_000)
-        ]
-        XCTAssertEqual(EngineFactory.resolveAutomaticMainModel(from: models, maxSize: 10_000_000_000), "gemma3:4b")
-    }
-
-    func testFallsBackWhenOnlyTinyGemma() {
-        let models = [
-            OllamaModelInfo(name: "gemma3:1b", size: 800_000_000),
-            OllamaModelInfo(name: "embeddinggemma:300m", size: 600_000_000)
-        ]
-        XCTAssertEqual(EngineFactory.resolveAutomaticMainModel(from: models), "gemma3:1b")
-    }
-
-    func testEmptyListReturnsNil() {
-        XCTAssertNil(EngineFactory.resolveAutomaticMainModel(from: []))
     }
 }
 
@@ -156,67 +107,11 @@ final class SentenceSplitterTests: XCTestCase {
     }
 }
 
-// MARK: - Streaming and settings
+// MARK: - Prompts
 
-final class StreamAndSettingsTests: XCTestCase {
-    func testParsesStreamLines() throws {
-        let piece = try OllamaClient.parseStreamLine(#"{"message":{"role":"assistant","content":"Hi"},"done":false}"#)
-        XCTAssertEqual(piece.text, "Hi")
-        XCTAssertFalse(piece.done)
-
-        let last = try OllamaClient.parseStreamLine(#"{"message":{"role":"assistant","content":""},"done":true}"#)
-        XCTAssertTrue(last.done)
-
-        let empty = try OllamaClient.parseStreamLine("")
-        XCTAssertNil(empty.text)
-    }
-
-    func testStreamErrorLineThrows() {
-        XCTAssertThrowsError(try OllamaClient.parseStreamLine(#"{"error":"model not found"}"#))
-    }
-
-    func testParsesModelSizes() throws {
-        let data = Data(#"{"models":[{"name":"gemma3:4b","size":3300000000},{"name":"x"}]}"#.utf8)
-        XCTAssertEqual(try OllamaClient.parseModelInfos(from: data), [
-            OllamaModelInfo(name: "gemma3:4b", size: 3_300_000_000),
-            OllamaModelInfo(name: "x", size: 0)
-        ])
-    }
-
-    func testDefaultPromptsAndModes() {
-        let model = VoiceAssistantModel.forTesting()
-        XCTAssertEqual(model.mainSystemPrompt, SystemPrompts.main)
-        XCTAssertEqual(model.emotionSystemPrompt, SystemPrompts.emotion)
-        XCTAssertEqual(model.currentEmotionModel, EmotionModel.automaticID)
-        XCTAssertEqual(model.listeningMode, VoiceAssistantModel.ListeningMode.interactive)
-        XCTAssertEqual(model.voiceEngine.systemPrompt, SystemPrompts.main)
-    }
-
+final class PromptTests: XCTestCase {
     func testPromptsDoNotUseThinkingFace() {
         XCTAssertFalse(SystemPrompts.emotion.contains("🤔 thinking"))
         XCTAssertTrue(SystemPrompts.emotion.contains("💭"))
-    }
-
-    func testSettingsPersist() {
-        let suite = "beluga-tests-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
-
-        let first = VoiceAssistantModel(defaults: defaults)
-        first.setLLMEngine("gemma3:12b")
-        first.setEmotionModel("Off")
-        first.mainSystemPrompt = "Be brief."
-        first.pauseDetection = "high"
-
-        let second = VoiceAssistantModel(defaults: defaults)
-        XCTAssertEqual(second.currentLLMEngine, "gemma3:12b")
-        XCTAssertEqual(second.currentEmotionModel, "Off")
-        XCTAssertEqual(second.mainSystemPrompt, "Be brief.")
-        XCTAssertEqual(second.pauseDetection, "high")
-        XCTAssertEqual(second.voiceEngine.llmEngineID, "gemma3:12b")
-        XCTAssertEqual(second.voiceEngine.systemPrompt, "Be brief.")
-
-        second.resetMainSystemPrompt()
-        XCTAssertEqual(second.mainSystemPrompt, SystemPrompts.main)
     }
 }

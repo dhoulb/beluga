@@ -1,36 +1,56 @@
 import Foundation
 
+// MARK: - Listening mode
+
+/// How the hotkey (and the menu button) controls listening.
+public enum ListeningMode: String, CaseIterable, Identifiable {
+    /// Press to start listening, press again to send.
+    case toggle
+    /// Hold to listen, release to send.
+    case pushToTalk
+
+    public var id: String { rawValue }
+}
+
 // MARK: - Conversation Configuration
 
 /// Settings the conversation reads at the start of each turn.
 public struct ConversationConfig {
-    /// Main model setting ("Automatic" or an Ollama model name).
-    public var mainModelID: String
-    /// Emotion model setting ("Automatic", "Off" or an Ollama model name).
-    public var emotionModelID: String
+    public var mode: ListeningMode
+    /// "Detect when to respond": the emotion model and long silences end
+    /// the turn. Off: the emotion model is not used at all.
+    public var detectEndOfTurn: Bool
     public var mainPrompt: String
     public var emotionPrompt: String
     public var timings: PauseTimings
 
-    public init(mainModelID: String, emotionModelID: String, mainPrompt: String, emotionPrompt: String, timings: PauseTimings) {
-        self.mainModelID = mainModelID
-        self.emotionModelID = emotionModelID
+    public init(mode: ListeningMode, detectEndOfTurn: Bool, mainPrompt: String, emotionPrompt: String, timings: PauseTimings) {
+        self.mode = mode
+        self.detectEndOfTurn = detectEndOfTurn
         self.mainPrompt = mainPrompt
         self.emotionPrompt = emotionPrompt
         self.timings = timings
+    }
+
+    /// True if Beluga listens again after it answers. Only a toggle
+    /// conversation with detection keeps going on its own.
+    public var continuesAfterAnswer: Bool {
+        mode == .toggle && detectEndOfTurn
     }
 }
 
 // MARK: - Conversation Engine
 
-/// Runs the live conversation (spec §3): live STT and pause detection, the
-/// emotion model on each short pause, the main model at the end of a turn
-/// (streamed and spoken sentence by sentence), and barge-in.
+/// Runs a conversation: live speech to text and pause detection, the
+/// emotion model on each short pause (when detection is on), the Brain at
+/// the end of a turn (streamed and spoken sentence by sentence), and
+/// barge-in.
 ///
 /// Use from the main queue. All callbacks fire on the main queue.
 public final class ConversationEngine {
     public enum Phase: Equatable {
         case idle
+        case starting
         case listening
         case thinking
         case speaking
@@ -45,6 +65,8 @@ public final class ConversationEngine {
 
     /// Called at the start of each turn to read current settings.
     public var configProvider: () -> ConversationConfig
+    /// Resolves the runner and models when a conversation starts.
+    public var stackProvider: () async throws -> ModelStack
 
     public private(set) var phase: Phase = .idle {
         didSet {
@@ -55,23 +77,23 @@ public final class ConversationEngine {
     /// Transcript of the current turn so far.
     public private(set) var transcript = ""
 
-    /// A turn with no speech for this long ends the conversation.
+    /// With detection on, a turn with no speech for this long ends the conversation.
     public var idleTimeout: TimeInterval = 10
     /// Level needed to interrupt Beluga while it thinks or speaks.
     public var bargeInThreshold: Float = 0.05
     /// How long the user must speak over Beluga to interrupt it.
     public var bargeInDuration: TimeInterval = 0.3
 
-    private let ollama: OllamaClient
     private let transcriber = LiveTranscriber()
-    private let speaker = SentenceSpeaker()
     private let detector = PauseDetector()
+    private var speaker: AnswerSpeaker = SentenceSpeaker()
 
     private var config: ConversationConfig
-    private var mainModel: String?
-    private var emotionModel: String?
+    private var stack: ModelStack?
     private var lastUser: String?
     private var lastAssistant: String?
+    /// Set when the user ended the turn before the microphone was ready.
+    private var pendingFinish = false
 
     private var turnStartTime: TimeInterval = 0
     private var loudSince: TimeInterval?
@@ -80,9 +102,9 @@ public final class ConversationEngine {
     private var emotionTask: Task<Void, Never>?
     private var answerTask: Task<Void, Never>?
 
-    public init(ollama: OllamaClient = OllamaClient(), configProvider: @escaping () -> ConversationConfig) {
-        self.ollama = ollama
+    public init(configProvider: @escaping () -> ConversationConfig, stackProvider: @escaping () async throws -> ModelStack) {
         self.configProvider = configProvider
+        self.stackProvider = stackProvider
         self.config = configProvider()
         transcriber.onPartial = { [weak self] text in
             self?.handlePartial(text)
@@ -94,52 +116,59 @@ public final class ConversationEngine {
 
     // MARK: - Control
 
-    /// Asks for permissions, finds the models, starts the microphone and the
-    /// first turn.
+    /// Asks for permissions, resolves the models, starts the microphone and
+    /// the first turn.
     public func start() async {
-        guard phase == .idle else { return }
+        let shouldStart = await MainActor.run { () -> Bool in
+            guard self.phase == .idle else { return false }
+            self.pendingFinish = false
+            self.phase = .starting
+            self.onEmoji?(OverlayEmoji.listening, .listening)
+            return true
+        }
+        guard shouldStart else { return }
         do {
             try await LiveTranscriber.requestPermissions()
-
-            let current = configProvider()
-            let installed = try await ollama.listModelInfos()
-            let names = installed.map(\.name)
-
-            let resolvedMain: String?
-            if current.mainModelID == EngineFactory.automaticEngineID {
-                resolvedMain = EngineFactory.resolveAutomaticMainModel(from: installed)
-            } else {
-                resolvedMain = OllamaClient.ollamaModelName(for: current.mainModelID)
-            }
-            guard let resolvedMain else {
-                throw VoiceEngineError.noModelsInstalled
-            }
-
-            await MainActor.run {
-                self.mainModel = resolvedMain
-                self.emotionModel = EmotionModel.resolve(setting: current.emotionModelID, installed: names)
+            let stack = try await stackProvider()
+            try await MainActor.run {
+                guard self.phase == .starting else { return }
+                self.stack = stack
+                if let voice = stack.voice {
+                    self.speaker = ModelSentenceSpeaker(client: stack.client, model: voice, voice: stack.voiceName)
+                } else {
+                    self.speaker = SentenceSpeaker()
+                }
                 self.lastUser = nil
                 self.lastAssistant = nil
-            }
-            try await MainActor.run {
                 try self.transcriber.start()
                 self.beginTurn()
             }
         } catch {
             await MainActor.run {
+                guard self.phase == .starting else { return }
                 self.fail(error)
             }
         }
     }
 
-    /// Ends the current turn now (the "Done Talking" button).
+    /// The user ended the turn (toggle off, push-to-talk release, "Send").
+    /// Skips the emotion model and sends the transcript to the Brain.
     public func finishTurn() {
-        guard phase == .listening else { return }
-        if transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            stop()
-        } else {
+        switch phase {
+        case .starting:
+            pendingFinish = true
+        case .listening:
             endTurn()
+        case .idle, .thinking, .speaking:
+            return
         }
+    }
+
+    /// The user wants to talk while Beluga thinks or speaks: stop the
+    /// answer and listen.
+    public func interrupt() {
+        guard phase == .thinking || phase == .speaking else { return }
+        bargeIn()
     }
 
     /// Stops everything and hides the overlay.
@@ -152,6 +181,7 @@ public final class ConversationEngine {
         speaker.stopNow()
         transcriber.stop()
         transcript = ""
+        pendingFinish = false
         phase = .idle
     }
 
@@ -166,43 +196,72 @@ public final class ConversationEngine {
         loudSince = nil
         turnStartTime = ProcessInfo.processInfo.systemUptime
         transcriber.beginRecognition()
+        if stack?.listening != nil {
+            transcriber.beginTurnRecording()
+        }
         phase = .listening
         onEmoji?(OverlayEmoji.listening, .listening)
+        if pendingFinish {
+            // The hotkey was released before the microphone was ready.
+            pendingFinish = false
+            endTurn()
+        }
     }
 
     private func endTurn() {
-        guard phase == .listening else { return }
+        guard phase == .listening, let stack else { return }
         generation += 1
         emotionTask?.cancel()
         emotionTask = nil
 
-        let question = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+        let liveText = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
         transcriber.endRecognition()
-        guard !question.isEmpty, let mainModel else {
-            beginTurn()
+        let recording = transcriber.endTurnRecording()
+        guard !liveText.isEmpty || recording != nil else {
+            finishedTurnWithoutQuestion()
             return
         }
 
         phase = .thinking
         onEmoji?(OverlayEmoji.thinking, .thinking)
 
-        var messages: [[String: String]] = []
-        if let lastUser, let lastAssistant {
-            messages.append(["role": "user", "content": lastUser])
-            messages.append(["role": "assistant", "content": lastAssistant])
-        }
-        messages.append(["role": "user", "content": question])
-
         let turnGeneration = generation
         let system = config.mainPrompt
-        let stream = ollama.streamChat(model: mainModel, messages: messages, system: system, keepAlive: "30m")
+        let history = (lastUser, lastAssistant)
 
         answerTask = Task { [weak self] in
             guard let self else { return }
+            // A listening model gives a better transcript of the saved turn.
+            // If it fails, the live transcript is used.
+            var question = liveText
+            if let recording, let listening = stack.listening {
+                if let better = try? await stack.client.transcribe(fileURL: recording, model: listening),
+                   !better.isEmpty {
+                    question = better
+                }
+                try? FileManager.default.removeItem(at: recording)
+            }
+            if Task.isCancelled { return }
+            let finalQuestion = question
+            guard !finalQuestion.isEmpty else {
+                await MainActor.run {
+                    guard self.generation == turnGeneration else { return }
+                    self.finishedTurnWithoutQuestion()
+                }
+                return
+            }
+
+            var messages: [[String: String]] = []
+            if let lastUser = history.0, let lastAssistant = history.1 {
+                messages.append(["role": "user", "content": lastUser])
+                messages.append(["role": "assistant", "content": lastAssistant])
+            }
+            messages.append(["role": "user", "content": finalQuestion])
+
             var splitter = SentenceSplitter()
             var answer = ""
             do {
-                for try await piece in stream {
+                for try await piece in stack.client.streamChat(model: stack.brain, messages: messages, system: system) {
                     if Task.isCancelled { return }
                     answer += piece
                     let sentences = splitter.append(piece)
@@ -217,14 +276,19 @@ public final class ConversationEngine {
                         self.speak([rest], generation: turnGeneration)
                     }
                 }
-                await self.speaker.waitUntilDone()
+                let currentSpeaker = await MainActor.run { self.speaker }
+                await currentSpeaker.waitUntilDone()
                 if Task.isCancelled { return }
                 let finalAnswer = answer
                 await MainActor.run {
                     guard self.generation == turnGeneration else { return }
-                    self.lastUser = question
+                    self.lastUser = finalQuestion
                     self.lastAssistant = finalAnswer.trimmingCharacters(in: .whitespacesAndNewlines)
-                    self.beginTurn()
+                    if self.config.continuesAfterAnswer {
+                        self.beginTurn()
+                    } else {
+                        self.stop()
+                    }
                 }
             } catch {
                 if Task.isCancelled { return }
@@ -233,6 +297,16 @@ public final class ConversationEngine {
                     self.fail(error)
                 }
             }
+        }
+    }
+
+    /// The turn ended with nothing said: listen again in a hands-free
+    /// conversation, else stop.
+    private func finishedTurnWithoutQuestion() {
+        if config.continuesAfterAnswer {
+            beginTurn()
+        } else {
+            stop()
         }
     }
 
@@ -245,7 +319,7 @@ public final class ConversationEngine {
         sentences.forEach { speaker.enqueue($0) }
     }
 
-    /// The user spoke over Beluga: stop speaking and start a new turn.
+    /// The user talked over Beluga: stop speaking and start a new turn.
     private func bargeIn() {
         generation += 1
         answerTask?.cancel()
@@ -257,7 +331,7 @@ public final class ConversationEngine {
     // MARK: - Emotion model
 
     private func runEmotionModel() {
-        guard let emotionModel else { return }
+        guard config.detectEndOfTurn, let stack, let emotionModel = stack.emotion else { return }
         let snapshot = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !snapshot.isEmpty else { return }
 
@@ -265,7 +339,7 @@ public final class ConversationEngine {
         let turnGeneration = generation
         let message = EmotionModel.makeUserMessage(transcript: snapshot, lastUser: lastUser, lastAssistant: lastAssistant)
         let system = config.emotionPrompt
-        let client = ollama
+        let client = stack.client
 
         emotionTask = Task { [weak self] in
             let content: String
@@ -274,13 +348,13 @@ public final class ConversationEngine {
                     model: emotionModel,
                     messages: [["role": "user", "content": message]],
                     system: system,
-                    format: EmotionModel.schema,
-                    options: ["temperature": 0, "num_predict": 32],
-                    keepAlive: "30m"
+                    jsonSchema: EmotionModel.schema,
+                    temperature: 0,
+                    maxTokens: 32
                 )
             } catch {
-                // The emotion model is optional: a failure only means no
-                // reaction this time. The long silence still ends the turn.
+                // A failure only means no reaction this time. The long
+                // silence still ends the turn.
                 return
             }
             if Task.isCancelled { return }
@@ -305,9 +379,11 @@ public final class ConversationEngine {
     private func handleLevel(_ level: Float) {
         let now = ProcessInfo.processInfo.systemUptime
         switch phase {
-        case .idle:
+        case .idle, .starting:
             return
         case .listening:
+            // Without detection only the hotkey or the menu ends the turn.
+            guard config.detectEndOfTurn else { return }
             if let event = detector.process(level: level, at: now) {
                 switch event {
                 case .speechStarted:
@@ -324,6 +400,9 @@ public final class ConversationEngine {
                 stop()
             }
         case .thinking, .speaking:
+            // Talking over Beluga only interrupts a hands-free conversation.
+            // In other cases the hotkey interrupts.
+            guard config.continuesAfterAnswer else { return }
             if level >= bargeInThreshold {
                 if let loudSince {
                     if now - loudSince >= bargeInDuration {
