@@ -198,9 +198,19 @@ public final class SystemKeyboard: KeyboardActions {
         guard AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &focused) == .success,
               let element = focused, CFGetTypeID(element) == AXUIElementGetTypeID() else { return false }
         let field = element as! AXUIElement
+        // Text roles first: some browsers and Electron apps report a text box
+        // whose selected text is not settable.
+        var role: AnyObject?
+        if AXUIElementCopyAttributeValue(field, kAXRoleAttribute as CFString, &role) == .success,
+           let role = role as? String, Self.textRoles.contains(role) {
+            return true
+        }
         var settable: DarwinBoolean = false
         return AXUIElementIsAttributeSettable(field, kAXSelectedTextAttribute as CFString, &settable) == .success && settable.boolValue
     }
+
+    /// Accessibility roles of elements that take typed text.
+    static let textRoles: Set<String> = [kAXTextFieldRole, kAXTextAreaRole, kAXComboBoxRole, "AXSearchField"]
 
     /// Sets the focused field's selected text, which types at the cursor
     /// without touching the clipboard. False if the field does not allow it.

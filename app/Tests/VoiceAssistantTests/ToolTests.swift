@@ -62,6 +62,7 @@ final class CommandMatcherTests: XCTestCase {
     func testTakeANoteAndCleanUpStartDictation() {
         XCTAssertEqual(CommandMatcher.dictationStart(in: "Take a note, buy milk")?.kind, .note)
         XCTAssertEqual(CommandMatcher.dictationStart(in: "Make a note: call Sam")?.kind, .note)
+        XCTAssertEqual(CommandMatcher.dictationStart(in: "Jot this down, call the bank")?.kind, .note)
         XCTAssertEqual(CommandMatcher.dictationStart(in: "Clean this up and copy it, um so the meeting is Tuesday")?.kind, .cleanUp)
     }
 

@@ -89,7 +89,9 @@ public enum CommandMatcher {
         ("take a note", .note),
         ("make a note", .note),
         ("take this down", .note),
-        ("note this down", .note)
+        ("note this down", .note),
+        ("jot this down", .note),
+        ("jot down", .note)
     ]
 
     /// Phrases that end a note when they are its last words.
