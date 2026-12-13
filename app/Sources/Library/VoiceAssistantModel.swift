@@ -135,6 +135,21 @@ public class VoiceAssistantModel: ObservableObject {
         !isConversationActive && !isReady
     }
 
+    // MARK: - Warm up
+
+    /// Loads the selected models in the background so the first answer is
+    /// quick. Called at launch; a conversation also warms up when it starts.
+    public func warmUpModels() {
+        guard isReady else { return }
+        let setup = modelSetup
+        let main = mainSystemPrompt
+        let emotion = emotionSystemPrompt
+        Task.detached(priority: .utility) {
+            guard let stack = try? await setup.makeStack() else { return }
+            await stack.warmUp(mainPrompt: main, emotionPrompt: emotion)
+        }
+    }
+
     // MARK: - Hotkey and menu
 
     /// Changes the hotkey. Returns false (and sets `hotkeyError`) when the

@@ -4,7 +4,7 @@ The intended features of Beluga, and the status of each. Keep this file true: wh
 
 Status values: **Working** (checked on a Mac), **Built** (compiles and unit tests pass, not yet checked by real use), **Stub** (shows in the UI, does nothing yet), **Planned** (agreed, no code yet).
 
-Last checked: 2026-12-13. The app builds and all 70 unit tests pass. The Models window, Settings and the notch overlay were checked with `--snapshot`. A real spoken conversation has not been tested yet.
+Last checked: 2026-12-13. The app builds and all 71 unit tests pass. The Models window, Settings and the notch overlay were checked with `--snapshot`. A real spoken conversation has not been tested yet.
 
 ## Principles
 
@@ -56,6 +56,9 @@ Last checked: 2026-12-13. The app builds and all 70 unit tests pass. The Models 
 | Emotion model decides end of turn | Built | `respond` sends the transcript to the Brain |
 | Long silence ends the turn | Built | Detection on only. About 2.5 s (medium) |
 | Brain answers once per turn | Built | Transcript plus the last exchange, streamed |
+| Models warm up at launch and when listening starts | Built | Checked on a Mac: first answer's first sentence in 0.37 s instead of 5.5 s (cold load) |
+| First spoken piece can end at a comma (4+ words) | Built | Speech starts before the first sentence is finished |
+| Latency log per turn | Built | `os.Logger` category `latency` |
 | Answer spoken sentence by sentence | Built | Mac voice or a voice model |
 | Follow-up turns | Built | Toggle with detection only: listens again after each answer; 10 s of no speech ends the conversation |
 | Barge-in: talk over Beluga to stop it | Built | Toggle with detection only; echo cancellation on the microphone |

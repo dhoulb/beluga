@@ -110,12 +110,17 @@ public final class PauseDetector {
 /// start before the whole answer has arrived.
 public struct SentenceSplitter {
     private var buffer = ""
+    private var sentFirst = false
+    /// The first piece may end at a comma, semicolon, colon or dash once it
+    /// has this many words, so Beluga starts speaking sooner.
+    public static let firstClauseWords = 4
 
     public init() {}
 
     /// Adds text and returns any sentences it completed. A sentence ends at
     /// a newline, or at `.`, `!` or `?` followed by whitespace (so "3.5"
-    /// does not split).
+    /// does not split). The very first piece can also end at a clause break
+    /// (see `firstClauseWords`).
     public mutating func append(_ text: String) -> [String] {
         buffer += text
         var sentences: [String] = []
@@ -129,11 +134,16 @@ public struct SentenceSplitter {
                 cut = true
             } else if ".!?".contains(character), next < buffer.endIndex, buffer[next].isWhitespace {
                 cut = true
+            } else if !sentFirst, sentences.isEmpty, ",;:—".contains(character),
+                      next < buffer.endIndex, buffer[next].isWhitespace,
+                      buffer[start..<index].split(whereSeparator: \.isWhitespace).count >= Self.firstClauseWords {
+                cut = true
             }
             if cut {
                 let sentence = buffer[start..<next].trimmingCharacters(in: .whitespacesAndNewlines)
                 if !sentence.isEmpty {
                     sentences.append(sentence)
+                    sentFirst = true
                 }
                 start = next
             }

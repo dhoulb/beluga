@@ -150,13 +150,14 @@ Notes:
 
 `ConversationEngine` runs both listening modes.
 
-1. `start()` asks for speech and microphone permission, gets the `ModelStack`, picks the speaker (Mac voice or `ModelSentenceSpeaker`) and starts `LiveTranscriber`.
+1. `start()` asks for speech and microphone permission, gets the `ModelStack`, warms it up in the background (`ModelStack.warmUp`: a 1-token chat to the Brain and emotion model with their system prompts, and "Hi." to a model voice), picks the speaker (Mac voice or `ModelSentenceSpeaker`) and starts `LiveTranscriber`. The app also warms up at launch (`VoiceAssistantModel.warmUpModels`). A cold model takes 4 to 5 s to load; a warm Brain gives its first sentence in about 0.4 s.
 2. Each turn: live partial transcripts (Apple Speech). If a Listening model is selected, the turn is also saved as a WAV file.
 3. `PauseDetector` turns audio levels into `speechStarted`, `shortPause` (0.4 s) and `longSilence` (`PauseTimings.longSilence`, nil when "Respond after pauses" is Off). With "Respond automatically" (`ConversationConfig.detectEndOfTurn`), `shortPause` → emotion model (chat with `EmotionModel.schema`): a reaction emoji, and `respond` ends the turn. `longSilence` ends the turn. 10 s with no speech stops. With neither (`endsTurnsAutomatically` false), no pause handling at all.
 4. `finishTurn()` (toggle press, push-to-talk release, Stop listening) ends the turn at once and marks it as ended by the user. A release before the microphone is ready is remembered and ends the first turn.
-5. End of turn: the WAV goes to the Listening model; if that fails, the live transcript is used. The transcript and the last exchange go to the Brain via `streamChat`; `SentenceSplitter` sends each sentence to the speaker. `ModelSentenceSpeaker` asks for each sentence's audio as soon as it is queued and plays them in order; a failed sentence is spoken with the Mac voice.
+5. End of turn: the WAV goes to the Listening model; if that fails, the live transcript is used. The transcript and the last exchange go to the Brain via `streamChat`; `SentenceSplitter` sends each sentence to the speaker; the first piece may end at a comma, semicolon, colon or dash once it has 4 words, so speech starts sooner. `ModelSentenceSpeaker` asks for each sentence's audio as soon as it is queued and plays them in order; a failed sentence is spoken with the Mac voice.
 6. After the answer, a Toggle conversation whose turn ended by itself listens again (`continuesAfterAnswer`); a turn the user ended, or Push to talk, stops. Talking over Beluga interrupts only that hands-free conversation; the hotkey interrupts in every mode, and Stop listening while thinking or speaking stops everything.
-7. Callbacks (`onPhaseChange`, `onEmoji`, `onError`) update `pipelineStatus`, `currentStatusEmoji` and `overlay` on the model.
+7. Each turn logs its timings to `os.Logger` (subsystem `ai.beluga.app`, category `latency`): `log stream --predicate 'subsystem == "ai.beluga.app" AND category == "latency"'`.
+8. Callbacks (`onPhaseChange`, `onEmoji`, `onError`) update `pipelineStatus`, `currentStatusEmoji` and `overlay` on the model.
 
 Main thread rule: `ConversationEngine`, `LiveTranscriber`, the speakers and `ModelSetup` are used from the main queue. Audio and Speech callbacks hop to main. Async work hops back with `MainActor.run`. A `generation` counter drops results from cancelled turns.
 

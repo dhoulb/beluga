@@ -70,6 +70,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         Task { @MainActor in
             await model.modelSetup.pickReadyRunnerIfUnchosen()
             await model.modelSetup.refresh()
+            model.warmUpModels()
             if !model.isReady {
                 BelugaWindows.showModels(for: model)
             }

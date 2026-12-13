@@ -1,4 +1,9 @@
 import Foundation
+import os
+
+/// Timings for each turn, so the reply delay can be measured on a real Mac:
+/// log stream --predicate 'subsystem == "ai.beluga.app" AND category == "latency"'
+let latencyLog = Logger(subsystem: "ai.beluga.app", category: "latency")
 
 // MARK: - Listening mode
 
@@ -97,6 +102,9 @@ public final class ConversationEngine {
     private var speaker: AnswerSpeaker = SentenceSpeaker()
 
     private var config: ConversationConfig
+    /// When the last short pause and the last turn end happened (latency log).
+    private var pauseAt: Date?
+    private var turnEndedAt: Date?
     private var stack: ModelStack?
     private var lastUser: String?
     private var lastAssistant: String?
@@ -138,6 +146,11 @@ public final class ConversationEngine {
         do {
             try await LiveTranscriber.requestPermissions()
             let stack = try await stackProvider()
+            // Load the models while the user talks (cheap when already loaded).
+            let prompts = await MainActor.run { () -> (String, String) in let config = self.configProvider(); return (config.mainPrompt, config.emotionPrompt) }
+            Task.detached(priority: .userInitiated) {
+                await stack.warmUp(mainPrompt: prompts.0, emotionPrompt: prompts.1)
+            }
             try await MainActor.run {
                 guard self.phase == .starting else { return }
                 self.stack = stack
@@ -217,6 +230,13 @@ public final class ConversationEngine {
     private func endTurn(byUser: Bool = true) {
         guard phase == .listening, let stack else { return }
         let keepGoing = config.continuesAfterAnswer && !byUser
+        let endedAt = Date()
+        turnEndedAt = endedAt
+        if byUser {
+            latencyLog.log("Turn ended by the user")
+        } else if let pauseAt {
+            latencyLog.log("Turn ended automatically, \(endedAt.timeIntervalSince(pauseAt), format: .fixed(precision: 2)) s after the pause")
+        }
         generation += 1
         emotionTask?.cancel()
         emotionTask = nil
@@ -257,6 +277,7 @@ public final class ConversationEngine {
                 try? FileManager.default.removeItem(at: recording)
             }
             if Task.isCancelled { return }
+            latencyLog.log("Question ready after \(Date().timeIntervalSince(endedAt), format: .fixed(precision: 2)) s")
             let finalQuestion = question
             guard !finalQuestion.isEmpty else {
                 await MainActor.run {
@@ -328,6 +349,9 @@ public final class ConversationEngine {
     private func speak(_ sentences: [String], generation turnGeneration: Int) {
         guard generation == turnGeneration else { return }
         if phase != .speaking {
+            if let turnEndedAt {
+                latencyLog.log("First words to the voice after \(Date().timeIntervalSince(turnEndedAt), format: .fixed(precision: 2)) s")
+            }
             phase = .speaking
             onEmoji?(OverlayEmoji.speaking, .speaking)
         }
@@ -407,6 +431,7 @@ public final class ConversationEngine {
                     emotionTask?.cancel()
                     emotionTask = nil
                 case .shortPause:
+                    pauseAt = Date()
                     runEmotionModel()
                 case .longSilence:
                     endTurn(byUser: false)

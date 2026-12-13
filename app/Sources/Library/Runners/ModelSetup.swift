@@ -33,6 +33,30 @@ public struct ModelStack {
     public let voice: VoiceEngine
     /// 0.75…1.5, 1 is normal.
     public let speed: Double
+
+    /// Loads the Brain, the emotion model and a voice model, so the first
+    /// answer does not wait for them. A cold load takes 4 to 5 seconds per
+    /// model; a loaded model answers in a fraction of a second. Sends the
+    /// real system prompts so the runner also caches them. Errors are
+    /// ignored: this only saves time.
+    public func warmUp(mainPrompt: String, emotionPrompt: String) async {
+        let hello = [["role": "user", "content": "Hi"]]
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask {
+                _ = try? await client.chat(model: brain, messages: hello, system: mainPrompt, maxTokens: 1)
+            }
+            if let emotion {
+                group.addTask {
+                    _ = try? await client.chat(model: emotion, messages: hello, system: emotionPrompt, maxTokens: 1)
+                }
+            }
+            if case .model(let voiceClient, let model, let voiceName) = voice {
+                group.addTask {
+                    _ = try? await voiceClient.speech(text: "Hi.", model: model, voice: voiceName, speed: speed)
+                }
+            }
+        }
+    }
 }
 
 // MARK: - Model setup

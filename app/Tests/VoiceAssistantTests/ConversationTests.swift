@@ -109,6 +109,17 @@ final class SentenceSplitterTests: XCTestCase {
         XCTAssertNil(splitter.flush())
     }
 
+    func testFirstPieceEndsAtAClauseOnly() {
+        var splitter = SentenceSplitter()
+        XCTAssertEqual(splitter.append("Yes, it is"), [], "Too short to speak on its own")
+        splitter = SentenceSplitter()
+        XCTAssertEqual(splitter.append("Cut the avocado lengthwise, then twist"),
+                       ["Cut the avocado lengthwise,"])
+        XCTAssertEqual(splitter.append(" it open, and lift out the stone. Done"),
+                       ["then twist it open, and lift out the stone."], "Only the first piece splits at a comma")
+        XCTAssertEqual(splitter.flush(), "Done")
+    }
+
     func testNewlineEndsSentence() {
         var splitter = SentenceSplitter()
         XCTAssertEqual(splitter.append("One\nTwo"), ["One"])
