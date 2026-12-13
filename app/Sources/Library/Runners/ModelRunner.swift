@@ -22,6 +22,15 @@ public enum RunnerKind: String, CaseIterable, Identifiable {
         if !llamaCppFound && ollamaFound { return .ollama }
         return .llamaCpp
     }
+
+    /// "Pick the runner that's ready": before the user picks a runner,
+    /// llama.cpp is the default, but Ollama wins when it already has a
+    /// Brain model and llama.cpp has none.
+    public static func readyKind(llamaCppFound: Bool, ollamaFound: Bool, llamaCppHasBrain: Bool, ollamaHasBrain: Bool) -> RunnerKind {
+        if ollamaFound && ollamaHasBrain && !llamaCppHasBrain { return .ollama }
+        if llamaCppFound && llamaCppHasBrain { return .llamaCpp }
+        return defaultKind(llamaCppFound: llamaCppFound, ollamaFound: ollamaFound)
+    }
 }
 
 // MARK: - Models

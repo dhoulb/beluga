@@ -60,6 +60,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         )
         // First run: if Beluga cannot talk yet, show the Models window.
         Task { @MainActor in
+            await model.modelSetup.pickReadyRunnerIfUnchosen()
             await model.modelSetup.refresh()
             if !model.isReady {
                 BelugaWindows.showModels(for: model)

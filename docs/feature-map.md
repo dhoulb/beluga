@@ -4,7 +4,7 @@ The intended features of Beluga, and the status of each. Keep this file true: wh
 
 Status values: **Working** (checked on a Mac), **Built** (compiles and unit tests pass, not yet checked by real use), **Stub** (shows in the UI, does nothing yet), **Planned** (agreed, no code yet).
 
-Last checked: 2026-12-13. The app builds and all 63 unit tests pass. The Models window, Settings and the notch overlay were checked with `--snapshot`. A real spoken conversation has not been tested yet.
+Last checked: 2026-12-13. The app builds and all 65 unit tests pass. The Models window, Settings and the notch overlay were checked with `--snapshot`. A real spoken conversation has not been tested yet.
 
 ## Principles
 
@@ -88,6 +88,7 @@ Last checked: 2026-12-13. The app builds and all 63 unit tests pass. The Models 
 
 | Feature | Status | Notes |
 | --- | --- | --- |
+| Pick the runner that's ready: until the user picks a runner, Ollama is chosen when it already has a Brain model and llama.cpp has none | Built | `RunnerKind.readyKind`, run at launch; the automatic pick is not saved |
 | Runner: llama.cpp (local, default) or Ollama (local) | Working | Checked with `--snapshot`; both detected on this Mac |
 | llama.cpp is the default, unless only Ollama is installed | Built | |
 | Beluga starts and stops its own llama.cpp server | Working | Router mode on a free port; seen starting and stopping with the app |

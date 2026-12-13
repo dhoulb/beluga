@@ -56,7 +56,9 @@ public final class ModelSetup: ObservableObject {
 
     @Published public var runnerKind: RunnerKind {
         didSet {
-            defaults.set(runnerKind.rawValue, forKey: Key.runner)
+            // An automatic pick is not saved, so it is made again until the
+            // user picks a runner themselves.
+            if !isAutoPicking { defaults.set(runnerKind.rawValue, forKey: Key.runner) }
             loadSelections()
             installedModels = []
             Task { await refresh() }
@@ -99,6 +101,35 @@ public final class ModelSetup: ObservableObject {
     }
 
     private var runner: ModelRunner? { runners[runnerKind] }
+    private var isAutoPicking = false
+
+    /// True once the user has picked a runner (saved in UserDefaults).
+    public var userPickedRunner: Bool { defaults.string(forKey: Key.runner) != nil }
+
+    /// Until the user picks a runner, switches to the runner that already
+    /// has a Brain model (see `RunnerKind.readyKind`). Call at launch.
+    public func pickReadyRunnerIfUnchosen() async {
+        guard !userPickedRunner else { return }
+        func hasBrain(_ kind: RunnerKind) async -> Bool {
+            guard let runner = runners[kind], runner.isInstalled() else { return false }
+            guard (try? await runner.ensureRunning()) != nil, let models = try? await runner.listModels() else { return false }
+            let selection = defaults.string(forKey: Key.selection(.brain, kind)) ?? ModelCatalog.defaultChoiceID(for: .brain, runner: kind)
+            return Self.resolve(selection: selection, role: .brain, installed: models) != nil
+                || models.contains { $0.capabilities.contains(.chat) }
+        }
+        let llamaFound = runners[.llamaCpp]?.isInstalled() ?? false
+        let ollamaFound = runners[.ollama]?.isInstalled() ?? false
+        let kind = RunnerKind.readyKind(
+            llamaCppFound: llamaFound, ollamaFound: ollamaFound,
+            llamaCppHasBrain: await hasBrain(.llamaCpp), ollamaHasBrain: await hasBrain(.ollama)
+        )
+        await MainActor.run {
+            guard !self.userPickedRunner, self.runnerKind != kind else { return }
+            self.isAutoPicking = true
+            self.runnerKind = kind
+            self.isAutoPicking = false
+        }
+    }
 
     private func loadSelections() {
         var loaded: [ModelRole: String] = [:]

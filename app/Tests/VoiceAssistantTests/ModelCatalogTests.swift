@@ -172,3 +172,30 @@ final class ModelSetupTests: XCTestCase {
         XCTAssertFalse(setup.isReady)
     }
 }
+
+final class ReadyRunnerTests: XCTestCase {
+    func testReadyKindRule() {
+        // Fresh Mac: llama.cpp is the default.
+        XCTAssertEqual(RunnerKind.readyKind(llamaCppFound: true, ollamaFound: true, llamaCppHasBrain: false, ollamaHasBrain: false), .llamaCpp)
+        // Ollama already has a Brain and llama.cpp has none: Ollama.
+        XCTAssertEqual(RunnerKind.readyKind(llamaCppFound: true, ollamaFound: true, llamaCppHasBrain: false, ollamaHasBrain: true), .ollama)
+        // Both have one: llama.cpp stays the default.
+        XCTAssertEqual(RunnerKind.readyKind(llamaCppFound: true, ollamaFound: true, llamaCppHasBrain: true, ollamaHasBrain: true), .llamaCpp)
+        XCTAssertEqual(RunnerKind.readyKind(llamaCppFound: false, ollamaFound: true, llamaCppHasBrain: false, ollamaHasBrain: false), .ollama)
+    }
+
+    func testAutoPickIsNotSavedAndUserPickWins() async {
+        let defaults = makeTestDefaults()
+        let ollama = FakeRunner(.ollama, models: [RunnerModel(id: "gemma4:latest", capabilities: [.chat])])
+        let setup = ModelSetup.forTesting(defaults: defaults, runners: [FakeRunner(.llamaCpp), ollama])
+        XCTAssertEqual(setup.runnerKind, .llamaCpp)
+        await setup.pickReadyRunnerIfUnchosen()
+        XCTAssertEqual(setup.runnerKind, .ollama)
+        XCTAssertFalse(setup.userPickedRunner, "An automatic pick is not saved")
+
+        setup.runnerKind = .llamaCpp
+        XCTAssertTrue(setup.userPickedRunner)
+        await setup.pickReadyRunnerIfUnchosen()
+        XCTAssertEqual(setup.runnerKind, .llamaCpp, "The user's pick is kept")
+    }
+}
