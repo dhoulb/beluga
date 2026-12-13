@@ -23,8 +23,9 @@ Beluga is a private voice assistant. You talk to it and it answers out loud. All
 Core requirements:
 
 - Menu bar app only (no Dock icon). The icon shows the state: grey = ready, orange = needs setup, green = listening, other icons while it works.
-- Menu, exactly: Start listening / Stop listening, Models…, Settings…, Quit. No model picking, no status lines. Start listening with incomplete setup opens the Models window.
+- Menu, exactly: Start listening / Stop listening, Models…, Settings…, History…, Quit. No model picking, no status lines. Start listening with incomplete setup opens the Models window.
 - **Models window**: Runner (llama.cpp or Ollama, with Install), then one model for each role: Listening, Emotion, Brain, Voice. Each list shows a short catalog of good models (always listed, with a Download button when missing) plus every other suitable installed model. Downloaded models say "(local, downloaded)" and have a Delete button (with a confirmation). Every option that works offline says "(local)". No "(recommended)" labels: the default selection is enough.
+- **History window**: the last 500 turns, newest first: time, what Beluga heard, its answer or the error, each with Copy, and Clear all (with a confirmation). Kept on the Mac only.
 - **Settings window**: listening mode, hotkey, "Respond automatically", "Respond after pauses", system instructions.
 - Global hotkey, ⇧⌘V by default and editable in Settings. Two listening modes on the same hotkey: **Toggle** (press to start, press again to send) and **Push to talk** (hold, release to send). Sending skips the emotion model and goes straight to the Brain.
 - **Respond automatically** (`detectEndOfTurn`, needs an Emotion model): on each short pause the emotion model reacts and ends the turn when it hears a question or request. Off: the emotion model is never called.
@@ -80,6 +81,8 @@ app/
     HotKeyShortcut.swift       Hotkey key code and modifiers, validity, display string (⇧⌘V)
     OllamaClient.swift         Ollama's own API: /api/tags, /api/show (capabilities, voices), /api/pull
     VoiceAssistantView.swift   SettingsView, ModelsView, BelugaWindows (opens and reuses the windows)
+    History.swift              HistoryEntry, HistoryStore (last 500 turns in Beluga/history.json)
+    HistoryView.swift          History window: turns with Copy buttons, Clear all
     Runners/
       OpenAICompatibleClient.swift  /v1 chat (plain, streamed, JSON schema), transcriptions, speech; RunnerError
       ModelRunner.swift        RunnerKind, RunnerModel, ModelCapability, ModelRunner protocol, ModelClassifier
@@ -161,6 +164,7 @@ Notes:
 6. After the answer, a Toggle conversation whose turn ended by itself listens again (`continuesAfterAnswer`); a turn the user ended, or Push to talk, stops. Talking over Beluga would interrupt only that hands-free conversation, but it is off while echo cancellation is off (`LiveTranscriber.voiceProcessing`: on a Mac, voice processing gives 9-channel input that Speech cannot read); a user-ended turn with no words says "I didn't catch that."; the hotkey interrupts in every mode, and Stop listening while thinking or speaking stops everything.
 7. Each turn logs its timings to `os.Logger` (subsystem `ai.beluga.app`, category `latency`): `log stream --predicate 'subsystem == "ai.beluga.app" AND category == "latency"'`.
 8. Callbacks (`onPhaseChange`, `onEmoji`, `onError`) update `pipelineStatus`, `currentStatusEmoji` and `overlay` on the model.
+9. History: `onHeard` fires with the final words before the Brain answers (`HistoryStore.addTurn`), `onAnswer` with the full answer once it has streamed (`setAnswer`), and `conversationFailed` adds the error (`setError`). A barge-in keeps the words but not the cut-off answer.
 
 Main thread rule: `ConversationEngine`, `LiveTranscriber`, the speakers and `ModelSetup` are used from the main queue. Audio and Speech callbacks hop to main. Async work hops back with `MainActor.run`. A `generation` counter drops results from cancelled turns.
 
@@ -183,6 +187,7 @@ Main thread rule: `ConversationEngine`, `LiveTranscriber`, the speakers and `Mod
   - `RunnerTests.swift`: `/v1` request bodies and reply parsing, Ollama tags/show/pull parsing, capability rules, llama.cpp model list, PATH search, release asset picking, default runner.
   - `ModelCatalogTests.swift`: catalog models always listed, labels, delete, choices per role, matching, Hugging Face URLs, `ModelSetup` selections and persistence per runner, `makeStack()`.
   - `ConversationTests.swift`: emotion parsing and emoji check, `PauseDetector`, `SentenceSplitter`, prompts.
+  - `HistoryTests.swift`: add, answer, error, limit, clear, save and load.
   - `HotKeyTests.swift`: hotkey display string, modifier encoding, validity, persistence, "already in use".
   - `BuiltInModelTests.swift`: built-ins always listed, labels, Kokoro and Mac voice names, voice options per provider, speed, speech body, whisper.cpp arguments and output, llama.cpp version check.
   - `TestHelpers.swift`: `FakeRunner`, `makeTestDefaults()`, `ModelSetup.forTesting()`, `VoiceAssistantModel.forTesting()`. Always use them in tests.

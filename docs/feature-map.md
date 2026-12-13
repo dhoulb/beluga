@@ -22,7 +22,8 @@ Last checked: 2026-12-13. The app builds and all 76 unit tests pass. The Models 
 | --- | --- | --- |
 | Menu bar app, no Dock icon | Working | `LSUIElement`; `MenuBarExtra` |
 | Menu bar icon shows state | Built | Grey ready, orange needs setup, green listening, other icons while working |
-| Menu is exactly: Start listening / Stop listening, Models…, Settings…, Quit | Built | Plain macOS menu (`.menuBarExtraStyle(.menu)`) |
+| Menu is exactly: Start listening / Stop listening, Models…, Settings…, History…, Quit | Built | Plain macOS menu (`.menuBarExtraStyle(.menu)`) |
+| History window: each turn's time, what Beluga heard and its answer or error, each with Copy; Clear all | Built | Last 500 turns in `~/Library/Application Support/Beluga/history.json`, on this Mac only. The words are saved before the Brain answers, so an error or interruption never loses them. Not yet checked on a Mac |
 | Start listening opens the Models window when setup is incomplete | Built | |
 | Stop listening while listening sends the turn to the Brain, then stops; while thinking or speaking it stops everything | Built | |
 | First run opens the Models window if Beluga cannot talk yet | Built | |
