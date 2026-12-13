@@ -206,16 +206,29 @@ public final class SystemKeyboard: KeyboardActions {
 
     /// The focused element in the front app. Chrome and Electron apps hide
     /// their text boxes from Accessibility until asked: if the first try
-    /// finds nothing, Beluga turns on their `AXManualAccessibility` and
-    /// tries again. (`AXEnhancedUserInterface` is not used: it breaks
-    /// window animations in some apps.)
+    /// finds nothing, Beluga turns on `AXManualAccessibility` (Electron) on
+    /// the front app and tries again; for a Chromium browser it then also
+    /// sets `AXEnhancedUserInterface`. Never for other apps: that switch can
+    /// break window animations.
     static func focusedElement() -> AXUIElement? {
         if let element = systemFocus() { return element }
-        guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier else { return nil }
-        let app = AXUIElementCreateApplication(pid)
-        guard AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue) == .success else { return nil }
+        guard let front = NSWorkspace.shared.frontmostApplication else { return nil }
+        let app = AXUIElementCreateApplication(front.processIdentifier)
+        if AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue) == .success,
+           let element = systemFocus() {
+            return element
+        }
+        guard let bundleID = front.bundleIdentifier, chromiumBrowsers.contains(bundleID) else { return nil }
+        guard AXUIElementSetAttributeValue(app, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue) == .success else { return nil }
         return systemFocus()
     }
+
+    /// Chromium browsers, which also read `AXEnhancedUserInterface`.
+    static let chromiumBrowsers: Set<String> = [
+        "com.google.Chrome", "com.google.Chrome.beta", "com.google.Chrome.canary", "com.microsoft.edgemac",
+        "com.brave.Browser", "company.thebrowser.Browser", "com.vivaldi.Vivaldi", "com.operasoftware.Opera",
+        "org.chromium.Chromium"
+    ]
 
     private static func systemFocus() -> AXUIElement? {
         let system = AXUIElementCreateSystemWide()
