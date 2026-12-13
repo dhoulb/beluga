@@ -6,7 +6,7 @@ final class BuiltInModelTests: XCTestCase {
     func testBuiltInsAreListedWhateverTheRunner() {
         for runner in RunnerKind.allCases {
             let listening = ModelCatalog.choices(for: .listening, runner: runner, installed: [])
-            XCTAssertEqual(Array(listening.map(\.id).prefix(4)), [ModelCatalog.macID, "parakeet", "whisper-large-v3-turbo", "whisper-small-en"])
+            XCTAssertEqual(Array(listening.map(\.id).prefix(5)), [ModelCatalog.autoID, ModelCatalog.macID, "parakeet", "whisper-large-v3-turbo", "whisper-small-en"])
             let voice = ModelCatalog.choices(for: .voice, runner: runner, installed: [])
             XCTAssertEqual(Array(voice.map(\.id).prefix(2)), [ModelCatalog.macID, "kokoro"])
             XCTAssertEqual(voice[1].label, "Kokoro (local)")
@@ -98,5 +98,18 @@ final class BuiltInModelTests: XCTestCase {
                        "https://huggingface.co/ggml-org/Kokoro-82M-GGUF/resolve/main/Kokoro-82M-F32.gguf")
         XCTAssertEqual(BuiltInModels.kokoro.folder.lastPathComponent, "Kokoro-82M")
         XCTAssertEqual(BuiltInModels.parakeet.folder.deletingLastPathComponent().lastPathComponent, "speech")
+    }
+
+    func testAutomaticListeningPickOrder() {
+        func pick(_ installed: Set<String>, whisperCpp: Bool = true) -> String {
+            ModelCatalog.autoListeningID(builtInInstalled: installed, whisperCppInstalled: whisperCpp)
+        }
+        XCTAssertEqual(pick(["parakeet", "whisper-small-en"]), "parakeet")
+        XCTAssertEqual(pick(["whisper-small-en"]), "whisper-small-en")
+        XCTAssertEqual(pick(["whisper-large-v3-turbo", "whisper-small-en"]), "whisper-large-v3-turbo")
+        XCTAssertEqual(pick([]), ModelCatalog.macID)
+        XCTAssertEqual(pick(["parakeet"], whisperCpp: false), ModelCatalog.macID, "Parakeet needs whisper.cpp")
+        let label = ModelCatalog.choices(for: .listening, runner: .llamaCpp, installed: [], builtInInstalled: ["parakeet"]).first?.label
+        XCTAssertEqual(label, "Automatic: Parakeet (local)")
     }
 }

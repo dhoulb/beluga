@@ -29,7 +29,7 @@ final class ModelCatalogTests: XCTestCase {
     }
 
     func testFixedChoicesComeFirst() {
-        XCTAssertEqual(ModelCatalog.choices(for: .listening, runner: .ollama, installed: []).first?.label, "Mac speech recognition (local)")
+        XCTAssertEqual(ModelCatalog.choices(for: .listening, runner: .ollama, installed: []).first?.label, "Automatic: Mac speech (local)")
         XCTAssertEqual(ModelCatalog.choices(for: .voice, runner: .ollama, installed: []).first?.label, "Mac voice (local)")
         XCTAssertEqual(ModelCatalog.choices(for: .emotion, runner: .ollama, installed: []).first?.id, ModelCatalog.noneID)
         XCTAssertNotEqual(ModelCatalog.choices(for: .brain, runner: .ollama, installed: []).first?.id, ModelCatalog.noneID)
@@ -74,7 +74,7 @@ final class ModelCatalogTests: XCTestCase {
     }
 
     func testDefaults() {
-        XCTAssertEqual(ModelCatalog.defaultChoiceID(for: .listening, runner: .llamaCpp), ModelCatalog.macID)
+        XCTAssertEqual(ModelCatalog.defaultChoiceID(for: .listening, runner: .llamaCpp), ModelCatalog.autoID)
         XCTAssertEqual(ModelCatalog.defaultChoiceID(for: .voice, runner: .ollama), ModelCatalog.macID)
         XCTAssertEqual(ModelCatalog.defaultChoiceID(for: .emotion, runner: .ollama), "gemma3:1b")
         XCTAssertEqual(ModelCatalog.defaultChoiceID(for: .brain, runner: .ollama), "gemma4")

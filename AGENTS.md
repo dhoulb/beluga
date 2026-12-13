@@ -136,12 +136,13 @@ Notes:
 
 | Role | Ollama | llama.cpp |
 | --- | --- | --- |
-| Listening | Mac speech (default); recommended `gemma4:e2b` | Mac speech (default); recommended `gemma-4-E2B-it` (Q4_0 + mmproj) |
+| Listening | Automatic (default: Parakeet, else Whisper, else Mac speech); `gemma4:e2b` | Automatic (default, same order); `gemma-4-E2B-it` (Q4_0 + mmproj) |
 | Emotion | `gemma3:1b` (default), or None | `gemma-3-1b-it` (Q4_K_M, default), or None |
 | Brain | `gemma4` (default) | `gemma-4-E4B-it` (Q4_0 + mmproj, default) |
 | Voice | Mac voice (default), Kokoro (built in), `phonon` (Apache 2.0) | Mac voice (default), Kokoro (built in) |
 
 - Do not use the `phonon:40m-*` tags: they are CC BY-NC.
+- Listening's default is "Automatic" (`ModelCatalog.autoID`): `autoListeningID` picks Parakeet if downloaded, else a downloaded Whisper, else Mac speech (also Mac speech without whisper.cpp); `makeStack()` resolves it. Mac speech is only the free fallback.
 - Built-in models (`BuiltInModels`) are listed first in Listening and Voice, whatever the runner. Weights download on demand (`BuiltInStore`): Kokoro into `models/Kokoro-82M/` (so router mode serves it; hidden from the runner's own list), Whisper and Parakeet into `Beluga/speech/<id>/`. Kokoro needs llama.cpp 1.1.1 or newer (`LlamaCppRunner.supportsKokoro`); Beluga uses its own llama.cpp install when the system one is too old, and the Models window says so. Whisper and Parakeet need whisper.cpp; the window shows `brew install whisper-cpp` when it is missing. Each turn runs the CLI on the turn WAV (any sample rate). Dave's Hugging Face cache has Parakeet GGUFs from another app: whisper.cpp cannot load them ("bad magic"), so Beluga downloads ggml-org's.
 - Voice section: Provider (the Voice role choice), Voice (`ModelSetup.voiceOptions`, saved per provider as `voiceName.<choice id>`), Speed (`voice.speed`, 0.75…1.5) and Play sample. `ModelStack` carries a `ListeningEngine` (mac, runner, builtIn) and a `VoiceEngine` (mac voice, or a model with client, model, voice) plus speed.
 - Runner choice: llama.cpp is the default. Until the user picks a runner (the `runner` key is unset), `pickReadyRunnerIfUnchosen()` runs at launch and picks Ollama when it already has a Brain model and llama.cpp has none (`RunnerKind.readyKind`). The automatic pick is not saved; a pick in the Models window is.

@@ -4,7 +4,7 @@ The intended features of Beluga, and the status of each. Keep this file true: wh
 
 Status values: **Working** (checked on a Mac), **Built** (compiles and unit tests pass, not yet checked by real use), **Stub** (shows in the UI, does nothing yet), **Planned** (agreed, no code yet).
 
-Last checked: 2026-12-13. The app builds and all 76 unit tests pass. The Models window, Settings and the notch overlay were checked with `--snapshot`. A real spoken conversation has not been tested yet.
+Last checked: 2026-12-13. The app builds and all 77 unit tests pass. The Models window, Settings and the notch overlay were checked with `--snapshot`. A real spoken conversation has not been tested yet.
 
 ## Principles
 
@@ -60,6 +60,7 @@ Last checked: 2026-12-13. The app builds and all 76 unit tests pass. The Models 
 | First spoken piece can end at a comma (4+ words) | Built | Speech starts before the first sentence is finished |
 | End of turn: plain rules first, then the emotion model | Built | Ends on a hanging word ("about", "and", "to"…) → keep listening; starts like a question or request → answer; otherwise the model decides. Gemma 3 1B alone got 8–11 of 18 test pauses right |
 | Re-ask when Apple's live text arrives after the pause | Built | Before, "…on the" was judged and the turn never ended |
+| Listening default "Automatic": Parakeet if downloaded, else a downloaded Whisper, else Mac speech | Built | The label shows the pick ("Automatic: Parakeet (local)"); a saved explicit choice wins. Checked with `--snapshot` |
 | Listening model (Parakeet, Whisper) works hands-free | Built | Turn audio kept in memory; on each short pause the audio so far is transcribed (Parakeet 0.3–0.4 s), then the emotion model and the Brain. Checked on a Mac with `--talk-test`: 0.84 s from pause to first words, Mac speech 0.75–1.1 s |
 | Speech-recognition permission only when Mac speech is the listening model | Built | Microphone permission on the first Start listening; nothing at launch |
 | Brain starts on each short pause, while the emotion model decides | Built | Once the words are known (Mac speech, or a listening model's pause transcript); used if the words did not change, dropped otherwise. Measured on a Mac: 0.64 s → 0.41 s from pause to first spoken piece |

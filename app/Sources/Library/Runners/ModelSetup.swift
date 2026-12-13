@@ -174,7 +174,8 @@ public final class ModelSetup: ObservableObject {
     }
 
     public func choices(for role: ModelRole) -> [ModelChoice] {
-        ModelCatalog.choices(for: role, runner: runnerKind, installed: installedModels, builtInInstalled: builtInInstalled)
+        ModelCatalog.choices(for: role, runner: runnerKind, installed: installedModels,
+                             builtInInstalled: builtInInstalled, whisperCppInstalled: isWhisperCppInstalled)
     }
 
     /// The choice currently selected for a role (it may not be installed).
@@ -450,10 +451,19 @@ public final class ModelSetup: ObservableObject {
         }
         guard let brain = pick(.brain) else { throw RunnerError.noBrainModel }
 
-        let (listeningChoice, voiceChoice, voiceID, speed) = await MainActor.run {
+        let (selectedListening, voiceChoice, voiceID, speed) = await MainActor.run {
             (self.selectedChoice(for: .listening), self.selectedChoice(for: .voice), self.voiceID, self.speed)
         }
 
+        // "Automatic" becomes the best installed speech model.
+        var listeningChoice = selectedListening
+        if listeningChoice?.id == ModelCatalog.autoID {
+            let installedIDs = Set(BuiltInModels.all.filter { $0.isInstalled() }.map(\.id))
+            let id = ModelCatalog.autoListeningID(builtInInstalled: installedIDs, whisperCppInstalled: WhisperCpp.isInstalled)
+            listeningChoice = BuiltInModels.model(id: id).map {
+                ModelChoice(id: $0.id, label: $0.displayName, isInstalled: true, builtIn: $0)
+            }
+        }
         let listening: ListeningEngine
         if let model = listeningChoice?.builtIn {
             // A built-in model that cannot run falls back to Mac speech.

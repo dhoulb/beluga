@@ -84,6 +84,17 @@ public struct ModelChoice: Equatable, Identifiable {
 public enum ModelCatalog {
     /// Choice id for the Mac's own speech recognition or voice.
     public static let macID = "mac"
+    /// Listening: the best installed speech model (see `autoListeningID`).
+    public static let autoID = "auto"
+
+    /// What "Automatic" listening uses: Parakeet if downloaded, else a
+    /// downloaded Whisper model, else Mac speech (free, needs no download).
+    /// Parakeet and Whisper need whisper.cpp.
+    public static func autoListeningID(builtInInstalled: Set<String>, whisperCppInstalled: Bool) -> String {
+        guard whisperCppInstalled else { return macID }
+        let order = [BuiltInModels.parakeet.id] + BuiltInModels.all.filter { $0.engine == .whisper }.map(\.id)
+        return order.first { builtInInstalled.contains($0) } ?? macID
+    }
     /// Choice id for "no emotion model".
     public static let noneID = "none"
 
@@ -170,7 +181,9 @@ public enum ModelCatalog {
     /// The default selection for a role.
     public static func defaultChoiceID(for role: ModelRole, runner: RunnerKind) -> String {
         switch role {
-        case .listening, .voice:
+        case .listening:
+            return autoID
+        case .voice:
             return macID
         case .emotion, .brain:
             return recommended(for: role, runner: runner)?.id ?? noneID
@@ -182,10 +195,13 @@ public enum ModelCatalog {
     /// catalog models (always listed, downloaded or not), then every other
     /// installed model that can do the job. `builtInInstalled` holds the ids
     /// of downloaded built-in models.
-    public static func choices(for role: ModelRole, runner: RunnerKind, installed: [RunnerModel], builtInInstalled: Set<String> = []) -> [ModelChoice] {
+    public static func choices(for role: ModelRole, runner: RunnerKind, installed: [RunnerModel], builtInInstalled: Set<String> = [], whisperCppInstalled: Bool = true) -> [ModelChoice] {
         var result: [ModelChoice] = []
         switch role {
         case .listening:
+            let auto = autoListeningID(builtInInstalled: builtInInstalled, whisperCppInstalled: whisperCppInstalled)
+            let autoName = BuiltInModels.model(id: auto)?.displayName ?? "Mac speech"
+            result.append(ModelChoice(id: autoID, label: "Automatic: \(autoName) (local)", isInstalled: true))
             result.append(ModelChoice(id: macID, label: "Mac speech recognition (local)", isInstalled: true))
         case .emotion:
             result.append(ModelChoice(id: noneID, label: "None", isInstalled: true))
