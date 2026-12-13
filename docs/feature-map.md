@@ -128,3 +128,16 @@ Last checked: 2026-12-13. The app builds and all 71 unit tests pass. The Models 
 | Editable system instruction per model, with Reset | Built | Defaults in `SystemPrompts.swift` |
 | All settings saved between launches | Built | `UserDefaults` |
 | Change the hotkey: shortcut recorder in Settings, Reset to ⇧⌘V, "already in use" error | Built | Checked with `--snapshot`; needs ⌘, ⌥ or ⌃; re-registers at once and is saved |
+
+## Tools
+
+Beluga can act, not only talk. A code word check runs first, so turns with no tool words get no extra delay. When a tool word is heard, the Brain picks the tool and quotes the command words (JSON schema), and code runs the tool. The command words are never copied or typed.
+
+| Feature | Status | Notes |
+| --- | --- | --- |
+| Tool framework: `BelugaTool`, registry, word check, Brain router, command stripping | Planned | Code in `Sources/Library/Tools/`; one small hook in `ConversationEngine` |
+| Copy to clipboard: "copy all of that", at the start, middle or end of the turn | Planned | Tool 1. Copies your exact words, or Beluga's last answer, or your last turn. Says "Copied." and shows 📋 |
+| Clean up, then copy | Planned | The Brain tidies the text (punctuation, filler, paragraphs), then it is copied |
+| Read the clipboard, change it, put it back | Planned, after tool 1 | "Split it into lines and add happy birthday after each line" |
+| Type at the cursor | Planned, after tool 1 | "Write a nice birthday message to my friend". Pastes with ⌘V and restores the clipboard; needs Accessibility permission |
+| Press keys | Planned, after tool 1 | "Press enter", "press tab". Fixed list of allowed keys; needs Accessibility permission |
