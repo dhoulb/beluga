@@ -1,0 +1,69 @@
+{
+  "" : {
+    "diagnostics" : "/Users/dhoulb/Repos/beluga/app/.build/out/Intermediates.noindex/VoiceAssistant.build/Debug/VoiceAssistantLibrary-t.build/Objects-normal/arm64/VoiceAssistantLibrary-primary.dia",
+    "emit-module-dependencies" : "/Users/dhoulb/Repos/beluga/app/.build/out/Intermediates.noindex/VoiceAssistant.build/Debug/VoiceAssistantLibrary-t.build/Objects-normal/arm64/VoiceAssistantLibrary-primary-emit-module.d",
+    "emit-module-diagnostics" : "/Users/dhoulb/Repos/beluga/app/.build/out/Intermediates.noindex/VoiceAssistant.build/Debug/VoiceAssistantLibrary-t.build/Objects-normal/arm64/VoiceAssistantLibrary-primary-emit-module.dia",
+    "pch" : "/Users/dhoulb/Repos/beluga/app/.build/out/Intermediates.noindex/VoiceAssistant.build/Debug/VoiceAssistantLibrary-t.build/Objects-normal/arm64/VoiceAssistantLibrary-primary-Bridging-header.pch",
+    "swift-dependencies" : "/Users/dhoulb/Repos/beluga/app/.build/out/Intermediates.noindex/VoiceAssistant.build/Debug/VoiceAssistantLibrary-t.build/Objects-normal/arm64/VoiceAssistantLibrary-primary.swiftdeps"
+  },
+  "/Users/dhoulb/Repos/beluga/app/Sources/Library/AudioManager.swift" : {
+    "const-values" : "/Users/dhoulb/Repos/beluga/app/.build/out/Intermediates.noindex/VoiceAssistant.build/Debug/VoiceAssistantLibrary-t.build/Objects-normal/arm64/AudioManager.swiftconstvalues",
+    "dependencies" : "/Users/dhoulb/Repos/beluga/app/.build/out/Intermediates.noindex/VoiceAssistant.build/Debug/VoiceAssistantLibrary-t.build/Objects-normal/arm64/AudioManager.d",
+    "diagnostics" : "/Users/dhoulb/Repos/beluga/app/.build/out/Intermediates.noindex/VoiceAssistant.build/Debug/VoiceAssistantLibrary-t.build/Objects-normal/arm64/AudioManager.dia",
+    "index-unit-output-path" : "/VoiceAssistant.build/Debug/VoiceAssistantLibrary-t.build/Objects-normal/arm64/AudioManager.o",
+    "llvm-bc" : "/Users/dhoulb/Repos/beluga/app/.build/out/Intermediates.noindex/VoiceAssistant.build/Debug/VoiceAssistantLibrary-t.build/Objects-normal/arm64/AudioManager.bc",
+    "object" : "/Users/dhoulb/Repos/beluga/app/.build/out/Intermediates.noindex/VoiceAssistant.build/Debug/VoiceAssistantLibrary-t.build/Objects-normal/arm64/AudioManager.o",
+    "swift-dependencies" : "/Users/dhoulb/Repos/beluga/app/.build/out/Intermediates.noindex/VoiceAssistant.build/Debug/VoiceAssistantLibrary-t.build/Objects-normal/arm64/AudioManager.swiftdeps",
+    "swiftmodule" : "/Users/dhoulb/Repos/beluga/app/.build/out/Intermediates.noindex/VoiceAssistant.build/Debug/VoiceAssistantLibrary-t.build/Objects-normal/arm64/AudioManager~partial.swiftmodule"
+  },
+  "/Users/dhoulb/Repos/beluga/app/Sources/Library/Engines.swift" : {
+    "const-values" : "/Users/dhoulb/Repos/beluga/app/.build/out/Intermediates.noindex/VoiceAssistant.build/Debug/VoiceAssistantLibrary-t.build/Objects-normal/arm64/Engines.swiftconstvalues",
+    "dependencies" : "/Users/dhoulb/Repos/beluga/app/.build/out/Intermediates.noindex/VoiceAssistant.build/Debug/VoiceAssistantLibrary-t.build/Objects-normal/arm64/Engines.d",
+    "diagnostics" : "/Users/dhoulb/Repos/beluga/app/.build/out/Intermediates.noindex/VoiceAssistant.build/Debug/VoiceAssistantLibrary-t.build/Objects-normal/arm64/Engines.dia",
+    "index-unit-output-path" : "/VoiceAssistant.build/Debug/VoiceAssistantLibrary-t.build/Objects-normal/arm64/Engines.o",
+    "llvm-bc" : "/Users/dhoulb/Repos/beluga/app/.build/out/Intermediates.noindex/VoiceAssistant.build/Debug/VoiceAssistantLibrary-t.build/Objects-normal/arm64/Engines.bc",
+    "object" : "/Users/dhoulb/Repos/beluga/app/.build/out/Intermediates.noindex/VoiceAssistant.build/Debug/VoiceAssistantLibrary-t.build/Objects-normal/arm64/Engines.o",
+    "swift-dependencies" : "/Users/dhoulb/Repos/beluga/app/.build/out/Intermediates.noindex/VoiceAssistant.build/Debug/VoiceAssistantLibrary-t.build/Objects-normal/arm64/Engines.swiftdeps",
+    "swiftmodule" : "/Users/dhoulb/Repos/beluga/app/.build/out/Intermediates.noindex/VoiceAssistant.build/Debug/VoiceAssistantLibrary-t.build/Objects-normal/arm64/Engines~partial.swiftmodule"
+  },
+  "/Users/dhoulb/Repos/beluga/app/Sources/Library/OllamaClient.swift" : {
+    "const-values" : "/Users/dhoulb/Repos/beluga/app/.build/out/Intermediates.noindex/VoiceAssistant.build/Debug/VoiceAssistantLibrary-t.build/Objects-normal/arm64/OllamaClient.swiftconstvalues",
+    "dependencies" : "/Users/dhoulb/Repos/beluga/app/.build/out/Intermediates.noindex/VoiceAssistant.build/Debug/VoiceAssistantLibrary-t.build/Objects-normal/arm64/OllamaClient.d",
+    "diagnostics" : "/Users/dhoulb/Repos/beluga/app/.build/out/Intermediates.noindex/VoiceAssistant.build/Debug/VoiceAssistantLibrary-t.build/Objects-normal/arm64/OllamaClient.dia",
+    "index-unit-output-path" : "/VoiceAssistant.build/Debug/VoiceAssistantLibrary-t.build/Objects-normal/arm64/OllamaClient.o",
+    "llvm-bc" : "/Users/dhoulb/Repos/beluga/app/.build/out/Intermediates.noindex/VoiceAssistant.build/Debug/VoiceAssistantLibrary-t.build/Objects-normal/arm64/OllamaClient.bc",
+    "object" : "/Users/dhoulb/Repos/beluga/app/.build/out/Intermediates.noindex/VoiceAssistant.build/Debug/VoiceAssistantLibrary-t.build/Objects-normal/arm64/OllamaClient.o",
+    "swift-dependencies" : "/Users/dhoulb/Repos/beluga/app/.build/out/Intermediates.noindex/VoiceAssistant.build/Debug/VoiceAssistantLibrary-t.build/Objects-normal/arm64/OllamaClient.swiftdeps",
+    "swiftmodule" : "/Users/dhoulb/Repos/beluga/app/.build/out/Intermediates.noindex/VoiceAssistant.build/Debug/VoiceAssistantLibrary-t.build/Objects-normal/arm64/OllamaClient~partial.swiftmodule"
+  },
+  "/Users/dhoulb/Repos/beluga/app/Sources/Library/VoiceAssistantEngine.swift" : {
+    "const-values" : "/Users/dhoulb/Repos/beluga/app/.build/out/Intermediates.noindex/VoiceAssistant.build/Debug/VoiceAssistantLibrary-t.build/Objects-normal/arm64/VoiceAssistantEngine.swiftconstvalues",
+    "dependencies" : "/Users/dhoulb/Repos/beluga/app/.build/out/Intermediates.noindex/VoiceAssistant.build/Debug/VoiceAssistantLibrary-t.build/Objects-normal/arm64/VoiceAssistantEngine.d",
+    "diagnostics" : "/Users/dhoulb/Repos/beluga/app/.build/out/Intermediates.noindex/VoiceAssistant.build/Debug/VoiceAssistantLibrary-t.build/Objects-normal/arm64/VoiceAssistantEngine.dia",
+    "index-unit-output-path" : "/VoiceAssistant.build/Debug/VoiceAssistantLibrary-t.build/Objects-normal/arm64/VoiceAssistantEngine.o",
+    "llvm-bc" : "/Users/dhoulb/Repos/beluga/app/.build/out/Intermediates.noindex/VoiceAssistant.build/Debug/VoiceAssistantLibrary-t.build/Objects-normal/arm64/VoiceAssistantEngine.bc",
+    "object" : "/Users/dhoulb/Repos/beluga/app/.build/out/Intermediates.noindex/VoiceAssistant.build/Debug/VoiceAssistantLibrary-t.build/Objects-normal/arm64/VoiceAssistantEngine.o",
+    "swift-dependencies" : "/Users/dhoulb/Repos/beluga/app/.build/out/Intermediates.noindex/VoiceAssistant.build/Debug/VoiceAssistantLibrary-t.build/Objects-normal/arm64/VoiceAssistantEngine.swiftdeps",
+    "swiftmodule" : "/Users/dhoulb/Repos/beluga/app/.build/out/Intermediates.noindex/VoiceAssistant.build/Debug/VoiceAssistantLibrary-t.build/Objects-normal/arm64/VoiceAssistantEngine~partial.swiftmodule"
+  },
+  "/Users/dhoulb/Repos/beluga/app/Sources/Library/VoiceAssistantModel.swift" : {
+    "const-values" : "/Users/dhoulb/Repos/beluga/app/.build/out/Intermediates.noindex/VoiceAssistant.build/Debug/VoiceAssistantLibrary-t.build/Objects-normal/arm64/VoiceAssistantModel.swiftconstvalues",
+    "dependencies" : "/Users/dhoulb/Repos/beluga/app/.build/out/Intermediates.noindex/VoiceAssistant.build/Debug/VoiceAssistantLibrary-t.build/Objects-normal/arm64/VoiceAssistantModel.d",
+    "diagnostics" : "/Users/dhoulb/Repos/beluga/app/.build/out/Intermediates.noindex/VoiceAssistant.build/Debug/VoiceAssistantLibrary-t.build/Objects-normal/arm64/VoiceAssistantModel.dia",
+    "index-unit-output-path" : "/VoiceAssistant.build/Debug/VoiceAssistantLibrary-t.build/Objects-normal/arm64/VoiceAssistantModel.o",
+    "llvm-bc" : "/Users/dhoulb/Repos/beluga/app/.build/out/Intermediates.noindex/VoiceAssistant.build/Debug/VoiceAssistantLibrary-t.build/Objects-normal/arm64/VoiceAssistantModel.bc",
+    "object" : "/Users/dhoulb/Repos/beluga/app/.build/out/Intermediates.noindex/VoiceAssistant.build/Debug/VoiceAssistantLibrary-t.build/Objects-normal/arm64/VoiceAssistantModel.o",
+    "swift-dependencies" : "/Users/dhoulb/Repos/beluga/app/.build/out/Intermediates.noindex/VoiceAssistant.build/Debug/VoiceAssistantLibrary-t.build/Objects-normal/arm64/VoiceAssistantModel.swiftdeps",
+    "swiftmodule" : "/Users/dhoulb/Repos/beluga/app/.build/out/Intermediates.noindex/VoiceAssistant.build/Debug/VoiceAssistantLibrary-t.build/Objects-normal/arm64/VoiceAssistantModel~partial.swiftmodule"
+  },
+  "/Users/dhoulb/Repos/beluga/app/Sources/Library/VoiceAssistantView.swift" : {
+    "const-values" : "/Users/dhoulb/Repos/beluga/app/.build/out/Intermediates.noindex/VoiceAssistant.build/Debug/VoiceAssistantLibrary-t.build/Objects-normal/arm64/VoiceAssistantView.swiftconstvalues",
+    "dependencies" : "/Users/dhoulb/Repos/beluga/app/.build/out/Intermediates.noindex/VoiceAssistant.build/Debug/VoiceAssistantLibrary-t.build/Objects-normal/arm64/VoiceAssistantView.d",
+    "diagnostics" : "/Users/dhoulb/Repos/beluga/app/.build/out/Intermediates.noindex/VoiceAssistant.build/Debug/VoiceAssistantLibrary-t.build/Objects-normal/arm64/VoiceAssistantView.dia",
+    "index-unit-output-path" : "/VoiceAssistant.build/Debug/VoiceAssistantLibrary-t.build/Objects-normal/arm64/VoiceAssistantView.o",
+    "llvm-bc" : "/Users/dhoulb/Repos/beluga/app/.build/out/Intermediates.noindex/VoiceAssistant.build/Debug/VoiceAssistantLibrary-t.build/Objects-normal/arm64/VoiceAssistantView.bc",
+    "object" : "/Users/dhoulb/Repos/beluga/app/.build/out/Intermediates.noindex/VoiceAssistant.build/Debug/VoiceAssistantLibrary-t.build/Objects-normal/arm64/VoiceAssistantView.o",
+    "swift-dependencies" : "/Users/dhoulb/Repos/beluga/app/.build/out/Intermediates.noindex/VoiceAssistant.build/Debug/VoiceAssistantLibrary-t.build/Objects-normal/arm64/VoiceAssistantView.swiftdeps",
+    "swiftmodule" : "/Users/dhoulb/Repos/beluga/app/.build/out/Intermediates.noindex/VoiceAssistant.build/Debug/VoiceAssistantLibrary-t.build/Objects-normal/arm64/VoiceAssistantView~partial.swiftmodule"
+  }
+}

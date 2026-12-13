@@ -4,12 +4,12 @@ import PackageDescription
 let package = Package(
     name: "VoiceAssistant",
     platforms: [
-        .macOS(.v12)
+        .macOS(.v13)
     ],
     products: [
         .executable(
-            name: "VoiceAssistant",
-            targets: ["VoiceAssistant"]
+            name: "Beluga",
+            targets: ["Beluga"]
         ),
         .library(
             name: "VoiceAssistantLibrary",
@@ -20,8 +20,8 @@ let package = Package(
         // Add any dependencies here
     ],
     targets: [
-        .target(
-            name: "VoiceAssistant",
+        .executableTarget(
+            name: "Beluga",
             dependencies: ["VoiceAssistantLibrary"],
             path: "Sources/App"
         ),
@@ -31,7 +31,7 @@ let package = Package(
         ),
         .testTarget(
             name: "VoiceAssistantTests",
-            dependencies: ["VoiceAssistant"]
+            dependencies: ["VoiceAssistantLibrary"]
         )
     ]
 )

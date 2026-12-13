@@ -1,0 +1,14 @@
+Target dependency graph (5 targets)
+Target 'AllIncludingTests' in project 'Aggregate'
+➜ Explicit dependency on target 'VoiceAssistantTests-product' in project 'VoiceAssistant'
+➜ Dependency on target 'VoiceAssistantTests-product' in project 'VoiceAssistant' via transitive dependency through 'VoiceAssistantTests-test-runner'
+➜ Explicit dependency on target 'Beluga-product' in project 'VoiceAssistant'
+➜ Explicit dependency on target 'VoiceAssistantLibrary-product' in project 'VoiceAssistant'
+➜ Explicit dependency on target 'VoiceAssistantLibrary' in project 'VoiceAssistant'
+Target 'VoiceAssistantLibrary-product' in project 'VoiceAssistant'
+➜ Explicit dependency on target 'VoiceAssistantLibrary' in project 'VoiceAssistant'
+Target 'Beluga-product' in project 'VoiceAssistant'
+➜ Explicit dependency on target 'VoiceAssistantLibrary' in project 'VoiceAssistant'
+Target 'VoiceAssistantTests-product' in project 'VoiceAssistant'
+➜ Explicit dependency on target 'VoiceAssistantLibrary' in project 'VoiceAssistant'
+Target 'VoiceAssistantLibrary' in project 'VoiceAssistant' (no dependencies)

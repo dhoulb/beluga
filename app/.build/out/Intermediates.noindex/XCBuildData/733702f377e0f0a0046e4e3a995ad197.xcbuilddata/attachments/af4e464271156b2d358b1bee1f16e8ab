@@ -1,0 +1,16 @@
+{
+  "" : {
+    "const-values" : "/Users/dhoulb/Repos/beluga/app/.build/out/Intermediates.noindex/VoiceAssistant.build/Release/Beluga-p.build/Objects-normal/arm64/Beluga-primary.swiftconstvalues",
+    "dependencies" : "/Users/dhoulb/Repos/beluga/app/.build/out/Intermediates.noindex/VoiceAssistant.build/Release/Beluga-p.build/Objects-normal/arm64/Beluga-primary.d",
+    "diagnostics" : "/Users/dhoulb/Repos/beluga/app/.build/out/Intermediates.noindex/VoiceAssistant.build/Release/Beluga-p.build/Objects-normal/arm64/Beluga-primary.dia",
+    "emit-module-dependencies" : "/Users/dhoulb/Repos/beluga/app/.build/out/Intermediates.noindex/VoiceAssistant.build/Release/Beluga-p.build/Objects-normal/arm64/Beluga-primary-emit-module.d",
+    "emit-module-diagnostics" : "/Users/dhoulb/Repos/beluga/app/.build/out/Intermediates.noindex/VoiceAssistant.build/Release/Beluga-p.build/Objects-normal/arm64/Beluga-primary-emit-module.dia",
+    "pch" : "/Users/dhoulb/Repos/beluga/app/.build/out/Intermediates.noindex/VoiceAssistant.build/Release/Beluga-p.build/Objects-normal/arm64/Beluga-primary-Bridging-header.pch",
+    "swift-dependencies" : "/Users/dhoulb/Repos/beluga/app/.build/out/Intermediates.noindex/VoiceAssistant.build/Release/Beluga-p.build/Objects-normal/arm64/Beluga-primary.swiftdeps"
+  },
+  "/Users/dhoulb/Repos/beluga/app/Sources/App/BelugaApp.swift" : {
+    "index-unit-output-path" : "/VoiceAssistant.build/Release/Beluga-p.build/Objects-normal/arm64/BelugaApp.o",
+    "llvm-bc" : "/Users/dhoulb/Repos/beluga/app/.build/out/Intermediates.noindex/VoiceAssistant.build/Release/Beluga-p.build/Objects-normal/arm64/BelugaApp.bc",
+    "object" : "/Users/dhoulb/Repos/beluga/app/.build/out/Intermediates.noindex/VoiceAssistant.build/Release/Beluga-p.build/Objects-normal/arm64/BelugaApp.o"
+  }
+}

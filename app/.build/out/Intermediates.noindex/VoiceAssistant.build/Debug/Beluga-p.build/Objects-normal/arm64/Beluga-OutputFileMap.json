@@ -1,0 +1,19 @@
+{
+  "" : {
+    "diagnostics" : "/Users/dhoulb/Repos/beluga/app/.build/out/Intermediates.noindex/VoiceAssistant.build/Debug/Beluga-p.build/Objects-normal/arm64/Beluga-primary.dia",
+    "emit-module-dependencies" : "/Users/dhoulb/Repos/beluga/app/.build/out/Intermediates.noindex/VoiceAssistant.build/Debug/Beluga-p.build/Objects-normal/arm64/Beluga-primary-emit-module.d",
+    "emit-module-diagnostics" : "/Users/dhoulb/Repos/beluga/app/.build/out/Intermediates.noindex/VoiceAssistant.build/Debug/Beluga-p.build/Objects-normal/arm64/Beluga-primary-emit-module.dia",
+    "pch" : "/Users/dhoulb/Repos/beluga/app/.build/out/Intermediates.noindex/VoiceAssistant.build/Debug/Beluga-p.build/Objects-normal/arm64/Beluga-primary-Bridging-header.pch",
+    "swift-dependencies" : "/Users/dhoulb/Repos/beluga/app/.build/out/Intermediates.noindex/VoiceAssistant.build/Debug/Beluga-p.build/Objects-normal/arm64/Beluga-primary.swiftdeps"
+  },
+  "/Users/dhoulb/Repos/beluga/app/Sources/App/BelugaApp.swift" : {
+    "const-values" : "/Users/dhoulb/Repos/beluga/app/.build/out/Intermediates.noindex/VoiceAssistant.build/Debug/Beluga-p.build/Objects-normal/arm64/BelugaApp.swiftconstvalues",
+    "dependencies" : "/Users/dhoulb/Repos/beluga/app/.build/out/Intermediates.noindex/VoiceAssistant.build/Debug/Beluga-p.build/Objects-normal/arm64/BelugaApp.d",
+    "diagnostics" : "/Users/dhoulb/Repos/beluga/app/.build/out/Intermediates.noindex/VoiceAssistant.build/Debug/Beluga-p.build/Objects-normal/arm64/BelugaApp.dia",
+    "index-unit-output-path" : "/VoiceAssistant.build/Debug/Beluga-p.build/Objects-normal/arm64/BelugaApp.o",
+    "llvm-bc" : "/Users/dhoulb/Repos/beluga/app/.build/out/Intermediates.noindex/VoiceAssistant.build/Debug/Beluga-p.build/Objects-normal/arm64/BelugaApp.bc",
+    "object" : "/Users/dhoulb/Repos/beluga/app/.build/out/Intermediates.noindex/VoiceAssistant.build/Debug/Beluga-p.build/Objects-normal/arm64/BelugaApp.o",
+    "swift-dependencies" : "/Users/dhoulb/Repos/beluga/app/.build/out/Intermediates.noindex/VoiceAssistant.build/Debug/Beluga-p.build/Objects-normal/arm64/BelugaApp.swiftdeps",
+    "swiftmodule" : "/Users/dhoulb/Repos/beluga/app/.build/out/Intermediates.noindex/VoiceAssistant.build/Debug/Beluga-p.build/Objects-normal/arm64/BelugaApp~partial.swiftmodule"
+  }
+}

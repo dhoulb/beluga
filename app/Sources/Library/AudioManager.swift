@@ -12,12 +12,9 @@ class AudioManager {
     
     /// Start recording audio
     func startRecording() -> Bool {
-        // Setup audio session
-        let audioSession = AVAudioSession.sharedInstance
+        // Note: AVAudioSession is unavailable on macOS; AVAudioRecorder
+        // interacts with the default input device directly.
         do {
-            try audioSession.setCategory(.record, mode: .default)
-            try audioSession.setActive(true)
-            
             // Setup recording
             let documentsPath = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
             let audioFileURL = documentsPath.appendingPathComponent("recording.caf")

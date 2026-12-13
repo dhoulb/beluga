@@ -48,6 +48,9 @@ struct VoiceAssistantView: View {
 struct SettingsView: View {
     @ObservedObject var model: VoiceAssistantModel
     @Environment(\.presentationMode) var presentationMode
+    /// Invoked after "Done". Used when the view is hosted outside a sheet
+    /// (e.g. in the standalone settings window opened from the menu).
+    var onDismiss: (() -> Void)? = nil
     
     var body: some View {
         NavigationView {
@@ -82,6 +85,11 @@ struct SettingsView: View {
                                     Image(systemName: "checkmark")
                                 }
                             }
+                        }
+                    }
+                    Button("Refresh models from Ollama") {
+                        Task {
+                            await model.refreshLLMEngines()
                         }
                     }
                 }
@@ -130,11 +138,35 @@ struct SettingsView: View {
                 }
             }
             .navigationTitle("Voice Assistant Settings")
-            .navigationBarItems(trailing: Button("Done") {
-                presentationMode.wrappedValue.dismiss()
-            })
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") {
+                        presentationMode.wrappedValue.dismiss()
+                        onDismiss?()
+                    }
+                }
+            }
         }
     }
+}
+
+// MARK: - Settings window presentation
+
+/// Presents the settings view in a standalone window. (A SwiftUI sheet does
+/// not present reliably from inside a `MenuBarExtra` menu, so the settings
+/// get their own window instead.)
+public func presentBelugaSettings(for model: VoiceAssistantModel) {
+    var settingsWindow: NSWindow?
+    let controller = NSHostingController(
+        rootView: SettingsView(model: model, onDismiss: { settingsWindow?.close() })
+    )
+    let window = NSWindow(contentViewController: controller)
+    window.title = "Beluga Settings"
+    window.setContentSize(NSSize(width: 420, height: 520))
+    window.isReleasedWhenClosed = false
+    settingsWindow = window
+    window.makeKeyAndOrderFront(nil)
+    NSApp.activate(ignoringOtherApps: true)
 }
 
 // MARK: - Preview

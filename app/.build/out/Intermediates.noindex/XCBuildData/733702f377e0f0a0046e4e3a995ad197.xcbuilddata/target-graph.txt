@@ -1,0 +1,10 @@
+Target dependency graph (4 targets)
+Target 'AllExcludingTests' in project 'Aggregate'
+➜ Explicit dependency on target 'Beluga-product' in project 'VoiceAssistant'
+➜ Explicit dependency on target 'VoiceAssistantLibrary-product' in project 'VoiceAssistant'
+➜ Explicit dependency on target 'VoiceAssistantLibrary' in project 'VoiceAssistant'
+Target 'VoiceAssistantLibrary-product' in project 'VoiceAssistant'
+➜ Explicit dependency on target 'VoiceAssistantLibrary' in project 'VoiceAssistant'
+Target 'Beluga-product' in project 'VoiceAssistant'
+➜ Explicit dependency on target 'VoiceAssistantLibrary' in project 'VoiceAssistant'
+Target 'VoiceAssistantLibrary' in project 'VoiceAssistant' (no dependencies)

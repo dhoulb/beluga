@@ -55,6 +55,15 @@ try {
     console.log('ℹ️ Build test completed (may not have help flag)');
   }
   
+  // Package as a launchable .app bundle (best-effort; see scripts/make-app.sh)
+  console.log('\n📦 Packaging Beluga.app bundle...');
+  try {
+    execSync('./scripts/make-app.sh', { stdio: 'inherit', cwd: currentDir });
+    console.log('✅ Beluga.app packaged at build/Beluga.app');
+  } catch (error) {
+    console.error('⚠️ App packaging failed (swift build still succeeded):', error.message);
+  }
+
   console.log('\n🎉 Voice Assistant build completed successfully!');
   console.log('\nTo run the application:');
   console.log('  ./build/debug/VoiceAssistant');
