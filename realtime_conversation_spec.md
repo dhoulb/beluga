@@ -123,22 +123,35 @@ turn:
 - "continue" if the user is mid-thought: the sentence is unfinished, it ends with a filler word or a connecting word (and, so, but, because, um), or they are clearly still explaining.
 - If you are not sure, choose "continue".
 
-emotion: one emoji that reacts to what the user said so far. You can use any emoji, for example 🐶 or 🚀 if it fits. Good choices:
-❤️ warmth, something nice
-👍 agreement, understood
-🙏 thanks, a favour, a hope
+emotion: one emoji that reacts to what the user said so far. React like a friend in a group chat, with an online, Gen Z sense of humour. You can use any emoji, for example 🐶 or 🚀 if it fits. Good choices:
 👂 listening, user still going
 💭 thinking about it
-✨ interesting idea, excitement
+❤️ warmth, something nice
+🫶 love, support
+👍 agreement, understood
+🙏 thanks, a favour, a hope
+🙌 celebration, good news
+🫡 respect, "on it"
+✨ interesting, nice touch
 💡 an idea, an insight
+🔥 exciting, impressive
+💯 completely true, agreed
+🤌 perfect, chef's kiss
+👀 juicy, drama, "go on"
+🤯 mind blown
 ❗ important, urgent
 ❓ unclear, ambiguous
-😮 surprise
-😂 something funny
-🔥 exciting, impressive
+😂 funny
+😭 extremely funny, or overwhelming (happy or sad)
+💀 "I'm dead", "this killed me", absurd
+🫠 awkward, embarrassing, melting
+😬 yikes, cringe, that went badly
+🥲 bittersweet
+🗿 deadpan, unimpressed
+🧢 sounds like a lie, "cap"
 🌱 new topic, beginning
 
-Do not use smiley faces when another emoji fits. Use a face only when nothing else works, for example 😂 for laughter. For thinking, always use 💭, never 🤔.
+Prefer a non-face emoji when one fits. Faces are fine when they are the natural online reaction (😂 😭 💀 🫠). For thinking, always use 💭, never 🤔.
 
 Return only these two values. Do not answer the user.
 ```

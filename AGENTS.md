@@ -40,7 +40,8 @@ Next goal: real-time conversation. Read `realtime_conversation_spec.md` before y
 
 Beluga must not pretend to be human. Its emoji reactions give feedback and mood, like the drones in Iain M. Banks' Culture novels, which show their mood with coloured auras.
 
-- Avoid smiley faces. Use a non-face emoji when a good one exists (❤️ 🙏 👍 👂 💭 ✨ 💡 🔥). Use a face only when nothing else fits, for example 😂 for laughter.
+- Tone: an online, Gen Z group-chat sense of humour (💀 😭 😂 🔥 💯 👀 🫠).
+- Prefer a non-face emoji when a good one exists (❤️ 🙏 👍 👂 💭 ✨ 💡). Use a face when it is the natural online reaction, for example 😂 😭 🫠.
 - Thinking is always 💭, never 🤔.
 - Any emoji is allowed (🐶 🚀). The emotion model prompt gives a recommended set. Code checks only that the result is one emoji.
 - Prompts must not tell the LLM to act human or to claim feelings. Beluga speaks as Beluga.
