@@ -97,8 +97,12 @@ public class VoiceAssistantModel: ObservableObject {
 
     private var phase: ConversationEngine.Phase = .idle
 
-    public init(defaults: UserDefaults = .standard, modelSetup: ModelSetup? = nil) {
+    /// Past turns for the History window. Local only.
+    public let history: HistoryStore
+
+    public init(defaults: UserDefaults = .standard, modelSetup: ModelSetup? = nil, history: HistoryStore? = nil) {
         self.defaults = defaults
+        self.history = history ?? HistoryStore()
         self.modelSetup = modelSetup ?? ModelSetup(defaults: defaults)
         if let code = defaults.object(forKey: Key.hotkeyCode) as? Int,
            let modifiers = defaults.object(forKey: Key.hotkeyModifiers) as? Int {
@@ -257,6 +261,12 @@ public class VoiceAssistantModel: ObservableObject {
         engine.onError = { [weak self] error in
             self?.conversationFailed(error)
         }
+        engine.onHeard = { [weak self] heard in
+            _ = self?.history.addTurn(heard: heard)
+        }
+        engine.onAnswer = { [weak self] answer in
+            self?.history.setAnswer(answer)
+        }
         return engine
     }
 
@@ -301,6 +311,7 @@ public class VoiceAssistantModel: ObservableObject {
         pipelineStatus = .error
         isListening = false
         lastErrorMessage = error.localizedDescription
+        history.setError(error.localizedDescription, heard: conversation.heardText)
         errorPresenter?(error.localizedDescription, conversation.heardText)
         showEmoji(OverlayEmoji.error, motion: .error)
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in

@@ -75,6 +75,10 @@ public final class ConversationEngine {
     public var onEmoji: ((String, OverlayMotion) -> Void)?
     /// Something went wrong; the conversation has stopped.
     public var onError: ((Error) -> Void)?
+    /// The final words of a turn, before the Brain answers (for History).
+    public var onHeard: ((String) -> Void)?
+    /// The Brain's full answer to the last heard turn (for History).
+    public var onAnswer: ((String) -> Void)?
 
     /// Called at the start of each turn to read current settings.
     public var configProvider: () -> ConversationConfig
@@ -334,6 +338,11 @@ public final class ConversationEngine {
                 return
             }
 
+            await MainActor.run {
+                guard self.generation == turnGeneration else { return }
+                self.onHeard?(finalQuestion)
+            }
+
             let messages = Self.brainMessages(question: finalQuestion, lastUser: history.0, lastAssistant: history.1)
             let pieces = early?.stream ?? stack.client.streamChat(model: stack.brain, messages: messages, system: system)
 
@@ -355,6 +364,8 @@ public final class ConversationEngine {
                         self.speak([rest], generation: turnGeneration)
                     }
                 }
+                let fullAnswer = answer
+                await MainActor.run { self.onAnswer?(fullAnswer) }
                 let currentSpeaker = await MainActor.run { self.speaker }
                 await currentSpeaker.waitUntilDone()
                 if Task.isCancelled { return }

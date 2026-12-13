@@ -139,7 +139,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
-// Menu bar extra menu: exactly these four items.
+// Menu bar extra menu: exactly these five items.
 struct MenuBarExtraMenu: View {
     @ObservedObject var model: VoiceAssistantModel
 
@@ -157,6 +157,9 @@ struct MenuBarExtraMenu: View {
         }
         Button("Settings…") {
             BelugaWindows.showSettings(for: model)
+        }
+        Button("History…") {
+            BelugaWindows.showHistory(for: model)
         }
         Divider()
         Button("Quit") {

@@ -49,6 +49,7 @@ extension ModelSetup {
 extension VoiceAssistantModel {
     /// A model with its own empty `UserDefaults` and fake runners.
     static func forTesting(defaults: UserDefaults = makeTestDefaults(), runners: [ModelRunner]? = nil) -> VoiceAssistantModel {
-        VoiceAssistantModel(defaults: defaults, modelSetup: .forTesting(defaults: defaults, runners: runners))
+        VoiceAssistantModel(defaults: defaults, modelSetup: .forTesting(defaults: defaults, runners: runners),
+                            history: HistoryStore(file: nil))
     }
 }

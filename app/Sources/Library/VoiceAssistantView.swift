@@ -448,6 +448,13 @@ public enum BelugaWindows {
         Task { await model.modelSetup.refresh() }
     }
 
+    /// Past turns: what Beluga heard and answered.
+    public static func showHistory(for model: VoiceAssistantModel) {
+        show(title: "Beluga History", size: NSSize(width: 560, height: 640)) { _ in
+            AnyView(HistoryView(history: model.history))
+        }
+    }
+
     /// Shows what went wrong, with a button that copies what Beluga heard.
     /// Each error replaces the last one.
     public static func showError(message: String, heard: String) {
