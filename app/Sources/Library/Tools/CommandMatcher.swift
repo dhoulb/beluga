@@ -213,9 +213,25 @@ public enum CommandMatcher {
     /// True if the words open with a request for Beluga to write
     /// ("can you write…", "please draft…"), after polite words only.
     static func asksToWrite(_ words: [String]) -> Bool {
-        guard let verb = words.first(where: { !politeWords.contains($0) }) else { return false }
+        var rest = Array(words.drop(while: politeWords.contains))
+        // "I want you to write…", "I'd like you to draft…": still a request
+        // to Beluga. "John, I want you to…" is not (it starts with a name).
+        for frame in requestFrames {
+            let target = spokenWords(frame)
+            if Array(rest.prefix(target.count)) == target {
+                rest = Array(rest.dropFirst(target.count).drop(while: politeWords.contains))
+                break
+            }
+        }
+        guard let verb = rest.first else { return false }
         return writeVerbs.contains(verb)
     }
+
+    /// Openings that put a request to Beluga in other words.
+    static let requestFrames = [
+        "i want you to", "i'd like you to", "i would like you to", "i need you to", "i want to get you to",
+        "i'd love you to", "can i get you to", "could i get you to"
+    ]
 
     /// How many leading words are fillers or the wake word ("hey beluga, …").
     static func leadingSkip(_ words: [String], names: [String]) -> Int {

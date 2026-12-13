@@ -73,6 +73,15 @@ final class CommandMatcherTests: XCTestCase {
         XCTAssertNil(CommandMatcher.dictationStart(in: "Write a poem about cats"))
     }
 
+    func testWriteRequestWithCopyBackGoesToTheBrain() {
+        let toBeluga = "Hey Beluga, I want you to write a note to Sandra apologising for missing the party. Copy that to my clipboard."
+        XCTAssertEqual(CommandMatcher.match(toBeluga), .none)
+        XCTAssertEqual(CommandMatcher.match("I'd like you to draft an email to Sam, copy it to my clipboard"), .none)
+        // Words to someone else are the user's own: copied as said.
+        let toJohn = "Hey John I want you to write a note over to Sandra apologising for missing the party. Copy that to my clipboard."
+        XCTAssertEqual(CommandMatcher.match(toJohn), .copyBack(source: .turn, command: "copy that to my clipboard"))
+    }
+
     func testCopyThisInsideASentenceIsNotDictation() {
         XCTAssertNil(CommandMatcher.dictationStart(in: "I want to copy this file to the server"))
         XCTAssertNil(CommandMatcher.dictationStart(in: "How do I copy this?"))
