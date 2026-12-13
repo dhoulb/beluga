@@ -995,20 +995,21 @@ extension ConversationEngine {
                 text = await Self.change(text, instruction: change, stack: stack) ?? text
             }
             guard !text.isEmpty else { return ("There was nothing to copy.", nil) }
+            let result = text
             if call.tool == .type {
                 if let block = tools.keyboard.check(app) {
-                    await MainActor.run { _ = tools.copy(text) }
-                    return ("I couldn't type it, because \(block.note), so I copied it instead.", "(\(ToolRunner.copiedNote(text)))")
+                    await MainActor.run { _ = tools.copy(result) }
+                    return ("I couldn't type it, because \(block.note), so I copied it instead.", "(\(ToolRunner.copiedNote(result)))")
                 }
-                _ = await tools.keyboard.insert(text)
+                _ = await tools.keyboard.insert(result)
                 await MainActor.run { self.onEmoji?(OverlayEmoji.done, .reaction) }
-                return (nil, "(typed \(ToolRunner.wordCount(text)) words)")
+                return (nil, "(typed \(ToolRunner.wordCount(result)) words)")
             }
             await MainActor.run {
-                _ = tools.copy(text)
+                _ = tools.copy(result)
                 self.onEmoji?(OverlayEmoji.done, .reaction)
             }
-            return (nil, "(\(ToolRunner.copiedNote(text)))")
+            return (nil, "(\(ToolRunner.copiedNote(result)))")
         }
     }
 
