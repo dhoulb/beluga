@@ -1,45 +1,141 @@
-# Agents
+# AGENTS.md
 
-This project implements a voice assistant application that functions as an ambient menubar agent for macOS. The agent operates by listening to voice input, processing it through various AI engines, and providing audio responses.
+Instructions for coding agents that work in this repository.
 
-## Core Functionality
+## Project
 
-The voice assistant acts as a persistent menubar agent that:
-- Listens for voice commands via microphone input
-- Converts speech-to-text using available STT engines
-- Processes text through LLM engines 
-- Converts responses back to speech using TTS engines
-- Provides status feedback through the menu bar interface
+Beluga is a macOS menu bar voice assistant. It records your voice, converts the speech to text (STT), sends the text to a local LLM through Ollama, and speaks the answer (TTS).
 
-## Supported Engines
+- Language: Swift 5.9, Swift Package Manager. No external dependencies.
+- Platform: macOS 13 or later (`Package.swift` sets `.macOS(.v13)`).
+- Frameworks: SwiftUI (`MenuBarExtra`), AppKit, AVFoundation, Speech.
+- LLM server: Ollama at `http://localhost:11434`.
 
-### Speech-to-Text (STT)
-- macOS built-in speech recognition (`mac_builtin`)
-- whisper_cpp (local implementation)
-- lfm3-audio (Ollama model)
+## Current state
 
-### Large Language Models (LLM)
-- ollama_llama3  
-- ollama_mistral
-- qwen3-coder:30b
+The code is in the middle of a refactor to streaming LLM output. The refactor follows `realtime_conversation_spec.md`. **The package does not compile at the moment.** Known causes:
 
-### Text-to-Speech (TTS)
-- macOS built-in speech synthesis (`mac_builtin`)
-- phonon (Ollama model)
-- lfm3-omni (Ollama model)
+- `Engines.swift`: the `LLMEngine` protocol is missing. A bare `func generateStream(...)` declaration replaced it at file scope. `OllamaLLMEngine`, `EngineFactory` and `VoiceAssistantEngine` still use `LLMEngine`.
+- `Engines.swift`: `OllamaLLMEngine.generate` calls `client.chat(...)`. That method no longer exists in `OllamaClient`.
+- `OllamaClient.streamChat`: it calls `finish(throwing:)` on a non-throwing `AsyncStream`, calls `URLSession.dataTask(withStreamedRequest:)` (not a real API), and calls the static `serverErrorMessage` as an instance method.
+- `VoiceAssistantModel.currentStatusEmoji` and `isThinking` exist but nothing sets them yet.
 
-## Agent Configuration
+Before you change other code, ask whether to finish the streaming refactor or restore the last working non-streaming `LLMEngine` (`generate(prompt:system:) async throws -> String`) and `OllamaClient.chat`.
 
-The agent can be configured through:
-- Listening state (manual or automatic)
-- Pause detection sensitivity
-- Global hotkey for activation
-- Engine selection for each component (STT, LLM, TTS)
+## Layout
 
-## Usage
+All Swift code is in `app/`. Run all commands from `app/`.
 
-1. Install the application via Xcode or Swift Package Manager
-2. Configure preferred engines in settings panel
-3. Use global hotkey or click menu bar icon to activate
-4. Speak your command
-5. Receive audio response through system speakers
+```
+AGENTS.md                      This file
+CLAUDE.md                      Imports this file for Claude Code
+README.md                      User readme (partly out of date)
+realtime_conversation_spec.md  Spec for the streaming refactor
+icon.png                       App icon source (make-app.sh makes Beluga.icns)
+menubar.png                    Menu bar icon (template image)
+app/
+  Package.swift                Targets: Beluga (exe), VoiceAssistantLibrary, VoiceAssistantTests
+  Sources/App/BelugaApp.swift  @main app, MenuBarExtra, menu UI, AppDelegate
+  Sources/Library/
+    VoiceAssistantModel.swift  ObservableObject for the UI; engine lists; settings
+    VoiceAssistantEngine.swift Pipeline: record → STT → LLM → TTS; PipelineStatus
+    Engines.swift              Engine protocols, engines, EngineFactory, VoiceEngineError
+    OllamaClient.swift         HTTP client for Ollama (/api/tags, /api/chat)
+    AudioManager.swift         AVAudioRecorder to ~/Documents/recording.caf
+    VoiceAssistantView.swift   SettingsView and presentBelugaSettings(for:)
+  Tests/VoiceAssistantTests/   XCTest unit tests
+  scripts/make-app.sh          Builds and packages build/Beluga.app
+  build.ts, package.json       Bun wrapper: clean, swift build, make-app.sh
+  BUILD_INSTRUCTIONS.md        Old build notes (partly out of date)
+  .github/workflows/build.yml  CI file. Not active (see below)
+```
+
+## Commands
+
+Run from `app/`. You need macOS with Xcode. The Speech, AVFoundation and AppKit frameworks do not exist on Linux, so you cannot build or test in a Linux container.
+
+| Task | Command |
+| --- | --- |
+| Debug build | `swift build` |
+| Release build | `swift build -c release` |
+| Run tests | `swift test` |
+| Run one test | `swift test --filter AutomaticResolverTests` |
+| Run the app (no bundle) | `swift run Beluga` |
+| Build `.app` bundle | `./scripts/make-app.sh` (output: `app/build/Beluga.app`) |
+| Bun build | `bun run build` (deletes `.build`, builds, then runs `make-app.sh`) |
+
+Notes:
+
+- `swift run` starts the app without a bundle. The menu bar shows the `mic.circle` SF Symbol, because `menubar.png` is not in `Bundle.main`. Microphone and speech prompts can fail without a bundle. Use `make-app.sh` and `open build/Beluga.app` to test permissions.
+- `make-app.sh` tries a release build first and uses debug if that fails. It ad-hoc signs the bundle. Bundle ID: `ai.beluga.app`. `LSUIElement` is true (no Dock icon).
+- `bun run test` only runs `swift build`. It does not run tests.
+
+## Architecture
+
+1. `BelugaApp` shows a `MenuBarExtra`. `MenuBarExtraMenu` owns a `VoiceAssistantModel`.
+2. "Start Listening" calls `model.startListening()` → `VoiceAssistantEngine.startListening()`. This asks for microphone access and starts `AudioManager`.
+3. "Stop Listening" calls `stopListeningAndRespond()`. The engine stops recording, then:
+   - STT: `EngineFactory.makeSTTEngine(for:)` → `transcribe(fileURL:)`.
+   - LLM: `makeLLMEngine()` → `generate(prompt:system:)` with `VoiceAssistantEngine.defaultSystemPrompt`.
+   - TTS: `EngineFactory.makeTTSEngine(for:)` → `speak(text:)`.
+4. The engine reports each step through `onStatusChange`. The model copies the status to `pipelineStatus`, `isListening` and `lastErrorMessage` on the main thread.
+
+`PipelineStatus` values: `idle`, `recording`, `transcribing`, `thinking`, `speaking`, `error`.
+
+### Engines
+
+Engine IDs are plain strings. The settings UI shows them and `EngineFactory` maps them to classes.
+
+| Kind | ID | Class | Status |
+| --- | --- | --- | --- |
+| STT | `mac_builtin` | `MacBuiltinSTTEngine` (Speech framework) | Works. Default. |
+| STT | `whisper_cpp` | `WhisperCppSTTEngine` | Stub. Throws `notImplemented`. |
+| STT | `lfm3-audio` | `Lfm3AudioSTTEngine` | Stub. Throws `notImplemented`. |
+| LLM | `Automatic` | `OllamaLLMEngine` | Default. Picks an installed model. |
+| LLM | any Ollama model name | `OllamaLLMEngine` | Uses that model. |
+| TTS | `mac_builtin` | `MacBuiltinTTSEngine` (`AVSpeechSynthesizer`) | Works. Default. |
+| TTS | `phonon` | `PhononTTSEngine` | Stub. Throws `notImplemented`. |
+| TTS | `lfm3-omni` | `Lfm3OmniTTSEngine` | Stub. Throws `notImplemented`. |
+
+Rules:
+
+- Unknown STT and TTS IDs fall back to `mac_builtin`.
+- LLM IDs: `OllamaClient.ollamaModelName(for:)` removes an `ollama_` prefix (`ollama_llama3` → `llama3`). Other names pass through.
+- `Automatic`: the engine calls `GET /api/tags`, then `EngineFactory.resolveAutomaticModel(from:)` picks the first name that contains `gemma`, else `llama`, else `qwen`, else the first model. No models → `VoiceEngineError.noModelsInstalled`.
+- `availableLLMEngines` starts as `["Automatic"]`. At launch, and from "Refresh models from Ollama" in Settings, it becomes `["Automatic"] + installed models`. If Ollama is not running, the list does not change and no error shows.
+- `llmCapabilities` still lists old IDs (`ollama_llama3`, `ollama_mistral`, `qwen3-coder:30b`). Nothing reads it.
+
+To add an engine: write a class that conforms to the protocol in `Engines.swift`, add a `case` to the `EngineFactory` method, add the ID to the `available…Engines` list in `VoiceAssistantModel`, and add a test in `PipelineTests.swift`.
+
+### Settings that do nothing yet
+
+- Hotkey: the "Set Hotkey" button is empty. There is no global hotkey.
+- Pause detection (`low`/`medium`/`high`) and listening mode (`manual`/`interactive`): the UI stores them, but the pipeline does not read them.
+- No setting persists. All values reset when the app restarts.
+- `VoiceAssistantView` is only used by its preview. The menu UI is in `BelugaApp.swift`. Settings open in a separate `NSWindow`, because a sheet does not show reliably from a `MenuBarExtra`.
+
+## Tests
+
+- Framework: XCTest. Target: `VoiceAssistantTests`. Import with `@testable import VoiceAssistantLibrary`.
+- Files:
+  - `VoiceAssistantTests.swift`: model defaults and setters.
+  - `PipelineTests.swift`: model name mapping, `EngineFactory`, model-to-pipeline sync.
+  - `AutomaticLLMTests.swift`: `resolveAutomaticModel`, `/api/tags` parsing, `Automatic` default.
+- Tests do not call Ollama, the microphone or speech services. Keep it that way. Test pure functions (`resolveAutomaticModel`, `parseModelNames`, `ollamaModelName`) and the factory.
+- `VoiceAssistantModel()` starts a background Ollama refresh. Do not assert the full `availableLLMEngines` list. Assert only its first item.
+
+## Conventions
+
+- Keep UI code in `Sources/App` or `VoiceAssistantView.swift`. Keep logic in `Sources/Library`.
+- Mark library types `public` if the app target or tests need them.
+- Use `async`/`await`. Wrap callback APIs with `withCheckedContinuation`. Resume a continuation one time only (see `SpeechRecognitionBox` and `SynthesisDelegate`).
+- Errors shown to the user are `LocalizedError` with a short, plain `errorDescription` (`VoiceEngineError`, `OllamaError`).
+- Ollama failures must never block launch or crash the app.
+- Use `// MARK: -` sections and `///` doc comments, as the existing files do.
+
+## Repository hygiene
+
+- There is no `.gitignore`. Build output is committed by mistake: `app/.build/`, `app/build/Beluga.app/` and `.DS_Store` files. Do not commit new build output. Do not edit files in those folders.
+- `app/.github/workflows/build.yml` does not run, because GitHub only reads `.github/workflows/` at the repo root. It also uses a local path (`/Users/dhoulb/...`) and the old binary name `VoiceAssistant` (the real name is `Beluga`).
+- `README.md`, `app/README.md` and `app/BUILD_INSTRUCTIONS.md` are partly out of date. They name `Sources/App/main.swift`, a `Resources/` folder and macOS 12. Trust the code and this file.
+- Do not hard-code `/Users/dhoulb/...` paths. Use paths relative to `app/`.
