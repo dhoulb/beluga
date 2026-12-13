@@ -997,10 +997,8 @@ extension ConversationEngine {
             guard !text.isEmpty else { return ("There was nothing to copy.", nil) }
             let result = text
             if call.tool == .type {
-                if let block = tools.keyboard.check(app) {
-                    await MainActor.run { _ = tools.copy(result) }
-                    return ("I couldn't type it, because \(block.note), so I copied it instead.", "(\(ToolRunner.copiedNote(result)))")
-                }
+                // No copy fallback: the user fixes the cause (such as Accessibility).
+                if let block = tools.keyboard.check(app) { return (Self.sentence(block.note), nil) }
                 _ = await tools.keyboard.insert(result)
                 await MainActor.run { self.onEmoji?(OverlayEmoji.done, .reaction) }
                 return (nil, "(typed \(ToolRunner.wordCount(result)) words)")

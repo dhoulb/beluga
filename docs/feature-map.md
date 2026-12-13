@@ -150,9 +150,9 @@ Beluga can act, not only talk. Code finds the common commands with plain phrase 
 | Dictation: "copy this…", "take a note…", "make a note…" | Built | Notch shows ✍️. Questions in the note do not end it. Ends on an end phrase ("done", "that's it"), the hotkey, Stop listening, or its own silence (2 s if the note looks finished, else 4 s), whatever "Respond after pauses" says |
 | Clean up, then copy | Built | The raw note is copied at once; the tidy version replaces it only if nothing else was copied since |
 | Read the clipboard, change it, put it back | Built | Clipboard text goes to a separate call with no tools, and is never spoken. Password-manager items are refused. Limit 20,000 characters |
-| Type at the cursor | Built | Accessibility insert, else paste and put the clipboard back. Only into the app that was in front when the turn started; never into password fields. Asks for Accessibility permission on first use |
+| Type at the cursor | Built | Accessibility insert, else paste and put the clipboard back. Only into the app that was in front when the turn started; never into password fields. Asks for Accessibility permission on first use. With Accessibility off it says so and does nothing (no copy fallback) |
 | Press keys | Built | "Press enter", "hit tab then enter", "select all", "undo". Fixed list of chords (no ⌘Q or ⌘W), at most 3 a turn, 1 in a terminal |
 | Stop listening tool: "stop listening", "end listening" | Built | Same as the menu's Stop listening |
 | Emoji tool | Built | The Brain may show one emoji |
 | "A bit more": add to or change a recent note or typed text | Planned | Next step after the Mac test. Code keeps a log of recent actions and picks the target; models only get the one line they need |
-| Edit the focused text box | Planned | Next step. Read the box with Accessibility, rewrite, select all and insert so ⌘Z works; ⌘A/⌘C fallback only in real text fields |
+| Edit the focused text box | Planned | Next step. Read the box with Accessibility, rewrite, select all and insert so ⌘Z works; no ⌘A/⌘C fallback: with Accessibility off the tool fails and Beluga says so |
