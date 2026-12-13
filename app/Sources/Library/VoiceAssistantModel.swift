@@ -31,7 +31,8 @@ public enum PipelineStatus: String {
 public class VoiceAssistantModel: ObservableObject {
     /// `UserDefaults` keys.
     enum Key {
-        static let hotkey = "hotkey"
+        static let hotkeyCode = "hotkey.keyCode"
+        static let hotkeyModifiers = "hotkey.modifiers"
         static let respondAfterPauses = "respondAfterPauses"
         static let listeningMode = "listeningMode.v2"
         static let detectEndOfTurn = "detectEndOfTurn"
@@ -45,9 +46,15 @@ public class VoiceAssistantModel: ObservableObject {
     /// Runner and model choices (the Models window).
     public let modelSetup: ModelSetup
 
-    @Published public var hotkey: String {
-        didSet { defaults.set(hotkey, forKey: Key.hotkey) }
-    }
+    /// The global hotkey. Change it with `setHotkey(_:)`.
+    @Published public private(set) var hotkey: HotKeyShortcut
+    /// Why the last hotkey change failed, shown in Settings.
+    @Published public var hotkeyError: String?
+    /// Registers a hotkey system-wide; false if it cannot (already taken).
+    /// Set by the app; nil in tests (every shortcut is accepted).
+    public var hotkeyRegistrar: ((HotKeyShortcut) -> Bool)?
+    /// Pauses the global hotkey while Settings records a new one.
+    public var onRecordingHotkey: ((Bool) -> Void)?
     /// "Respond after pauses" in seconds, 0 for Off (the default).
     @Published public var respondAfterPauses: Int {
         didSet { defaults.set(respondAfterPauses, forKey: Key.respondAfterPauses) }
@@ -90,7 +97,12 @@ public class VoiceAssistantModel: ObservableObject {
     public init(defaults: UserDefaults = .standard, modelSetup: ModelSetup? = nil) {
         self.defaults = defaults
         self.modelSetup = modelSetup ?? ModelSetup(defaults: defaults)
-        hotkey = defaults.string(forKey: Key.hotkey) ?? "Command+Shift+V"
+        if let code = defaults.object(forKey: Key.hotkeyCode) as? Int,
+           let modifiers = defaults.object(forKey: Key.hotkeyModifiers) as? Int {
+            hotkey = HotKeyShortcut(keyCode: UInt32(code), modifiers: UInt32(modifiers))
+        } else {
+            hotkey = .standard
+        }
         respondAfterPauses = defaults.integer(forKey: Key.respondAfterPauses)
         listeningMode = defaults.string(forKey: Key.listeningMode).flatMap(ListeningMode.init(rawValue:)) ?? .toggle
         detectEndOfTurn = defaults.object(forKey: Key.detectEndOfTurn) as? Bool ?? true
@@ -124,6 +136,30 @@ public class VoiceAssistantModel: ObservableObject {
     }
 
     // MARK: - Hotkey and menu
+
+    /// Changes the hotkey. Returns false (and sets `hotkeyError`) when the
+    /// shortcut has no ⌘, ⌥ or ⌃, or another app already uses it.
+    @discardableResult
+    public func setHotkey(_ shortcut: HotKeyShortcut) -> Bool {
+        guard shortcut.isValid else {
+            hotkeyError = "Use ⌘, ⌥ or ⌃ with a key."
+            return false
+        }
+        if let hotkeyRegistrar, !hotkeyRegistrar(shortcut) {
+            hotkeyError = "\(shortcut.displayString) is already in use. Try another."
+            return false
+        }
+        hotkeyError = nil
+        hotkey = shortcut
+        defaults.set(Int(shortcut.keyCode), forKey: Key.hotkeyCode)
+        defaults.set(Int(shortcut.modifiers), forKey: Key.hotkeyModifiers)
+        return true
+    }
+
+    /// Puts the hotkey back to ⇧⌘V.
+    public func resetHotkey() {
+        setHotkey(.standard)
+    }
 
     /// The hotkey went down (or the menu button was pressed).
     public func hotkeyPressed() {

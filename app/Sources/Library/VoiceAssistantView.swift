@@ -25,7 +25,7 @@ struct SettingsView: View {
                          : "Hold the hotkey while you speak, release to send.")
                         .font(.caption)
                         .foregroundColor(.secondary)
-                    LabeledContent("Hotkey", value: model.hotkey)
+                    HotKeyRecorder(model: model)
 
                     Toggle(isOn: Binding(
                         get: { model.isDetectionActive },
@@ -104,6 +104,75 @@ struct SystemPromptEditor: View {
                 .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.secondary.opacity(0.3)))
         }
         .padding(.vertical, 4)
+    }
+}
+
+// MARK: - Hotkey recorder
+
+/// Shows the hotkey; click it, then press a new combination. Esc cancels.
+struct HotKeyRecorder: View {
+    @ObservedObject var model: VoiceAssistantModel
+    @State private var isRecording = false
+    @State private var monitor: Any?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            LabeledContent("Hotkey") {
+                HStack {
+                    Button(isRecording ? "Type a shortcut…" : model.hotkey.displayString) {
+                        isRecording ? stop() : start()
+                    }
+                    .frame(minWidth: 120)
+                    Button("Reset") {
+                        stop()
+                        model.resetHotkey()
+                    }
+                    .disabled(model.hotkey == .standard && model.hotkeyError == nil)
+                }
+            }
+            if let error = model.hotkeyError {
+                Text(error)
+                    .font(.caption)
+                    .foregroundColor(.red)
+            } else if isRecording {
+                Text("Press the new shortcut with ⌘, ⌥ or ⌃. Esc cancels.")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
+        }
+        .onDisappear { stop() }
+    }
+
+    private func start() {
+        model.hotkeyError = nil
+        isRecording = true
+        model.onRecordingHotkey?(true)
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            if event.keyCode == 53 { // Esc
+                stop()
+                return nil
+            }
+            let shortcut = HotKeyShortcut(
+                keyCode: UInt32(event.keyCode),
+                modifiers: HotKeyShortcut.carbonModifiers(from: event.modifierFlags)
+            )
+            guard shortcut.isValid else {
+                model.hotkeyError = "Use ⌘, ⌥ or ⌃ with a key."
+                return nil
+            }
+            stop()
+            model.setHotkey(shortcut)
+            return nil
+        }
+    }
+
+    private func stop() {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+        if isRecording {
+            isRecording = false
+            model.onRecordingHotkey?(false)
+        }
     }
 }
 

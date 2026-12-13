@@ -10,7 +10,7 @@ final class VoiceAssistantTests: XCTestCase {
         XCTAssertEqual(model.listeningMode, .toggle)
         XCTAssertTrue(model.detectEndOfTurn)
         XCTAssertEqual(model.respondAfterPauses, 0, "Respond after pauses is Off by default")
-        XCTAssertEqual(model.hotkey, "Command+Shift+V")
+        XCTAssertEqual(model.hotkey, .standard)
         XCTAssertEqual(model.mainSystemPrompt, SystemPrompts.main)
         XCTAssertEqual(model.emotionSystemPrompt, SystemPrompts.emotion)
     }

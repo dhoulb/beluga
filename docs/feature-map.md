@@ -4,7 +4,7 @@ The intended features of Beluga, and the status of each. Keep this file true: wh
 
 Status values: **Working** (checked on a Mac), **Built** (compiles and unit tests pass, not yet checked by real use), **Stub** (shows in the UI, does nothing yet), **Planned** (agreed, no code yet).
 
-Last checked: 2026-12-13. The app builds and all 65 unit tests pass. The Models window, Settings and the notch overlay were checked with `--snapshot`. A real spoken conversation has not been tested yet.
+Last checked: 2026-12-13. The app builds and all 69 unit tests pass. The Models window, Settings and the notch overlay were checked with `--snapshot`. A real spoken conversation has not been tested yet.
 
 ## Principles
 
@@ -29,7 +29,7 @@ Last checked: 2026-12-13. The app builds and all 65 unit tests pass. The Models 
 | Menu shows the current reaction emoji and last error | Built | |
 | Works with no runner installed | Built | Errors show in the menu and the Models window, never crash |
 | `.app` bundle with icon, ad-hoc signed | Working | `scripts/make-app.sh` |
-| Global hotkey Cmd+Shift+V | Built | Carbon hotkey, press and release, no Accessibility permission. Not yet changeable |
+| Global hotkey, ⇧⌘V by default | Built | Carbon hotkey, press and release, no Accessibility permission |
 | `--snapshot` UI screenshots | Working | Settings, Models (both runners) and the notch states to PNG |
 
 ## Listening modes
@@ -39,11 +39,11 @@ Last checked: 2026-12-13. The app builds and all 65 unit tests pass. The Models 
 | Toggle: press the hotkey to start, press again to send | Built | Default |
 | Push to talk: hold the hotkey, release to send | Built | A release before the microphone is ready still sends |
 | Sending skips the emotion model and goes straight to the Brain | Built | |
-| Hotkey (or "Interrupt") while Beluga thinks or speaks stops it and listens | Built | All modes |
+| Hotkey while Beluga thinks or speaks stops it and listens | Built | All modes |
 | "Respond automatically" | Built | The emotion model ends the turn when it hears a question or request. Needs an Emotion model; greyed out with "Choose an Emotion model to use this." when Emotion is None |
 | "Respond after pauses": Off (default), 4, 8 or 12 sec | Built | Backup end of turn after that much silence, with or without the emotion model |
 | A turn ended by the hotkey or Stop listening stops after the answer | Built | Only turns that ended by themselves keep a Toggle conversation going |
-| Detection off: no emotion model calls at all | Built | Only the hotkey or menu ends the turn |
+| Respond automatically off: no emotion model calls at all | Built | Only the hotkey, Stop listening or Respond after pauses ends the turn |
 
 ## Conversation
 
@@ -121,4 +121,4 @@ Last checked: 2026-12-13. The app builds and all 65 unit tests pass. The Models 
 | Listening mode, hotkey, Respond automatically, Respond after pauses | Working | Checked with `--snapshot` |
 | Editable system instruction per model, with Reset | Built | Defaults in `SystemPrompts.swift` |
 | All settings saved between launches | Built | `UserDefaults` |
-| Change the hotkey | Planned | Fixed at Cmd+Shift+V for now |
+| Change the hotkey: shortcut recorder in Settings, Reset to ⇧⌘V, "already in use" error | Built | Checked with `--snapshot`; needs ⌘, ⌥ or ⌃; re-registers at once and is saved |

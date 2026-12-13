@@ -54,10 +54,17 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         notchOverlay = NotchOverlayController(model: model)
-        hotKey = GlobalHotKey(
+        let hotKey = GlobalHotKey(
+            keyCode: model.hotkey.keyCode,
+            modifiers: model.hotkey.modifiers,
             onPress: { [weak self] in self?.hotKeyPressed() },
             onRelease: { [weak self] in self?.model.hotkeyReleased() }
         )
+        self.hotKey = hotKey
+        model.hotkeyRegistrar = { [weak hotKey] shortcut in hotKey?.change(to: shortcut) ?? false }
+        model.onRecordingHotkey = { [weak hotKey] recording in
+            if recording { hotKey?.suspend() } else { hotKey?.resume() }
+        }
         // First run: if Beluga cannot talk yet, show the Models window.
         Task { @MainActor in
             await model.modelSetup.pickReadyRunnerIfUnchosen()

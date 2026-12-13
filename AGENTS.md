@@ -26,7 +26,7 @@ Core requirements:
 - Menu, exactly: Start listening / Stop listening, Models…, Settings…, Quit. No model picking, no status lines. Start listening with incomplete setup opens the Models window.
 - **Models window**: Runner (llama.cpp or Ollama, with Install), then one model for each role: Listening, Emotion, Brain, Voice. Each list shows a short catalog of good models (always listed, with a Download button when missing) plus every other suitable installed model. Downloaded models say "(local, downloaded)" and have a Delete button (with a confirmation). Every option that works offline says "(local)". No "(recommended)" labels: the default selection is enough.
 - **Settings window**: listening mode, hotkey, "Respond automatically", "Respond after pauses", system instructions.
-- Global hotkey Cmd+Shift+V. Two listening modes on the same hotkey: **Toggle** (press to start, press again to send) and **Push to talk** (hold, release to send). Sending skips the emotion model and goes straight to the Brain.
+- Global hotkey, ⇧⌘V by default and editable in Settings. Two listening modes on the same hotkey: **Toggle** (press to start, press again to send) and **Push to talk** (hold, release to send). Sending skips the emotion model and goes straight to the Brain.
 - **Respond automatically** (`detectEndOfTurn`, needs an Emotion model): on each short pause the emotion model reacts and ends the turn when it hears a question or request. Off: the emotion model is never called.
 - **Respond after pauses**: Off (default), 4, 8 or 12 sec. A backup: after that much silence the turn ends anyway, with or without the emotion model.
 - The hotkey ends listening on key down (Toggle) or key up (Push to talk) and goes straight to the Brain. A turn ended by the hotkey or Stop listening stops after the answer; a Toggle conversation whose turns end by themselves keeps listening after each answer.
@@ -77,6 +77,7 @@ app/
     EmotionModel.swift         Emotion model JSON schema, parsing, emoji check
     SystemPrompts.swift        Default system instructions; overlay emojis
     VoiceEngineError.swift     Permission and microphone errors
+    HotKeyShortcut.swift       Hotkey key code and modifiers, validity, display string (⇧⌘V)
     OllamaClient.swift         Ollama's own API: /api/tags, /api/show (capabilities, voices), /api/pull
     VoiceAssistantView.swift   SettingsView, ModelsView, BelugaWindows (opens and reuses the windows)
     Runners/
@@ -166,7 +167,7 @@ Main thread rule: `ConversationEngine`, `LiveTranscriber`, the speakers and `Mod
 - All settings persist in `UserDefaults` (keys in `VoiceAssistantModel.Key` and `ModelSetup.Key`).
 - "Respond automatically" is stored as the user set it (`detectEndOfTurn`). "Respond after pauses" is `respondAfterPauses` in seconds (0 = Off). `isDetectionActive` is false while Emotion is None; the toggle is then greyed out with "Choose an Emotion model to use this."
 - System instructions: one editable box per model, defaults in `SystemPrompts`. "Reset to default" restores them.
-- The hotkey is fixed at Cmd+Shift+V for now (shown in Settings).
+- The hotkey is editable: `HotKeyRecorder` in Settings (click, press a combination with ⌘, ⌥ or ⌃; Esc cancels; Reset puts back ⇧⌘V). `VoiceAssistantModel.setHotkey` checks it and calls `hotkeyRegistrar`, which the app wires to `GlobalHotKey.change(to:)`; when `RegisterEventHotKey` fails the old shortcut stays and Settings shows "… is already in use". Saved as `hotkey.keyCode` and `hotkey.modifiers` (Carbon values). `HotKeyShortcut.displayString` uses the standard order ⌃⌥⇧⌘.
 - `BelugaWindows` makes each window once and reuses it, because a sheet does not show reliably from a `MenuBarExtra`. Both windows are one grouped `Form`. Do not wrap them in `NavigationView`: on macOS that makes a thin sidebar column.
 
 ## Tests
@@ -177,6 +178,7 @@ Main thread rule: `ConversationEngine`, `LiveTranscriber`, the speakers and `Mod
   - `RunnerTests.swift`: `/v1` request bodies and reply parsing, Ollama tags/show/pull parsing, capability rules, llama.cpp model list, PATH search, release asset picking, default runner.
   - `ModelCatalogTests.swift`: catalog models always listed, labels, delete, choices per role, matching, Hugging Face URLs, `ModelSetup` selections and persistence per runner, `makeStack()`.
   - `ConversationTests.swift`: emotion parsing and emoji check, `PauseDetector`, `SentenceSplitter`, prompts.
+  - `HotKeyTests.swift`: hotkey display string, modifier encoding, validity, persistence, "already in use".
   - `BuiltInModelTests.swift`: built-ins always listed, labels, Kokoro and Mac voice names, voice options per provider, speed, speech body, whisper.cpp arguments and output, llama.cpp version check.
   - `TestHelpers.swift`: `FakeRunner`, `makeTestDefaults()`, `ModelSetup.forTesting()`, `VoiceAssistantModel.forTesting()`. Always use them in tests.
 - Tests never start a runner or use the network, the microphone or speech services. Keep it that way: use `FakeRunner`, and test pure functions (`EmotionModel`, `PauseDetector`, `SentenceSplitter`, `ModelCatalog`, the `parse…` functions).
