@@ -11,6 +11,39 @@ Beluga is a macOS menu bar voice assistant. It records your voice, converts the 
 - Frameworks: SwiftUI (`MenuBarExtra`), AppKit, AVFoundation, Speech.
 - LLM server: Ollama at `http://localhost:11434`.
 
+## Purpose and requirements
+
+Beluga is a private voice assistant. You talk to it and it answers out loud. All AI runs locally (Ollama). No data goes to the cloud. The goal is a natural pace of conversation, not "talk, stop, wait".
+
+Core requirements:
+
+- Menu bar app only (no Dock icon). The icon shows the state: grey = idle, green = listening, other icons while it works.
+- Pipeline: record → speech to text → local LLM → speak a short, spoken-style answer.
+- Each step has a selectable engine in Settings. The LLM default is `Automatic`, which needs no setup.
+- The app must start and work without Ollama. Ollama errors must never crash or block it.
+
+Not built yet:
+
+- Global hotkey to start and stop listening (default Cmd+Shift+V).
+- Pause detection sensitivity and manual or interactive listening mode.
+- Settings that persist after a restart.
+
+Next goal: real-time conversation (see `realtime_conversation_spec.md`):
+
+- Transcribe while the user speaks.
+- While the user is mid-thought, Beluga shows a silent emoji reaction in the menu. It does not speak.
+- Beluga speaks a full answer only when the user has finished.
+- After a long silence, Beluga shows a "processing" emoji so it does not seem frozen.
+
+### Beluga is not human
+
+Beluga must not pretend to be human. Its reactions give feedback and mood, like the drones in Iain M. Banks' Culture novels, which show their mood with coloured auras.
+
+- Use abstract emojis only: colours, shapes, symbols, weather and nature. Examples: 🟢 🔵 🟣 🟡 🟠 ⚪ ✨ 💫 🌀 〰️ 💭 ❔ ❕ 🌊 🌱 ⚡.
+- Do not use face emojis (😀 🤔 😂 🫠), people or gestures (👍 🙏 👋), or body parts (👂 👀).
+- Keep the allowed set in one place in code, and reject or replace any emoji the LLM returns that is not in it.
+- Prompts must not tell the LLM to act human or to claim feelings. Beluga speaks as Beluga.
+
 ## Current state
 
 The code is in the middle of a refactor to streaming LLM output. The refactor follows `realtime_conversation_spec.md`. **The package does not compile at the moment.** Known causes:
