@@ -146,6 +146,57 @@ $ICON_KEY</dict>
 </plist>
 EOF
 
+# ------------------------------------------------------ 4b. whisper.cpp
+# Parakeet and Whisper run in whisper.cpp's command-line tools. Beluga carries
+# its own copy in Contents/Helpers/whisper (no dot in the name, or codesign
+# takes the folder for a bundle; licences in Contents/Resources/Licenses), so users need no Homebrew.
+# The copy comes from the Homebrew install on this Mac (`brew install
+# whisper-cpp`) and is pinned in the app: a release only changes it when this
+# version changes. Library paths are rewritten to point inside the bundle.
+WHISPER_CPP_VERSION="1.9.6"
+HELPERS="$CONTENTS/Helpers/whisper"
+LICENSES="$CONTENTS/Resources/Licenses"
+WHISPER_PREFIX="$(brew --prefix whisper-cpp 2>/dev/null || true)"
+GGML_PREFIX="$(brew --prefix ggml 2>/dev/null || true)"
+OMP_PREFIX="$(brew --prefix libomp 2>/dev/null || true)"
+if [ -x "$WHISPER_PREFIX/bin/parakeet-cli" ] && [ -d "$GGML_PREFIX/libexec" ]; then
+  FOUND_VERSION="$(basename "$(readlink -f "$WHISPER_PREFIX/lib/libwhisper.dylib")" | sed 's/libwhisper\.\(.*\)\.dylib/\1/')"
+  echo "==> [4b] Bundling whisper.cpp $FOUND_VERSION ..."
+  if [ "$FOUND_VERSION" != "$WHISPER_CPP_VERSION" ]; then
+    echo "    Note: expected $WHISPER_CPP_VERSION. Test Parakeet and Whisper, then update WHISPER_CPP_VERSION."
+  fi
+  rm -rf "$HELPERS" "$LICENSES"
+  mkdir -p "$HELPERS" "$LICENSES"
+  cp "$WHISPER_PREFIX/bin/whisper-cli" "$WHISPER_PREFIX/bin/parakeet-cli" "$HELPERS/"
+  cp "$WHISPER_PREFIX/lib/libwhisper.1.dylib" "$WHISPER_PREFIX/lib/libparakeet.1.dylib" "$HELPERS/"
+  cp "$GGML_PREFIX/lib/libggml.1.dylib" "$GGML_PREFIX/lib/libggml-base.1.dylib" "$HELPERS/"
+  # ggml loads its CPU and Metal backends from the tool's own folder.
+  cp "$GGML_PREFIX"/libexec/libggml-*.so "$HELPERS/"
+  cp "$OMP_PREFIX/lib/libomp.dylib" "$HELPERS/"
+  cp "$WHISPER_PREFIX/LICENSE" "$LICENSES/whisper.cpp.txt"
+  cp "$GGML_PREFIX/LICENSE" "$LICENSES/ggml.txt"
+  cp "$OMP_PREFIX/LICENSE.TXT" "$LICENSES/libomp.txt"
+  chmod u+w "$HELPERS"/*
+  # ggml looks for its backends in Homebrew's folder first (a path built into
+  # libggml), then next to the tool. Blank out that path (same length) so the
+  # bundled backends are always used, even with another ggml in Homebrew.
+  perl -pi -e 's{(/opt/homebrew/Cellar/ggml/[0-9.]+/libexec)}{"/dev/null/" . ("x" x (length($1) - 10))}ge' "$HELPERS/libggml.1.dylib"
+  for file in "$HELPERS"/*-cli "$HELPERS"/*.dylib "$HELPERS"/*.so; do
+    name="$(basename "$file")"
+    case "$name" in *.dylib) install_name_tool -id "@rpath/$name" "$file" 2>/dev/null ;; esac
+    # Every non-system library becomes @rpath/<name>, found next to the file.
+    otool -L "$file" | tail -n +2 | awk '{print $1}' | grep -v '^/usr/lib\|^/System' | while read -r dep; do
+      install_name_tool -change "$dep" "@rpath/$(basename "$dep")" "$file" 2>/dev/null
+    done
+    otool -l "$file" | awk '/LC_RPATH/{getline; getline; print $2}' | while read -r rpath; do
+      install_name_tool -delete_rpath "$rpath" "$file" 2>/dev/null
+    done
+    install_name_tool -add_rpath "@loader_path" "$file" 2>/dev/null
+  done
+else
+  echo "==> [4b] whisper.cpp not found (brew install whisper-cpp): Parakeet and Whisper will use the system's copy, if any."
+fi
+
 # ------------------------------------------------------ 5. sign + verify
 # A stable identity keeps macOS's microphone and speech permissions across
 # rebuilds; ad-hoc signing changes the signature every build, so macOS asks
@@ -155,6 +206,12 @@ SIGN_IDENTITY="${BELUGA_SIGN_IDENTITY:-}"
 if [ -z "$SIGN_IDENTITY" ]; then
   SIGN_IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null \
     | sed -n 's/.*"\(Apple Development: .*\)"$/\1/p' | head -1)"
+fi
+# Nested code first: loose tools and libraries are not signed by --deep.
+if [ -d "$HELPERS" ]; then
+  for file in "$HELPERS"/*-cli "$HELPERS"/*.dylib "$HELPERS"/*.so; do
+    codesign --force --sign "${SIGN_IDENTITY:--}" "$file"
+  done
 fi
 if [ -n "$SIGN_IDENTITY" ]; then
   echo "==> [5/5] Signing with \"$SIGN_IDENTITY\" and verifying ..."

@@ -191,14 +191,23 @@ public enum VoiceSpeed {
 /// turn starts the tool, which loads the model (well under a second on
 /// Apple silicon) and prints the text.
 public enum WhisperCpp {
-    /// Where Homebrew and others put the tools.
-    public static func candidatePaths(tool: String, environmentPath: String?) -> [String] {
-        var paths = ["/opt/homebrew/bin/\(tool)", "/usr/local/bin/\(tool)"]
+    /// Beluga's own copy first (`Contents/Helpers/whisper`, added by
+    /// make-app.sh), then where Homebrew and others put the tools.
+    public static func candidatePaths(tool: String, environmentPath: String?, bundledFolder: URL? = bundledFolder) -> [String] {
+        var paths: [String] = []
+        if let bundledFolder { paths.append(bundledFolder.appendingPathComponent(tool).path) }
+        paths += ["/opt/homebrew/bin/\(tool)", "/usr/local/bin/\(tool)"]
         for folder in (environmentPath ?? "").split(separator: ":") {
             let path = "\(folder)/\(tool)"
             if !paths.contains(path) { paths.append(path) }
         }
         return paths
+    }
+
+    /// The copy of whisper.cpp inside Beluga.app, if any.
+    public static var bundledFolder: URL? {
+        let folder = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/whisper")
+        return FileManager.default.fileExists(atPath: folder.path) ? folder : nil
     }
 
     public static func toolName(for engine: BuiltInEngine) -> String? {

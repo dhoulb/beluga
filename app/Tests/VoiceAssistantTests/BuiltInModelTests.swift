@@ -83,6 +83,9 @@ final class BuiltInModelTests: XCTestCase {
         XCTAssertEqual(WhisperCpp.parseOutput("read_audio_data: reading\n Hey Beluga, hi.\n\n Second line \n"), "Hey Beluga, hi. Second line")
         XCTAssertEqual(WhisperCpp.toolName(for: .parakeet), "parakeet-cli")
         XCTAssertEqual(WhisperCpp.candidatePaths(tool: "whisper-cli", environmentPath: "/x:/opt/homebrew/bin").last, "/x/whisper-cli")
+        let bundled = WhisperCpp.candidatePaths(tool: "parakeet-cli", environmentPath: nil, bundledFolder: URL(fileURLWithPath: "/B.app/Contents/Helpers/whisper"))
+        XCTAssertEqual(bundled.first, "/B.app/Contents/Helpers/whisper/parakeet-cli", "Beluga's own copy comes first")
+        XCTAssertEqual(bundled[1], "/opt/homebrew/bin/parakeet-cli")
     }
 
     func testLlamaCppVersionForKokoro() {

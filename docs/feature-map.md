@@ -111,7 +111,7 @@ Last checked: 2026-12-13. The app builds and all 77 unit tests pass. The Models 
 | "OpenAI and other cloud services, coming soon (needs internet)" | Stub | Shown, not selectable |
 | Banner until a runner and Brain are installed | Working | Checked with `--snapshot` |
 | Listening: Mac speech recognition (local), or a speech model | Built | Ollama models with the `audio` capability; llama.cpp by name. Default download Gemma 4 E2B |
-| Listening: Parakeet, Whisper Large v3 Turbo, Whisper Small (English), always listed whatever the runner | Built | Run by whisper.cpp (`parakeet-cli`, `whisper-cli`, Homebrew `whisper-cpp`); weights downloaded on demand into `Beluga/speech/`. CLI checked on this Mac: Parakeet 0.3 to 0.6 s, Whisper Turbo 0.8 to 1.1 s per clip including load. Not yet used in a real conversation |
+| Listening: Parakeet, Whisper Large v3 Turbo, Whisper Small (English), always listed whatever the runner | Built | Run by whisper.cpp (`parakeet-cli`, `whisper-cli`) bundled in Beluga.app (pinned 1.9.6, about 11 MB; checked working with Homebrew blocked); weights downloaded on demand into `Beluga/speech/`. CLI checked on this Mac: Parakeet 0.3 to 0.6 s, Whisper Turbo 0.8 to 1.1 s per clip including load. Not yet used in a real conversation |
 | Emotion: None or a chat model | Built | Catalog of 5 to 6 small models (Gemma 3 1B default), always listed, plus other installed chat models |
 | Brain: any chat model | Working | Catalog of 8 to 9 models (Gemma 4 default), always listed, plus other installed chat models; shows Downloaded with Ollama on this Mac |
 | Voice: Provider (Mac voice, Kokoro, runner voice models such as Phonon) | Built | Checked with `--snapshot` |
