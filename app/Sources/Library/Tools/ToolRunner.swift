@@ -30,8 +30,11 @@ public enum TurnPlan: Equatable {
             let end = CommandMatcher.dictationEnd(in: text)
             return .note(kind, text: CommandStripper.note(from: text, start: command, end: end))
         case .copyBack(let source, let command):
-            if source == .last { return .copyBack(source: .last, text: lastAnswer ?? "") }
-            return .copyBack(source: .turn, text: CommandStripper.strip(command, from: text) ?? "")
+            let cleaning = CommandMatcher.isCleanUpBack(command)
+            let copied = source == .last ? (lastAnswer ?? "") : (CommandStripper.strip(command, from: text) ?? "")
+            // "…tidy all that up and copy it": copied at once, then cleaned up.
+            if cleaning { return .note(.cleanUp, text: copied) }
+            return .copyBack(source: source, text: copied)
         case .stop:
             return .stop
         case .keys(let chords, _):

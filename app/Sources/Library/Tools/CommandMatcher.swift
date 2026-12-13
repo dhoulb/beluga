@@ -113,8 +113,23 @@ public enum CommandMatcher {
         ("copy it to my clipboard", .turn),
         ("copy all of that", .turn),
         ("copy all that", .turn),
-        ("copy everything i said", .turn)
+        ("copy everything i said", .turn),
+        ("copy it", .turn)
     ]
+
+    /// Clean-up phrases just before a copy back ("…tidy all that up and copy
+    /// it to my clipboard"): the text is cleaned up, then copied.
+    static let cleanUpBacks = [
+        "tidy all of that up", "tidy all that up", "tidy that up", "tidy it up", "tidy this up", "tidy up",
+        "clean all of that up", "clean all that up", "clean that up", "clean it up", "clean this up", "clean up",
+        "format it nicely", "format that nicely", "format all that nicely"
+    ]
+
+    /// True if a copy-back command starts with a clean-up phrase.
+    public static func isCleanUpBack(_ command: String) -> Bool {
+        let words = spokenWords(command)
+        return cleanUpBacks.contains { Array(words.prefix(spokenWords($0).count)) == spokenWords($0) }
+    }
 
     /// Phrases that stop listening when they are the whole turn, or end it.
     static let stops = [
@@ -195,11 +210,24 @@ public enum CommandMatcher {
             // "Write a note to Sandra…, copy it": Beluga must write the text
             // first, so the Brain answers (with the tool hint). "Hey John, I
             // want you to write…, copy that" is the user's own words: copied.
-            if asksToWrite(Array(rest.dropLast(target.count))) { return .none }
+            var before = Array(rest.dropLast(target.count))
+            if asksToWrite(before) { return .none }
+            var command = phrase
+            // "…tidy all that up and copy it": the command grows to include the clean-up.
+            if let last = before.last, ["and", "then"].contains(last) { before.removeLast() }
+            if let last = before.last, ["and", "then"].contains(last) { before.removeLast() }
+            for cleanUp in cleanUpBacks {
+                let words = spokenWords(cleanUp)
+                if before.count >= words.count, Array(before.suffix(words.count)) == words {
+                    command = Array(rest.suffix(rest.count - before.count + words.count)).joined(separator: " ")
+                    before.removeLast(words.count)
+                    break
+                }
+            }
             // "Copy all of that" with nothing before it copies nothing this
             // turn: leave it to the Brain (it may mean the last answer).
-            if source == .turn, rest.count == target.count { return .copyBack(source: .last, command: phrase) }
-            return .copyBack(source: source, command: phrase)
+            if source == .turn, before.isEmpty { return .copyBack(source: .last, command: command) }
+            return .copyBack(source: source, command: command)
         }
         if let keys = KeyChord.spokenKeys(rest) {
             return .keys(keys.chords, command: keys.command)

@@ -112,6 +112,16 @@ final class CommandMatcherTests: XCTestCase {
                                        dictation: nil, lastAnswer: nil), .answer(hint: true))
     }
 
+    func testCleanUpBeforeCopyBack() {
+        let text = "So the meeting is um moved to Thursday and uh bring the slides, tidy all that up and copy it to my clipboard"
+        XCTAssertEqual(CommandMatcher.match(text),
+                       .copyBack(source: .turn, command: "tidy all that up and copy it to my clipboard"))
+        XCTAssertEqual(TurnPlan.decide(final: text, dictation: nil, lastAnswer: nil),
+                       .note(.cleanUp, text: "So the meeting is um moved to Thursday and uh bring the slides"))
+        XCTAssertEqual(TurnPlan.decide(final: "Clean that up and copy it", dictation: nil, lastAnswer: "Paris is the capital."),
+                       .note(.cleanUp, text: "Paris is the capital."))
+    }
+
     func testStop() {
         XCTAssertEqual(CommandMatcher.match("Stop listening"), .stop(command: "stop listening"))
         XCTAssertEqual(CommandMatcher.match("Beluga, stop listening"), .stop(command: "stop listening"))
