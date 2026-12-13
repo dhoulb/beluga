@@ -107,6 +107,7 @@ struct SystemPromptEditor: View {
 struct ModelsView: View {
     @ObservedObject var setup: ModelSetup
     var onDismiss: (() -> Void)? = nil
+    @State private var pendingDelete: ModelChoice?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -151,6 +152,16 @@ struct ModelsView: View {
             .padding(12)
         }
         .frame(minWidth: 520, minHeight: 600)
+        .alert(
+            "Delete \(pendingDelete?.label.replacingOccurrences(of: " (local, downloaded)", with: "") ?? "model")?",
+            isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
+            presenting: pendingDelete
+        ) { choice in
+            Button("Delete", role: .destructive) { setup.delete(choice) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("This removes the model from your Mac. You can download it again later.")
+        }
     }
 
     // MARK: Runner
@@ -158,7 +169,7 @@ struct ModelsView: View {
     private var runnerSection: some View {
         Section {
             Picker("Runner", selection: $setup.runnerKind) {
-                Text("llama.cpp (local, recommended)").tag(RunnerKind.llamaCpp)
+                Text("llama.cpp (local)").tag(RunnerKind.llamaCpp)
                 Text("Ollama (local)").tag(RunnerKind.ollama)
             }
             .pickerStyle(.radioGroup)
@@ -213,7 +224,15 @@ struct ModelsView: View {
                     }
                 }
             } else if let selected, selected.catalog != nil || !isFixed(selected) {
-                Label("Installed", systemImage: "checkmark.circle.fill").foregroundColor(.green)
+                HStack {
+                    Label("Downloaded", systemImage: "checkmark.circle.fill").foregroundColor(.green)
+                    Spacer()
+                    if let transfer = setup.transfers[selected.id] {
+                        TransferView(progress: transfer)
+                    } else if setup.canDelete(selected) {
+                        Button("Delete", role: .destructive) { pendingDelete = selected }
+                    }
+                }
             }
             if role == .voice {
                 if !setup.availableVoices.isEmpty {

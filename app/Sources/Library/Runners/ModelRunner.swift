@@ -77,6 +77,10 @@ public protocol ModelRunner: AnyObject {
     func listModels() async throws -> [RunnerModel]
     /// Downloads a catalog model into the runner.
     func download(_ model: CatalogModel, progress: @escaping (TransferProgress) -> Void) async throws
+    /// True if Beluga can delete this installed model.
+    func canDelete(modelID: String) -> Bool
+    /// Deletes an installed model from the runner.
+    func delete(modelID: String) async throws
     /// Stops anything Beluga started (llama.cpp server). Called at quit.
     func shutdown()
 }

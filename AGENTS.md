@@ -23,7 +23,7 @@ Core requirements:
 
 - Menu bar app only (no Dock icon). The icon shows the state: grey = ready, orange = needs setup, green = listening, other icons while it works.
 - Menu: Start Listening / Done Talking / Interrupt, End Conversation, "Models…", "Settings…", Quit. No model picking in the menu.
-- **Models window**: Runner (llama.cpp or Ollama, with Install), then one model for each role: Listening, Emotion, Brain, Voice. The recommended model is always in each list, with a Download button when it is missing. Every option that works offline says "(local)".
+- **Models window**: Runner (llama.cpp or Ollama, with Install), then one model for each role: Listening, Emotion, Brain, Voice. Each list shows a short catalog of good models (always listed, with a Download button when missing) plus every other suitable installed model. Downloaded models say "(local, downloaded)" and have a Delete button (with a confirmation). Every option that works offline says "(local)". No "(recommended)" labels: the default selection is enough.
 - **Settings window**: listening mode, hotkey, "Detect when to respond", pause detection, system instructions.
 - Global hotkey Cmd+Shift+V. Two listening modes on the same hotkey: **Toggle** (press to start, press again to send) and **Push to talk** (hold, release to send). Sending skips the emotion model and goes straight to the Brain.
 - **Detect when to respond** (needs an Emotion model): the emotion model reacts and can end the turn, long silences end the turn, and a toggle conversation keeps listening after each answer. Off: the emotion model is never called; only the hotkey or the menu ends the turn.
@@ -81,7 +81,7 @@ app/
       ModelRunner.swift        RunnerKind, RunnerModel, ModelCapability, ModelRunner protocol, ModelClassifier
       LlamaCppRunner.swift     Finds and starts llama-server, lists and downloads GGUF models; LlamaCppInstaller; FileDownloader
       OllamaRunner.swift       Finds or opens Ollama, lists models with capabilities and voices, pulls models
-      ModelCatalog.swift       ModelRole, recommended models per runner, picker choices
+      ModelCatalog.swift       ModelRole, the catalog of models per role and runner, picker choices
       ModelSetup.swift         Models window state: runner, selections, downloads, readiness, makeStack()
   Tests/VoiceAssistantTests/   XCTest unit tests
   scripts/make-app.sh          Builds and packages build/Beluga.app
@@ -121,10 +121,11 @@ Notes:
 ### Runners and models
 
 - `ModelRunner` has two implementations. Both give an `OpenAICompatibleClient` for chat, transcription and speech.
-  - `LlamaCppRunner` finds `llama-server` (Homebrew, /usr/local, PATH, then Beluga's own install). `ensureRunning()` starts it in router mode (`--models-dir`, free port) and owns the process; `shutdown()` stops it at quit. Models come from `GET /v1/models`. llama.cpp only knows a model's abilities after loading it, so `ModelClassifier.llamaCppCapabilities` decides by name and hides models it cannot run (Parakeet fails with "unknown model architecture"). A download fetches the GGUF files (plus the `mmproj` file, which adds audio input) from Hugging Face into `models/<id>/`, then restarts the server.
-  - `OllamaRunner` uses the Ollama app's server and opens the app if it is not running. Capabilities and TTS voices come from `/api/show` (`completion` → chat, `audio` → transcription, `speech` → voice). Downloads use `/api/pull`.
+  - `LlamaCppRunner` finds `llama-server` (Homebrew, /usr/local, PATH, then Beluga's own install). `ensureRunning()` starts it in router mode (`--models-dir`, free port) and owns the process; `shutdown()` stops it at quit. Models come from `GET /v1/models`. llama.cpp only knows a model's abilities after loading it, so `ModelClassifier.llamaCppCapabilities` decides by name and hides models it cannot run (Parakeet fails with "unknown model architecture"). A download fetches the GGUF files (plus the `mmproj` file, which adds audio input) from Hugging Face into `models/<id>/`, then restarts the server. Delete unloads the model, removes `models/<id>/` and restarts the server; models in the shared Hugging Face cache are never deleted.
+  - `OllamaRunner` uses the Ollama app's server and opens the app if it is not running. Capabilities and TTS voices come from `/api/show` (`completion` → chat, `audio` → transcription, `speech` → voice). Downloads use `/api/pull`, deletes use `DELETE /api/delete`.
   - `LlamaCppInstaller` installs llama.cpp from the newest GitHub release that has a `…-bin-macos-arm64.tar.gz` asset (the release tagged "latest" has none). Beluga does not install Ollama: Install opens ollama.com/download.
-- `ModelCatalog` has the recommended model per role and runner:
+- Downloads and deletes run in `ModelSetup` (owned by the app), not the window. Closing the Models window does not stop them; reopening it shows their progress. Quitting Beluga stops a download (the `.partial` folder is left behind and the next download starts again).
+- `ModelCatalog.options(for:runner:)` lists the catalog models per role, default first. Emotion: small models (Gemma 3 1B and 270M, Qwen 3 0.6B, Qwen 3.5 0.8B, Llama 3.2 1B, Granite 4 350M on Ollama). Brain: Gemma 4 sizes, Gemma 3 4B and 12B, Qwen 3.5 4B and 9B, Llama 3.2 3B, Ministral 3 8B on Ollama. Each Ollama tag and Hugging Face file was checked to exist. The defaults:
 
 | Role | Ollama | llama.cpp |
 | --- | --- | --- |
@@ -134,7 +135,7 @@ Notes:
 | Voice | Mac voice (default); recommended `phonon` (Apache 2.0), with a voice picker | Mac voice only |
 
 - Do not use the `phonon:40m-*` tags: they are CC BY-NC.
-- Selections are saved per runner (`model.<runner>.<role>`). `ModelSetup.makeStack()` starts the runner and maps each selection to an installed model (`ModelStack`). The recommended id `gemma4` matches the installed `gemma4:latest`. No Brain → `RunnerError.noBrainModel`.
+- Selections are saved per runner (`model.<runner>.<role>`). `ModelSetup.makeStack()` starts the runner and maps each selection to an installed model (`ModelStack`). The catalog id `gemma4` matches the installed `gemma4:latest`. No Brain → `RunnerError.noBrainModel`.
 - Chat requests send `reasoning_effort: "none"`, so thinking models (Gemma 4, Qwen) answer at once.
 
 ### Conversation
@@ -167,7 +168,7 @@ Main thread rule: `ConversationEngine`, `LiveTranscriber`, the speakers and `Mod
 - Files:
   - `VoiceAssistantTests.swift`: model defaults, readiness, the detection rule, settings persistence, the follow-up rule.
   - `RunnerTests.swift`: `/v1` request bodies and reply parsing, Ollama tags/show/pull parsing, capability rules, llama.cpp model list, PATH search, release asset picking, default runner.
-  - `ModelCatalogTests.swift`: recommended models always listed, choices per role, matching, Hugging Face URLs, `ModelSetup` selections and persistence per runner, `makeStack()`.
+  - `ModelCatalogTests.swift`: catalog models always listed, labels, delete, choices per role, matching, Hugging Face URLs, `ModelSetup` selections and persistence per runner, `makeStack()`.
   - `ConversationTests.swift`: emotion parsing and emoji check, `PauseDetector`, `SentenceSplitter`, prompts.
   - `TestHelpers.swift`: `FakeRunner`, `makeTestDefaults()`, `ModelSetup.forTesting()`, `VoiceAssistantModel.forTesting()`. Always use them in tests.
 - Tests never start a runner or use the network, the microphone or speech services. Keep it that way: use `FakeRunner`, and test pure functions (`EmotionModel`, `PauseDetector`, `SentenceSplitter`, `ModelCatalog`, the `parse…` functions).

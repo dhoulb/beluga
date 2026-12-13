@@ -4,16 +4,25 @@ import XCTest
 final class ModelCatalogTests: XCTestCase {
     private let chat: Set<ModelCapability> = [.chat]
 
-    func testRecommendedModelsAreAlwaysListed() {
+    func testCatalogModelsAreAlwaysListed() {
         for runner in RunnerKind.allCases {
             for role in [ModelRole.emotion, .brain, .listening] {
-                let recommended = try! XCTUnwrap(ModelCatalog.recommended(for: role, runner: runner))
+                let options = ModelCatalog.options(for: role, runner: runner)
+                XCTAssertEqual(ModelCatalog.recommended(for: role, runner: runner), options.first)
                 let choices = ModelCatalog.choices(for: role, runner: runner, installed: [])
-                let entry = choices.first { $0.catalog == recommended }
-                XCTAssertNotNil(entry, "\(role) on \(runner)")
-                XCTAssertFalse(entry!.isInstalled)
-                XCTAssertTrue(entry!.label.hasSuffix("(local, recommended)"))
+                for option in options {
+                    let entry = choices.first { $0.catalog == option }
+                    XCTAssertNotNil(entry, "\(option.id) for \(role) on \(runner)")
+                    XCTAssertFalse(entry!.isInstalled)
+                    XCTAssertEqual(entry!.label, "\(option.displayName) (local)")
+                }
+                XCTAssertFalse(choices.contains { $0.label.contains("recommended") })
             }
+        }
+        // Emotion and Brain offer a few models, not just one.
+        for runner in RunnerKind.allCases {
+            XCTAssertGreaterThanOrEqual(ModelCatalog.options(for: .emotion, runner: runner).count, 4)
+            XCTAssertGreaterThanOrEqual(ModelCatalog.options(for: .brain, runner: runner).count, 6)
         }
         XCTAssertNotNil(ModelCatalog.recommended(for: .voice, runner: .ollama))
         XCTAssertNil(ModelCatalog.recommended(for: .voice, runner: .llamaCpp))
@@ -26,14 +35,17 @@ final class ModelCatalogTests: XCTestCase {
         XCTAssertNotEqual(ModelCatalog.choices(for: .brain, runner: .ollama, installed: []).first?.id, ModelCatalog.noneID)
     }
 
-    func testInstalledRecommendedUsesInstalledTag() {
+    func testDownloadedModelsAreMarked() {
         let installed = [RunnerModel(id: "gemma4:latest", capabilities: [.chat, .transcription]),
                          RunnerModel(id: "qwen4:latest", capabilities: chat),
                          RunnerModel(id: "phonon:latest", capabilities: [.speech])]
         let brain = ModelCatalog.choices(for: .brain, runner: .ollama, installed: installed)
-        XCTAssertEqual(brain.map(\.id), ["gemma4:latest", "qwen4:latest"])
+        let catalogIDs = ModelCatalog.options(for: .brain, runner: .ollama).map(\.id)
+        XCTAssertEqual(brain.map(\.id), ["gemma4:latest"] + catalogIDs.dropFirst() + ["qwen4:latest"])
         XCTAssertTrue(brain[0].isInstalled)
-        XCTAssertEqual(brain[1].label, "qwen4:latest (local)")
+        XCTAssertEqual(brain[0].label, "Gemma 4 (local, downloaded)")
+        XCTAssertFalse(brain[1].isInstalled)
+        XCTAssertEqual(brain.last?.label, "qwen4:latest (local, downloaded)")
 
         // Speech models are only offered as voices, chat models never are.
         let voice = ModelCatalog.choices(for: .voice, runner: .ollama, installed: installed)
@@ -123,6 +135,22 @@ final class ModelSetupTests: XCTestCase {
         } catch {
             XCTAssertEqual(error as? RunnerError, .noBrainModel)
         }
+    }
+
+    func testDeleteRemovesModel() async throws {
+        let runner = FakeRunner(.ollama, models: [RunnerModel(id: "gemma4:latest", capabilities: [.chat])])
+        let setup = ModelSetup.forTesting(runners: [runner, FakeRunner(.llamaCpp, installed: false)])
+        setup.runnerKind = .ollama
+        await setup.refresh()
+        let choice = try XCTUnwrap(setup.choices(for: .brain).first { $0.id == "gemma4:latest" })
+        XCTAssertTrue(setup.canDelete(choice))
+        XCTAssertFalse(setup.canDelete(setup.choices(for: .emotion).first { $0.id == ModelCatalog.noneID }!))
+        setup.delete(choice)
+        for _ in 0..<100 where setup.installedModels.contains(where: { $0.id == "gemma4:latest" }) {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTAssertEqual(runner.deleted, ["gemma4:latest"])
+        XCTAssertFalse(setup.isReady)
     }
 
     func testMissingRunnerIsNotReady() async {

@@ -169,6 +169,32 @@ public final class LlamaCppRunner: ModelRunner {
         return total
     }
 
+    /// Beluga only deletes models in its own folder, not ones in the shared
+    /// Hugging Face cache that other apps may use.
+    public func canDelete(modelID: String) -> Bool {
+        guard !modelID.contains("/"), !modelID.hasPrefix(".") else { return false }
+        return fileManager.fileExists(atPath: Self.modelsDirectory.appendingPathComponent(modelID).path)
+    }
+
+    /// Unloads the model, deletes its folder, then restarts the server so
+    /// router mode forgets it.
+    public func delete(modelID: String) async throws {
+        guard canDelete(modelID: modelID) else {
+            throw RunnerError.downloadFailed("Beluga can only delete models it downloaded.")
+        }
+        if let process, process.isRunning {
+            var request = URLRequest(url: client.baseURL.appendingPathComponent("models/unload"))
+            request.httpMethod = "POST"
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try? JSONSerialization.data(withJSONObject: ["model": modelID])
+            request.timeoutInterval = 10
+            _ = try? await URLSession.shared.data(for: request)
+        }
+        try fileManager.removeItem(at: Self.modelsDirectory.appendingPathComponent(modelID))
+        shutdown()
+        try await ensureRunning()
+    }
+
     /// Downloads the model's files from Hugging Face into `models/<id>/`,
     /// then restarts the server so router mode sees the new model.
     public func download(_ model: CatalogModel, progress: @escaping (TransferProgress) -> Void) async throws {

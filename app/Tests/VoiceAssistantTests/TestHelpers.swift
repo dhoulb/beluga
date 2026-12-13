@@ -19,7 +19,16 @@ final class FakeRunner: ModelRunner {
         if !installed { throw RunnerError.notInstalled(runner: kind.displayName) }
     }
     func listModels() async throws -> [RunnerModel] { models }
-    func download(_ model: CatalogModel, progress: @escaping (TransferProgress) -> Void) async throws {}
+    var deleted: [String] = []
+
+    func download(_ model: CatalogModel, progress: @escaping (TransferProgress) -> Void) async throws {
+        models.append(RunnerModel(id: model.id, capabilities: [.chat]))
+    }
+    func canDelete(modelID: String) -> Bool { models.contains { $0.id == modelID } }
+    func delete(modelID: String) async throws {
+        deleted.append(modelID)
+        models.removeAll { $0.id == modelID }
+    }
     func shutdown() {}
 }
 

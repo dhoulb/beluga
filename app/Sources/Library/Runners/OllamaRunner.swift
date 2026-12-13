@@ -71,6 +71,13 @@ public final class OllamaRunner: ModelRunner {
         try await ollama.pull(model: model.id, progress: progress)
     }
 
+    public func canDelete(modelID: String) -> Bool { true }
+
+    public func delete(modelID: String) async throws {
+        try await ensureRunning()
+        try await ollama.delete(model: modelID)
+    }
+
     public func shutdown() {}
 
     /// Ollama's download page (Beluga does not install Ollama itself).

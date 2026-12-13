@@ -194,6 +194,32 @@ public final class ModelSetup: ObservableObject {
         }
     }
 
+    /// True if the selected choice for a role is downloaded and Beluga can delete it.
+    public func canDelete(_ choice: ModelChoice) -> Bool {
+        choice.isInstalled && choice.id != ModelCatalog.macID && choice.id != ModelCatalog.noneID
+            && (runner?.canDelete(modelID: choice.id) ?? false)
+    }
+
+    /// Deletes a downloaded model, then lists models again. Deleting is
+    /// tracked in `transfers` like a download, so the window can show it.
+    public func delete(_ choice: ModelChoice) {
+        guard let runner, canDelete(choice), transfers[choice.id] == nil else { return }
+        transfers[choice.id] = TransferProgress(fraction: nil, status: "Deleting…")
+        problem = nil
+        Task {
+            do {
+                try await runner.delete(modelID: choice.id)
+                await MainActor.run { self.transfers[choice.id] = nil }
+                await refresh()
+            } catch {
+                await MainActor.run {
+                    self.transfers[choice.id] = nil
+                    self.problem = error.localizedDescription
+                }
+            }
+        }
+    }
+
     /// Installs the selected runner: llama.cpp from GitHub, or opens the
     /// Ollama download page.
     public func installRunner() {

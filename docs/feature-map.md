@@ -4,7 +4,7 @@ The intended features of Beluga, and the status of each. Keep this file true: wh
 
 Status values: **Working** (checked on a Mac), **Built** (compiles and unit tests pass, not yet checked by real use), **Stub** (shows in the UI, does nothing yet), **Planned** (agreed, no code yet).
 
-Last checked: 2026-12-13. The app builds and all 49 unit tests pass. The Models window, Settings and the notch overlay were checked with `--snapshot`. A real spoken conversation has not been tested yet.
+Last checked: 2026-12-13. The app builds and all 50 unit tests pass. The Models window, Settings and the notch overlay were checked with `--snapshot`. A real spoken conversation has not been tested yet.
 
 ## Principles
 
@@ -86,18 +86,21 @@ Last checked: 2026-12-13. The app builds and all 49 unit tests pass. The Models 
 
 | Feature | Status | Notes |
 | --- | --- | --- |
-| Runner: llama.cpp (local, recommended) or Ollama (local) | Working | Checked with `--snapshot`; both detected on this Mac |
+| Runner: llama.cpp (local, default) or Ollama (local) | Working | Checked with `--snapshot`; both detected on this Mac |
 | llama.cpp is the default, unless only Ollama is installed | Built | |
 | Beluga starts and stops its own llama.cpp server | Working | Router mode on a free port; seen starting and stopping with the app |
 | Install llama.cpp from GitHub releases | Built | Newest release with a macOS archive, into Application Support. Not yet run for real |
 | Install Ollama | Built | Opens ollama.com/download |
 | "OpenAI and other cloud services, coming soon (needs internet)" | Stub | Shown, not selectable |
 | Banner until a runner and Brain are installed | Working | Checked with `--snapshot` |
-| Listening: Mac speech recognition (local), or a speech model | Built | Ollama models with the `audio` capability; llama.cpp by name. Recommended Gemma 4 E2B |
-| Emotion: None or a chat model | Built | Recommended Gemma 3 1B, always listed |
-| Brain: any chat model | Working | Recommended Gemma 4, always listed; shows Installed with Ollama on this Mac |
-| Voice: Mac voice (local), or a voice model | Built | Ollama Phonon recommended, with a voice picker from `/api/show`. llama.cpp: Mac voice only |
-| Download button with size and progress | Built | Ollama `/api/pull`; llama.cpp GGUF files from Hugging Face. Not yet run for real |
+| Listening: Mac speech recognition (local), or a speech model | Built | Ollama models with the `audio` capability; llama.cpp by name. Default download Gemma 4 E2B |
+| Emotion: None or a chat model | Built | Catalog of 5 to 6 small models (Gemma 3 1B default), always listed, plus other installed chat models |
+| Brain: any chat model | Working | Catalog of 8 to 9 models (Gemma 4 default), always listed, plus other installed chat models; shows Downloaded with Ollama on this Mac |
+| Voice: Mac voice (local), or a voice model | Built | Ollama Phonon offered, with a voice picker from `/api/show`. llama.cpp: Mac voice only |
+| Download button with size and progress | Working | Ollama `/api/pull`; llama.cpp GGUF files from Hugging Face. Gemma 3 1B downloaded for real through llama.cpp |
+| Downloads keep going when the Models window is closed | Working | Run in `ModelSetup`, not the window; quitting Beluga stops them |
+| "(local, downloaded)" label on downloaded models; no "(recommended)" labels | Built | Checked with `--snapshot` |
+| Delete button for downloaded models, with a confirmation | Built | Ollama `DELETE /api/delete`; llama.cpp removes Beluga's own `models/<id>/` and restarts the server. Not yet run for real |
 | Choices saved per runner | Built | |
 | Refresh | Built | |
 | Cloud providers (OpenAI-compatible) for the Brain | Planned | Base URL, model, API key in the Keychain; clear warning that transcripts leave the Mac; emotion model stays local |

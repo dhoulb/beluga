@@ -77,6 +77,13 @@ public final class OllamaClient {
         }
     }
 
+    /// Deletes a model (`DELETE /api/delete`).
+    public func delete(model: String) async throws {
+        var request = try jsonRequest(path: "api/delete", body: ["model": model], timeout: 30)
+        request.httpMethod = "DELETE"
+        _ = try await send(request)
+    }
+
     // MARK: Parsing (public for tests)
 
     public static func parseModelInfos(from data: Data) throws -> [OllamaModelInfo] {
