@@ -161,3 +161,34 @@ final class AnswerDraftTests: XCTestCase {
         XCTAssertEqual(messages.last?["content"], "And Mars?")
     }
 }
+
+final class TurnAudioTests: XCTestCase {
+    func testWAVHeaderAndSamples() {
+        let data = LiveTranscriber.wavData(samples: [0, 1, -1], sampleRate: 16_000)
+        XCTAssertEqual(data.count, 44 + 6)
+        XCTAssertEqual(String(decoding: data[0..<4], as: UTF8.self), "RIFF")
+        XCTAssertEqual(String(decoding: data[8..<12], as: UTF8.self), "WAVE")
+        let rate = data[24..<28].withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) }
+        XCTAssertEqual(UInt32(littleEndian: rate), 16_000)
+        let loud = data[46..<48].withUnsafeBytes { $0.loadUnaligned(as: Int16.self) }
+        XCTAssertEqual(Int16(littleEndian: loud), Int16.max)
+    }
+}
+
+final class TurnRuleTests: XCTestCase {
+    func testRulesBeforeTheModel() {
+        let respond = ["What fruit has its seeds on the outside?", "What fruit has it seeds on the outside", "Tell me how to prepare an avocado",
+                       "How far away is the moon", "Who won the world cup in 2018", "Set a reminder for tomorrow", "Can you give me a recipe for pancakes"]
+        for text in respond {
+            XCTAssertEqual(EmotionModel.decideTurn(transcript: text, model: .continue), .respond, text)
+        }
+        let hanging = ["So I was thinking about", "What fruit has its", "Can you tell me how to", "I went to the shops and",
+                       "Um so the thing is", "My favourite colour is blue because", "Tell me about the"]
+        for text in hanging {
+            XCTAssertEqual(EmotionModel.decideTurn(transcript: text, model: .respond), .continue, text)
+        }
+        XCTAssertEqual(EmotionModel.decideTurn(transcript: "I just got promoted", model: .respond), .respond, "Model decides statements")
+        XCTAssertEqual(EmotionModel.decideTurn(transcript: "I just got promoted", model: .continue), .continue)
+        XCTAssertEqual(EmotionModel.decideTurn(transcript: "", model: .respond), .continue)
+    }
+}

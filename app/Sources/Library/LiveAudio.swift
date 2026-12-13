@@ -32,12 +32,18 @@ final class LiveTranscriber {
     private var task: SFSpeechRecognitionTask?
     private let requestLock = NSLock()
     private(set) var isRunning = false
-    /// Records the current turn to a WAV file (for a listening model).
-    private var turnFile: AVAudioFile?
-    private var turnFileURL: URL?
+    /// The current turn's audio, first channel (for a listening model).
+    private var turnSamples: [Float] = []
+    private var turnSampleRate: Double = 48_000
+    private var isRecordingTurn = false
+    /// Use Apple's live speech recognition. Off when a listening model
+    /// (Parakeet, Whisper) transcribes instead, so no Speech permission is needed.
+    var usesSpeechRecognizer = true
 
-    /// Asks for speech-recognition and microphone permission.
-    static func requestPermissions() async throws {
+    /// Asks for microphone permission, and speech-recognition permission
+    /// only when Apple's recogniser is used.
+    static func requestPermissions(speech: Bool = true) async throws {
+        if speech {
         let speechStatus = await withCheckedContinuation { (continuation: CheckedContinuation<SFSpeechRecognizerAuthorizationStatus, Never>) in
             SFSpeechRecognizer.requestAuthorization { status in
                 continuation.resume(returning: status)
@@ -45,6 +51,7 @@ final class LiveTranscriber {
         }
         guard speechStatus == .authorized else {
             throw VoiceEngineError.speechAuthorizationDenied
+        }
         }
         let microphoneGranted = await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
             AVCaptureDevice.requestAccess(for: .audio) { granted in
@@ -59,8 +66,10 @@ final class LiveTranscriber {
     /// Starts the microphone. Call `beginRecognition()` to start a turn.
     func start() throws {
         guard !isRunning else { return }
-        guard let recognizer, recognizer.isAvailable else {
-            throw VoiceEngineError.speechRecognitionUnavailable
+        if usesSpeechRecognizer {
+            guard let recognizer, recognizer.isAvailable else {
+                throw VoiceEngineError.speechRecognitionUnavailable
+            }
         }
 
         let input = audioEngine.inputNode
@@ -68,12 +77,15 @@ final class LiveTranscriber {
         try? input.setVoiceProcessingEnabled(voiceProcessing)
 
         let format = input.outputFormat(forBus: 0)
+        turnSampleRate = format.sampleRate
         inputFormatDescription = "\(format.sampleRate) Hz, \(format.channelCount) ch, voice processing \(input.isVoiceProcessingEnabled ? "on" : "off")"
         input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
             guard let self else { return }
             self.requestLock.lock()
             self.request?.append(buffer)
-            try? self.turnFile?.write(from: buffer)
+            if self.isRecordingTurn, let channel = buffer.floatChannelData?[0] {
+                self.turnSamples.append(contentsOf: UnsafeBufferPointer(start: channel, count: Int(buffer.frameLength)))
+            }
             self.requestLock.unlock()
             let level = Self.rmsLevel(of: buffer)
             DispatchQueue.main.async {
@@ -94,7 +106,7 @@ final class LiveTranscriber {
     /// Starts live recognition for a new turn.
     func beginRecognition() {
         endRecognition()
-        guard let recognizer else { return }
+        guard usesSpeechRecognizer, let recognizer else { return }
 
         let newRequest = SFSpeechAudioBufferRecognitionRequest()
         newRequest.shouldReportPartialResults = true
@@ -124,36 +136,65 @@ final class LiveTranscriber {
         }
     }
 
-    /// Starts saving the microphone to a new WAV file. Replaces any
-    /// recording in progress.
+    /// Starts keeping the microphone audio of a new turn (for a listening
+    /// model). Replaces any audio kept so far.
     func beginTurnRecording() {
-        let format = audioEngine.inputNode.outputFormat(forBus: 0)
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("beluga-turn-\(UUID().uuidString).wav")
-        let settings: [String: Any] = [
-            AVFormatIDKey: kAudioFormatLinearPCM,
-            AVSampleRateKey: format.sampleRate,
-            AVNumberOfChannelsKey: format.channelCount,
-            AVLinearPCMBitDepthKey: 16,
-            AVLinearPCMIsFloatKey: false
-        ]
-        let file = try? AVAudioFile(forWriting: url, settings: settings, commonFormat: format.commonFormat, interleaved: format.isInterleaved)
         requestLock.lock()
-        let old = turnFileURL
-        turnFile = file
-        turnFileURL = file == nil ? nil : url
+        turnSamples = []
+        isRecordingTurn = true
         requestLock.unlock()
-        if let old { try? FileManager.default.removeItem(at: old) }
     }
 
-    /// Stops saving and returns the WAV file of the turn, if any. The
-    /// caller deletes it.
+    /// Writes the turn's audio so far to a WAV file and keeps recording.
+    /// The caller deletes the file. nil if there is no audio.
+    func turnAudioSoFar() -> URL? {
+        requestLock.lock()
+        let samples = turnSamples
+        let rate = turnSampleRate
+        requestLock.unlock()
+        return Self.writeWAV(samples: samples, sampleRate: rate)
+    }
+
+    /// Stops recording and returns the turn's WAV file, if any. The caller
+    /// deletes it.
     func endTurnRecording() -> URL? {
         requestLock.lock()
-        let url = turnFileURL
-        turnFile = nil
-        turnFileURL = nil
+        let wasRecording = isRecordingTurn
+        let samples = turnSamples
+        let rate = turnSampleRate
+        isRecordingTurn = false
+        turnSamples = []
         requestLock.unlock()
-        return url
+        return wasRecording ? Self.writeWAV(samples: samples, sampleRate: rate) : nil
+    }
+
+    private static func writeWAV(samples: [Float], sampleRate: Double) -> URL? {
+        guard !samples.isEmpty else { return nil }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("beluga-turn-\(UUID().uuidString).wav")
+        do {
+            try wavData(samples: samples, sampleRate: Int(sampleRate)).write(to: url)
+            return url
+        } catch {
+            return nil
+        }
+    }
+
+    /// A mono 16-bit PCM WAV file. whisper.cpp resamples any rate.
+    static func wavData(samples: [Float], sampleRate: Int) -> Data {
+        var data = Data()
+        func append<T: FixedWidthInteger>(_ value: T) {
+            withUnsafeBytes(of: value.littleEndian) { data.append(contentsOf: $0) }
+        }
+        let byteCount = samples.count * 2
+        data.append(contentsOf: Array("RIFF".utf8)); append(UInt32(36 + byteCount))
+        data.append(contentsOf: Array("WAVE".utf8))
+        data.append(contentsOf: Array("fmt ".utf8)); append(UInt32(16)); append(UInt16(1)); append(UInt16(1))
+        append(UInt32(sampleRate)); append(UInt32(sampleRate * 2)); append(UInt16(2)); append(UInt16(16))
+        data.append(contentsOf: Array("data".utf8)); append(UInt32(byteCount))
+        for sample in samples {
+            append(Int16(max(-1, min(1, sample)) * Float(Int16.max)))
+        }
+        return data
     }
 
     /// Ends recognition for the current turn. The microphone keeps running.

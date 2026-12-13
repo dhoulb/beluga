@@ -4,7 +4,7 @@ The intended features of Beluga, and the status of each. Keep this file true: wh
 
 Status values: **Working** (checked on a Mac), **Built** (compiles and unit tests pass, not yet checked by real use), **Stub** (shows in the UI, does nothing yet), **Planned** (agreed, no code yet).
 
-Last checked: 2026-12-13. The app builds and all 74 unit tests pass. The Models window, Settings and the notch overlay were checked with `--snapshot`. A real spoken conversation has not been tested yet.
+Last checked: 2026-12-13. The app builds and all 76 unit tests pass. The Models window, Settings and the notch overlay were checked with `--snapshot`. A real spoken conversation has not been tested yet.
 
 ## Principles
 
@@ -58,7 +58,11 @@ Last checked: 2026-12-13. The app builds and all 74 unit tests pass. The Models 
 | Brain answers once per turn | Built | Transcript plus the last exchange, streamed |
 | Models warm up at launch and when listening starts | Built | Checked on a Mac: first answer's first sentence in 0.37 s instead of 5.5 s (cold load) |
 | First spoken piece can end at a comma (4+ words) | Built | Speech starts before the first sentence is finished |
-| Brain starts on each short pause, while the emotion model decides | Built | Mac speech listening only; used if the words did not change, dropped otherwise. Measured on a Mac: 0.64 s → 0.41 s from pause to first spoken piece |
+| End of turn: plain rules first, then the emotion model | Built | Ends on a hanging word ("about", "and", "to"…) → keep listening; starts like a question or request → answer; otherwise the model decides. Gemma 3 1B alone got 8–11 of 18 test pauses right |
+| Re-ask when Apple's live text arrives after the pause | Built | Before, "…on the" was judged and the turn never ended |
+| Listening model (Parakeet, Whisper) works hands-free | Built | Turn audio kept in memory; on each short pause the audio so far is transcribed (Parakeet 0.3–0.4 s), then the emotion model and the Brain. Checked on a Mac with `--talk-test`: 0.84 s from pause to first words, Mac speech 0.75–1.1 s |
+| Speech-recognition permission only when Mac speech is the listening model | Built | Microphone permission on the first Start listening; nothing at launch |
+| Brain starts on each short pause, while the emotion model decides | Built | Once the words are known (Mac speech, or a listening model's pause transcript); used if the words did not change, dropped otherwise. Measured on a Mac: 0.64 s → 0.41 s from pause to first spoken piece |
 | Latency log per turn | Built | `os.Logger` category `latency` |
 | Answer spoken sentence by sentence | Built | Mac voice or a voice model |
 | Follow-up turns | Built | Toggle with detection only: listens again after each answer; 10 s of no speech ends the conversation |
