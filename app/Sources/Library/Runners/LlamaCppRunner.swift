@@ -114,6 +114,7 @@ public final class LlamaCppRunner: ModelRunner {
         if let process, process.isRunning, await isHealthy() { return }
         guard let binary = serverBinary() else { throw RunnerError.notInstalled(runner: "llama.cpp") }
         try fileManager.createDirectory(at: Self.modelsDirectory, withIntermediateDirectories: true)
+        Self.stopLeftoverServer()
 
         let port = Self.freePort() ?? 18_931
         let newProcess = Process()
@@ -131,6 +132,7 @@ public final class LlamaCppRunner: ModelRunner {
         } catch {
             throw RunnerError.failedToStart(runner: "llama.cpp", detail: error.localizedDescription)
         }
+        try? String(newProcess.processIdentifier).write(to: Self.pidFile, atomically: true, encoding: .utf8)
         lock.withLock {
             process = newProcess
             client = OpenAICompatibleClient(baseURL: URL(string: "http://127.0.0.1:\(port)")!, runnerName: "llama.cpp")
@@ -161,6 +163,40 @@ public final class LlamaCppRunner: ModelRunner {
         }
         if let running, running.isRunning {
             running.terminate()
+        }
+        try? FileManager.default.removeItem(at: Self.pidFile)
+    }
+
+    // MARK: Leftover servers
+
+    /// Where Beluga notes the pid of the llama-server it started, so a server
+    /// left behind (Beluga crashed or was killed) is stopped at the next start.
+    static var pidFile: URL {
+        modelsDirectory.deletingLastPathComponent().appendingPathComponent("llama-server.pid")
+    }
+
+    /// True if a `ps` command line is a llama-server serving Beluga's models
+    /// folder, so Beluga never stops a server it did not start.
+    static func isBelugaServer(commandLine: String, modelsDirectory: String) -> Bool {
+        commandLine.contains("llama-server") && commandLine.contains("--models-dir \(modelsDirectory)")
+    }
+
+    /// Stops the llama-server named in the pid file, if it is still Beluga's.
+    static func stopLeftoverServer() {
+        guard let text = try? String(contentsOf: pidFile, encoding: .utf8),
+              let pid = Int32(text.trimmingCharacters(in: .whitespacesAndNewlines)), pid > 0 else { return }
+        defer { try? FileManager.default.removeItem(at: pidFile) }
+        let ps = Process()
+        ps.executableURL = URL(fileURLWithPath: "/bin/ps")
+        ps.arguments = ["-o", "command=", "-p", String(pid)]
+        let pipe = Pipe()
+        ps.standardOutput = pipe
+        ps.standardError = FileHandle.nullDevice
+        guard (try? ps.run()) != nil else { return }
+        ps.waitUntilExit()
+        let commandLine = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        if isBelugaServer(commandLine: commandLine, modelsDirectory: modelsDirectory.path) {
+            kill(pid, SIGTERM)
         }
     }
 

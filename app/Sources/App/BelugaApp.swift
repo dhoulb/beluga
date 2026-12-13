@@ -49,6 +49,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Run as an ambient menu bar agent (no Dock icon)
         NSApp.setActivationPolicy(.accessory)
+        quitCleanlyOnSIGTERM()
         if let directory = Snapshot.directory() {
             Snapshot.run(model: model, into: directory)
             return
@@ -85,6 +86,18 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         model.modelSetup.shutdown()
+    }
+
+    /// `kill` (SIGTERM) skips applicationWillTerminate, which would leave the
+    /// llama-server running. Turn it into a normal quit.
+    private var termSource: DispatchSourceSignal?
+
+    func quitCleanlyOnSIGTERM() {
+        signal(SIGTERM, SIG_IGN)
+        let source = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+        source.setEventHandler { NSApplication.shared.terminate(nil) }
+        source.resume()
+        termSource = source
     }
 }
 

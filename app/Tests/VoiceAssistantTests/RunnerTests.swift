@@ -149,3 +149,12 @@ final class RunnerKindTests: XCTestCase {
         XCTAssertEqual(RunnerKind.defaultKind(llamaCppFound: false, ollamaFound: true), .ollama)
     }
 }
+
+final class LeftoverServerTests: XCTestCase {
+    func testOnlyBelugasServerIsStopped() {
+        let dir = "/Users/x/Library/Application Support/Beluga/models"
+        XCTAssertTrue(LlamaCppRunner.isBelugaServer(commandLine: "/opt/homebrew/bin/llama-server --models-dir \(dir) --host 127.0.0.1 --port 5", modelsDirectory: dir))
+        XCTAssertFalse(LlamaCppRunner.isBelugaServer(commandLine: "/opt/homebrew/bin/llama-server -m other.gguf", modelsDirectory: dir))
+        XCTAssertFalse(LlamaCppRunner.isBelugaServer(commandLine: "", modelsDirectory: dir), "A pid that no longer exists")
+    }
+}
