@@ -118,3 +118,23 @@ final class ModelPipelineWiringTests: XCTestCase {
         XCTAssertEqual(model.voiceEngine.ttsEngineID, model.currentTTSEngine)
     }
 }
+// MARK: - /api/chat parsing
+
+final class OllamaChatParsingTests: XCTestCase {
+    func testParsesReplyContent() throws {
+        let json = """
+        {"model":"gemma3:4b","message":{"role":"assistant","content":"Paris is the capital of France."},"done":true}
+        """
+        let data = try XCTUnwrap(json.data(using: .utf8))
+        XCTAssertEqual(try OllamaClient.parseChatContent(from: data), "Paris is the capital of France.")
+    }
+
+    func testMissingMessageThrows() throws {
+        let data = try XCTUnwrap(#"{"error":"model not found"}"#.data(using: .utf8))
+        XCTAssertThrowsError(try OllamaClient.parseChatContent(from: data)) { error in
+            guard case OllamaError.malformedResponse = error else {
+                return XCTFail("Expected malformedResponse, got \(error)")
+            }
+        }
+    }
+}

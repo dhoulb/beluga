@@ -49,25 +49,9 @@ public protocol STTEngine {
 }
 
 /// Generates a text response from a prompt (language model).
-public struct LLMChunk {
-    let content: String? // The generated text segment
-    let isFinalToken: Bool // True if this is the final token/chunk (i.e., the response is complete)
-    let isControlSignal: Bool // True if the token is a specific non-text control signal (e.g., a single emoji)
+public protocol LLMEngine {
+    func generate(prompt: String, system: String?) async throws -> String
 }
-
-/// Generates a stream of LLM chunks for real-time conversational feedback.
-///
-/// The LLM is queried with partial input chunks. It must signal non-final states
-/// using a specific control emoji in `LLMChunk.isControlSignal = true`.
-/// The implementation must handle the difference between a full response and a
-/// conversational acknowledgment.
-///
-/// - Parameters:
-///   - partialInput: The current, partially transcribed user utterance.
-///   - context: The accumulated conversation history context.
-///   - system: The system prompt defining the LLM's persona and rules.
-/// - Returns: An AsyncStream of `LLMChunk` objects.
-func generateStream(partialInput: String, context: String?, system: String?) async throws -> AsyncStream<LLMChunk>
 
 /// Speaks text out loud.
 public protocol TTSEngine {

@@ -45,46 +45,25 @@ struct VoiceAssistantView: View {
 
 // MARK: - Settings View
 
+/// Settings form. A single grouped `Form` (not a `NavigationView`, which on
+/// macOS adds a thin sidebar column and leaves the rest of the window empty).
 struct SettingsView: View {
     @ObservedObject var model: VoiceAssistantModel
     @Environment(\.presentationMode) var presentationMode
     /// Invoked after "Done". Used when the view is hosted outside a sheet
     /// (e.g. in the standalone settings window opened from the menu).
     var onDismiss: (() -> Void)? = nil
-    
+
     var body: some View {
-        NavigationView {
+        VStack(spacing: 0) {
             Form {
-                // STT Engine Section
-                Section(header: Text("Speech-to-Text Engines")) {
-                    ForEach(model.availableSTTEngines, id: \.self) { engine in
-                        Button(action: {
-                            model.setSTTEngine(engine)
-                        }) {
-                            HStack {
-                                Text(engine)
-                                Spacer()
-                                if model.currentSTTEngine == engine {
-                                    Image(systemName: "checkmark")
-                                }
-                            }
-                        }
-                    }
-                }
-                
-                // LLM Engine Section
-                Section(header: Text("Large Language Models")) {
-                    ForEach(model.availableLLMEngines, id: \.self) { engine in
-                        Button(action: {
-                            model.setLLMEngine(engine)
-                        }) {
-                            HStack {
-                                Text(engine)
-                                Spacer()
-                                if model.currentLLMEngine == engine {
-                                    Image(systemName: "checkmark")
-                                }
-                            }
+                Section("Models") {
+                    Picker("Main model", selection: Binding(
+                        get: { model.currentLLMEngine },
+                        set: { model.setLLMEngine($0) }
+                    )) {
+                        ForEach(model.availableLLMEngines, id: \.self) { engine in
+                            Text(engine).tag(engine)
                         }
                     }
                     Button("Refresh models from Ollama") {
@@ -93,60 +72,54 @@ struct SettingsView: View {
                         }
                     }
                 }
-                
-                // TTS Engine Section
-                Section(header: Text("Text-to-Speech Engines")) {
-                    ForEach(model.availableTTSEngines, id: \.self) { engine in
-                        Button(action: {
-                            model.setTTSEngine(engine)
-                        }) {
-                            HStack {
-                                Text(engine)
-                                Spacer()
-                                if model.currentTTSEngine == engine {
-                                    Image(systemName: "checkmark")
-                                }
-                            }
+
+                Section("Speech") {
+                    Picker("Speech to text", selection: Binding(
+                        get: { model.currentSTTEngine },
+                        set: { model.setSTTEngine($0) }
+                    )) {
+                        ForEach(model.availableSTTEngines, id: \.self) { engine in
+                            Text(model.sttCapabilities[engine] ?? engine).tag(engine)
+                        }
+                    }
+                    Picker("Text to speech", selection: Binding(
+                        get: { model.currentTTSEngine },
+                        set: { model.setTTSEngine($0) }
+                    )) {
+                        ForEach(model.availableTTSEngines, id: \.self) { engine in
+                            Text(model.ttsCapabilities[engine] ?? engine).tag(engine)
                         }
                     }
                 }
-                
-                // Hotkey Settings
-                Section(header: Text("Hotkey")) {
-                    Button("Set Hotkey") {
-                        // In a real implementation, this would open the system hotkey dialog
-                    }
-                }
-                
-                // Pause Detection
-                Section(header: Text("Pause Detection")) {
-                    Picker("Sensitivity", selection: $model.pauseDetection) {
+
+                Section("Listening") {
+                    Picker("Pause detection", selection: $model.pauseDetection) {
                         Text("Low").tag("low")
                         Text("Medium").tag("medium")
                         Text("High").tag("high")
                     }
-                    .pickerStyle(MenuPickerStyle())
-                }
-                
-                // Listening Mode
-                Section(header: Text("Listening Mode")) {
                     Picker("Mode", selection: $model.listeningMode) {
                         Text("Manual").tag("manual")
                         Text("Interactive").tag("interactive")
                     }
-                    .pickerStyle(MenuPickerStyle())
+                    LabeledContent("Hotkey", value: model.hotkey)
                 }
             }
-            .navigationTitle("Voice Assistant Settings")
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") {
-                        presentationMode.wrappedValue.dismiss()
-                        onDismiss?()
-                    }
+            .formStyle(.grouped)
+
+            Divider()
+
+            HStack {
+                Spacer()
+                Button("Done") {
+                    presentationMode.wrappedValue.dismiss()
+                    onDismiss?()
                 }
+                .keyboardShortcut(.defaultAction)
             }
+            .padding(12)
         }
+        .frame(minWidth: 480, minHeight: 520)
     }
 }
 
@@ -162,7 +135,7 @@ public func presentBelugaSettings(for model: VoiceAssistantModel) {
     )
     let window = NSWindow(contentViewController: controller)
     window.title = "Beluga Settings"
-    window.setContentSize(NSSize(width: 420, height: 520))
+    window.setContentSize(NSSize(width: 520, height: 640))
     window.isReleasedWhenClosed = false
     settingsWindow = window
     window.makeKeyAndOrderFront(nil)

@@ -31,30 +31,23 @@ Not built yet:
 Next goal: real-time conversation. Read `realtime_conversation_spec.md` before you work on it. Summary:
 
 - Live speech to text while the user speaks.
-- On each short pause, a small **emotion model** (Ollama, structured output) shows an abstract emoji in the menu bar and decides if the user has finished.
+- On each short pause, a small **emotion model** (Ollama, structured output, default `gemma3:1b`) picks an emoji and decides if the user has finished. The emoji shows in a small black panel that drops from the MacBook notch.
 - Only at the end of the turn does the **main model** get the full transcript. It answers in one or two short sentences, spoken sentence by sentence.
 - Every model has a default system instruction that the user can edit in Settings.
 - Use Ollama for all models. Do not write our own inference code.
 
 ### Beluga is not human
 
-Beluga must not pretend to be human. Its reactions give feedback and mood, like the drones in Iain M. Banks' Culture novels, which show their mood with coloured auras.
+Beluga must not pretend to be human. Its emoji reactions give feedback and mood, like the drones in Iain M. Banks' Culture novels, which show their mood with coloured auras.
 
-- Use abstract emojis only: colours, shapes, symbols, weather and nature. Examples: 🟢 🔵 🟣 🟡 🟠 ⚪ ✨ 💫 🌀 〰️ 💭 ❔ ❕ 🌊 🌱 ⚡.
-- Do not use face emojis (😀 🤔 😂 🫠), people or gestures (👍 🙏 👋), or body parts (👂 👀).
-- Keep the allowed set in one place in code, and reject or replace any emoji the LLM returns that is not in it.
+- Avoid smiley faces. Use a non-face emoji when a good one exists (❤️ 🙏 👍 👂 💭 ✨ 💡 🔥). Use a face only when nothing else fits, for example 😂 for laughter.
+- Thinking is always 💭, never 🤔.
+- Any emoji is allowed (🐶 🚀). The emotion model prompt gives a recommended set. Code checks only that the result is one emoji.
 - Prompts must not tell the LLM to act human or to claim feelings. Beluga speaks as Beluga.
 
 ## Current state
 
-A half-finished change to streaming LLM output broke the build. **The package does not compile at the moment.** Known causes:
-
-- `Engines.swift`: the `LLMEngine` protocol is missing. A bare `func generateStream(...)` declaration replaced it at file scope. `OllamaLLMEngine`, `EngineFactory` and `VoiceAssistantEngine` still use `LLMEngine`.
-- `Engines.swift`: `OllamaLLMEngine.generate` calls `client.chat(...)`. That method no longer exists in `OllamaClient`.
-- `OllamaClient.streamChat`: it calls `finish(throwing:)` on a non-throwing `AsyncStream`, calls `URLSession.dataTask(withStreamedRequest:)` (not a real API), and calls the static `serverErrorMessage` as an instance method.
-- `VoiceAssistantModel.currentStatusEmoji` and `isThinking` exist but nothing sets them yet.
-
-The fix is step 1 of the spec: restore the non-streaming `LLMEngine` (`generate(prompt:system:) async throws -> String`) and `OllamaClient.chat`, and remove the broken `streamChat`. Do not start code work until Dave says go.
+Work follows the ordered plan in `realtime_conversation_spec.md` §8. Step 1 (fix the build, non-streaming `LLMEngine` and `OllamaClient.chat`, Settings layout) is written but not yet confirmed with `swift build` on a Mac. `VoiceAssistantModel.currentStatusEmoji` and `isThinking` exist for later steps; nothing sets them yet.
 
 ## Layout
 
@@ -74,7 +67,7 @@ app/
     VoiceAssistantModel.swift  ObservableObject for the UI; engine lists; settings
     VoiceAssistantEngine.swift Pipeline: record → STT → LLM → TTS; PipelineStatus
     Engines.swift              Engine protocols, engines, EngineFactory, VoiceEngineError
-    OllamaClient.swift         HTTP client for Ollama (/api/tags, /api/chat)
+    OllamaClient.swift         HTTP client for Ollama (/api/tags, /api/chat, not streamed)
     AudioManager.swift         AVAudioRecorder to ~/Documents/recording.caf
     VoiceAssistantView.swift   SettingsView and presentBelugaSettings(for:)
   Tests/VoiceAssistantTests/   XCTest unit tests
@@ -146,7 +139,7 @@ To add an engine: write a class that conforms to the protocol in `Engines.swift`
 - Hotkey: the "Set Hotkey" button is empty. There is no global hotkey.
 - Pause detection (`low`/`medium`/`high`) and listening mode (`manual`/`interactive`): the UI stores them, but the pipeline does not read them.
 - No setting persists. All values reset when the app restarts.
-- `VoiceAssistantView` is only used by its preview. The menu UI is in `BelugaApp.swift`. Settings open in a separate `NSWindow`, because a sheet does not show reliably from a `MenuBarExtra`.
+- `VoiceAssistantView` is only used by its preview. The menu UI is in `BelugaApp.swift`. Settings open in a separate `NSWindow`, because a sheet does not show reliably from a `MenuBarExtra`. `SettingsView` is one grouped `Form`. Do not wrap it in `NavigationView`: on macOS that makes a thin sidebar column.
 
 ## Tests
 
@@ -169,7 +162,7 @@ To add an engine: write a class that conforms to the protocol in `Engines.swift`
 
 ## Repository hygiene
 
-- There is no `.gitignore`. Build output is committed by mistake: `app/.build/`, `app/build/Beluga.app/` and `.DS_Store` files. Do not commit new build output. Do not edit files in those folders.
+- `.gitignore` excludes build output (`app/.build/`, `app/build/`) and `.DS_Store`. Never commit build output.
 - `app/.github/workflows/build.yml` does not run, because GitHub only reads `.github/workflows/` at the repo root. It also uses a local path (`/Users/dhoulb/...`) and the old binary name `VoiceAssistant` (the real name is `Beluga`).
 - `README.md`, `app/README.md` and `app/BUILD_INSTRUCTIONS.md` are partly out of date. They name `Sources/App/main.swift`, a `Resources/` folder and macOS 12. Trust the code and this file.
 - Do not hard-code `/Users/dhoulb/...` paths. Use paths relative to `app/`.

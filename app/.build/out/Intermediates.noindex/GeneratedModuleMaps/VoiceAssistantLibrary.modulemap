@@ -1,4 +1,0 @@
-module VoiceAssistantLibrary {
-header "VoiceAssistantLibrary-Swift.h"
-export *
-}
