@@ -193,7 +193,7 @@ Main thread rule: `ConversationEngine`, `LiveTranscriber`, the speakers and `Mod
 - Keep UI code in `Sources/App` or `VoiceAssistantView.swift`. Keep logic in `Sources/Library`.
 - Mark library types `public` if the app target or tests need them.
 - Use `async`/`await`. Wrap callback APIs with `withCheckedContinuation`. Resume a continuation one time only.
-- Notch overlay motion: pulse speeds live in `NotchView.pulseScale`. Respect "Reduce motion".
+- Notch overlay motion: pulse speeds live in `NotchView.pulseScale`; status icons keep a gentle pulse and are smaller than reactions; a reaction pops to `NotchView.popPeak` (2×) and springs back, drawn outside the notch clip. Respect "Reduce motion".
 - Errors shown to the user are `LocalizedError` with a short, plain `errorDescription` (`VoiceEngineError`, `RunnerError`).
 - Runner failures must never block launch or crash the app.
 - Use `// MARK: -` sections and `///` doc comments, as the existing files do.

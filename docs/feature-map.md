@@ -88,8 +88,8 @@ Last checked: 2026-12-13. The app builds and all 76 unit tests pass. The Models 
 | --- | --- | --- |
 | Black panel drops down from the MacBook notch | Working | Shape and position checked with `--snapshot`; spring animation, click-through, all Spaces not yet checked live |
 | Pill under the menu bar on screens without a notch | Built | |
-| 👂 listening, slow pulse | Built | Also shown while the runner starts |
-| Reaction emoji pops in, then pulses slowly | Built | |
+| 👂 listening, slow pulse | Built | Also shown while the runner starts. Status icons (👂 💭 🔵) are drawn smaller (17 pt) than reactions (22 pt) |
+| Reaction emoji pops to twice its size, springs back, then pulses slowly | Built | Size checked with `--snapshot`; the pop itself (an animation) still needs a look on the Mac. Off with Reduce motion |
 | 💭 thinking, faster pulse | Built | |
 | 🔵 speaking, gentle pulse | Built | |
 | ⚠️ error, hides after 3 s | Built | |

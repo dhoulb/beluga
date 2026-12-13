@@ -128,11 +128,12 @@ struct NotchGeometry: Equatable {
         return CGSize(width: 64, height: 0)
     }
 
-    /// Panel frame: room for the expanded shape plus its spring overshoot.
+    /// Panel frame: room for the expanded shape, its spring overshoot and a
+    /// reaction popping to twice its size.
     func panelFrame(on screen: NSScreen) -> NSRect {
         let size = expandedSize
         let width = size.width + 40
-        let height = size.height + 16
+        let height = size.height + 36
         let topY = hasNotch ? screen.frame.maxY : screen.frame.maxY - topInset - 6
         return NSRect(x: screen.frame.midX - width / 2, y: topY - height, width: width, height: height)
     }
@@ -212,12 +213,15 @@ struct NotchView: View {
                     Capsule()
                         .fill(Color.black)
                 }
+            }
+            .frame(width: size.width, height: size.height)
+            .clipped()
+            // Outside the clip, so a reaction can pop past the notch's edge.
+            .overlay(alignment: .bottom) {
                 emoji
                     .frame(height: NotchGeometry.contentHeight)
                     .opacity(expanded ? 1 : 0)
             }
-            .frame(width: size.width, height: size.height)
-            .clipped()
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -236,7 +240,8 @@ struct NotchView: View {
         TimelineView(.animation) { context in
             let time = context.date.timeIntervalSinceReferenceDate
             Text(model.overlay.emoji)
-                .font(.system(size: 22))
+                // Status icons (👂 💭 🔵) are a little smaller than reactions.
+                .font(.system(size: model.overlay.motion == .reaction ? 22 : 17))
                 .scaleEffect(pulseScale(at: time) * popScale)
                 .animation(.easeInOut(duration: 0.2), value: model.overlay.emoji)
         }
@@ -268,18 +273,19 @@ struct NotchView: View {
         return CGFloat(1 + amplitude + amplitude * phase)
     }
 
-    /// Reaction pop: shrink to 0.4 at once, then spring back past 1.
+    /// Reaction pop: grow to twice the size fast, then spring back to normal.
     private func pop() {
-        guard !reduceMotion else { return }
-        var transaction = Transaction()
-        transaction.disablesAnimations = true
-        withTransaction(transaction) {
-            popScale = 0.4
+        guard !reduceMotion, model.overlay.motion == .reaction else { return }
+        withAnimation(.easeOut(duration: 0.12)) {
+            popScale = NotchView.popPeak
         }
-        DispatchQueue.main.async {
-            withAnimation(.spring(response: 0.35, dampingFraction: 0.45)) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+            withAnimation(.spring(response: 0.45, dampingFraction: 0.5)) {
                 popScale = 1
             }
         }
     }
+
+    /// How big a reaction gets at the top of its pop.
+    static let popPeak: CGFloat = 2
 }
