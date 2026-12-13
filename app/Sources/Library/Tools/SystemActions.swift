@@ -192,12 +192,7 @@ public final class SystemKeyboard: KeyboardActions {
     }
 
     public func focusTakesText() -> Bool {
-        guard AXIsProcessTrusted() else { return false }
-        let system = AXUIElementCreateSystemWide()
-        var focused: AnyObject?
-        guard AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &focused) == .success,
-              let element = focused, CFGetTypeID(element) == AXUIElementGetTypeID() else { return false }
-        let field = element as! AXUIElement
+        guard AXIsProcessTrusted(), let field = Self.focusedElement() else { return false }
         // Text roles first: some browsers and Electron apps report a text box
         // whose selected text is not settable.
         var role: AnyObject?
@@ -209,17 +204,34 @@ public final class SystemKeyboard: KeyboardActions {
         return AXUIElementIsAttributeSettable(field, kAXSelectedTextAttribute as CFString, &settable) == .success && settable.boolValue
     }
 
+    /// The focused element in the front app. Chrome and Electron apps hide
+    /// their text boxes from Accessibility until asked: if the first try
+    /// finds nothing, Beluga turns on their `AXManualAccessibility` and
+    /// tries again. (`AXEnhancedUserInterface` is not used: it breaks
+    /// window animations in some apps.)
+    static func focusedElement() -> AXUIElement? {
+        if let element = systemFocus() { return element }
+        guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier else { return nil }
+        let app = AXUIElementCreateApplication(pid)
+        guard AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue) == .success else { return nil }
+        return systemFocus()
+    }
+
+    private static func systemFocus() -> AXUIElement? {
+        let system = AXUIElementCreateSystemWide()
+        var focused: AnyObject?
+        guard AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &focused) == .success,
+              let element = focused, CFGetTypeID(element) == AXUIElementGetTypeID() else { return nil }
+        return (element as! AXUIElement)
+    }
+
     /// Accessibility roles of elements that take typed text.
     static let textRoles: Set<String> = [kAXTextFieldRole, kAXTextAreaRole, kAXComboBoxRole, "AXSearchField"]
 
     /// Sets the focused field's selected text, which types at the cursor
     /// without touching the clipboard. False if the field does not allow it.
     private func insertWithAccessibility(_ text: String) -> Bool {
-        let system = AXUIElementCreateSystemWide()
-        var focused: AnyObject?
-        guard AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &focused) == .success,
-              let element = focused else { return false }
-        let field = element as! AXUIElement
+        guard let field = Self.focusedElement() else { return false }
         var settable: DarwinBoolean = false
         guard AXUIElementIsAttributeSettable(field, kAXSelectedTextAttribute as CFString, &settable) == .success,
               settable.boolValue else { return false }
