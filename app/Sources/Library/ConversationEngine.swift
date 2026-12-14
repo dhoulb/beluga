@@ -35,6 +35,8 @@ public struct ConversationConfig {
     public var startedByWakeWord = false
     /// The wake word, skipped at the start of a turn by the turn rules.
     public var wakeWord = WakeWord.defaultWord
+    /// "Remember conversation": minutes the history is kept after listening stops.
+    public var memoryMinutes = 2
 
     /// With the wake word and "Respond after pauses" Off, this much silence
     /// ends a turn, so a wake word conversation always ends turns by itself:
@@ -43,7 +45,8 @@ public struct ConversationConfig {
     public static let wakeWordBackupSilence: TimeInterval = 4
 
     public init(mode: ListeningMode, detectEndOfTurn: Bool, mainPrompt: String, emotionPrompt: String,
-                timings: PauseTimings, keepListening: Bool = true, wakeWord: String = WakeWord.defaultWord) {
+                timings: PauseTimings, keepListening: Bool = true, wakeWord: String = WakeWord.defaultWord,
+                memoryMinutes: Int = 2) {
         self.mode = mode
         self.detectEndOfTurn = detectEndOfTurn
         self.mainPrompt = mainPrompt
@@ -51,6 +54,7 @@ public struct ConversationConfig {
         self.timings = timings
         self.keepListening = keepListening
         self.wakeWord = wakeWord
+        self.memoryMinutes = memoryMinutes
     }
 
     /// The pause timings in use: a wake word conversation with "Respond
@@ -236,8 +240,9 @@ public final class ConversationEngine {
                 guard self.phase == .starting else { return }
                 self.stack = stack
                 self.speaker = makeSpeaker(for: stack.voice, speed: stack.speed)
-                // Within 2 minutes of the last conversation, carry on from it.
-                self.memory.forgetIfStale()
+                // Within "Remember conversation" (2 minutes by default) of the
+                // last conversation, carry on from it.
+                self.memory.forgetIfStale(keepFor: TimeInterval(self.configProvider().memoryMinutes * 60))
                 self.transcriber.usesSpeechRecognizer = stack.listening == .mac
                 // Start the microphone, then take the wake word audio (which
                 // stops the wake word listener) and record on from there, so

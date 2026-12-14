@@ -41,6 +41,7 @@ public class VoiceAssistantModel: ObservableObject {
         static let wakeWordEnabled = "wakeWord.enabled"
         static let wakeWord = "wakeWord.word"
         static let keepListening = "keepListening"
+        static let memoryMinutes = "memoryMinutes"
     }
 
     private let defaults: UserDefaults
@@ -61,6 +62,11 @@ public class VoiceAssistantModel: ObservableObject {
     /// "Respond after pauses" in seconds, 0 for Off (the default).
     @Published public var respondAfterPauses: Int {
         didSet { defaults.set(respondAfterPauses, forKey: Key.respondAfterPauses) }
+    }
+    /// "Remember conversation": minutes the Brain keeps the conversation
+    /// after listening stops (2 by default, up to 60).
+    @Published public var memoryMinutes: Int {
+        didSet { defaults.set(memoryMinutes, forKey: Key.memoryMinutes) }
     }
     @Published public var listeningMode: ListeningMode {
         didSet { defaults.set(listeningMode.rawValue, forKey: Key.listeningMode) }
@@ -146,6 +152,8 @@ public class VoiceAssistantModel: ObservableObject {
             hotkey = .standard
         }
         respondAfterPauses = defaults.integer(forKey: Key.respondAfterPauses)
+        let minutes = defaults.integer(forKey: Key.memoryMinutes)
+        memoryMinutes = ConversationMemory.memoryChoices.contains(minutes) ? minutes : 2
         listeningMode = defaults.string(forKey: Key.listeningMode).flatMap(ListeningMode.init(rawValue:)) ?? .toggle
         detectEndOfTurn = defaults.object(forKey: Key.detectEndOfTurn) as? Bool ?? true
         mainSystemPrompt = defaults.string(forKey: Key.mainPrompt) ?? SystemPrompts.main
@@ -355,7 +363,8 @@ public class VoiceAssistantModel: ObservableObject {
                     emotionPrompt: self.emotionSystemPrompt,
                     timings: .afterPause(seconds: self.respondAfterPauses),
                     keepListening: self.keepListening,
-                    wakeWord: self.effectiveWakeWord
+                    wakeWord: self.effectiveWakeWord,
+                    memoryMinutes: self.memoryMinutes
                 )
             },
             stackProvider: { [weak self] in

@@ -235,8 +235,17 @@ public struct ConversationMemory {
         Int((Double(text.utf8.count) / 3.5).rounded(.up)) + 4
     }
 
-    /// How long they are kept after listening stops.
+    /// How long they are kept after listening stops, by default. Settings
+    /// can change it ("Remember conversation", `memoryChoices`).
     public static let keepFor: TimeInterval = 120
+    /// "Remember conversation" choices in minutes (Dave, 2026-12-14: 2 by
+    /// default, up to 60).
+    public static let memoryChoices = [2, 5, 10, 15, 30, 60]
+
+    /// "2 min", "1 hour".
+    public static func memoryLabel(minutes: Int) -> String {
+        minutes == 60 ? "1 hour" : "\(minutes) min"
+    }
 
     public private(set) var exchanges: [Exchange] = []
     private var stoppedAt: Date?
@@ -270,8 +279,8 @@ public struct ConversationMemory {
 
     /// At the start of a conversation: forget everything if listening
     /// stopped more than `keepFor` ago.
-    public mutating func forgetIfStale(at date: Date = Date()) {
-        if let stoppedAt, date.timeIntervalSince(stoppedAt) > Self.keepFor {
+    public mutating func forgetIfStale(at date: Date = Date(), keepFor: TimeInterval = Self.keepFor) {
+        if let stoppedAt, date.timeIntervalSince(stoppedAt) > keepFor {
             exchanges = []
         }
         stoppedAt = nil

@@ -106,4 +106,14 @@ final class VoiceAssistantTests: XCTestCase {
         again.wakeWord = "  "
         XCTAssertEqual(again.effectiveWakeWord, "Beluga", "An empty word falls back to Beluga")
     }
+
+    func testRememberConversationSetting() {
+        let defaults = makeTestDefaults()
+        let model = VoiceAssistantModel.forTesting(defaults: defaults)
+        XCTAssertEqual(model.memoryMinutes, 2, "2 minutes by default")
+        model.memoryMinutes = 60
+        XCTAssertEqual(VoiceAssistantModel.forTesting(defaults: defaults).memoryMinutes, 60)
+        defaults.set(7, forKey: "memoryMinutes")
+        XCTAssertEqual(VoiceAssistantModel.forTesting(defaults: defaults).memoryMinutes, 2, "Unknown values go back to the default")
+    }
 }

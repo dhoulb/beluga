@@ -257,5 +257,15 @@ final class TurnRuleTests: XCTestCase {
         memory.stoppedListening(at: stop.addingTimeInterval(200))
         memory.forgetIfStale(at: stop.addingTimeInterval(200 + ConversationMemory.keepFor + 1))
         XCTAssertTrue(memory.exchanges.isEmpty, "After 2 minutes it starts fresh")
+
+        // "Remember conversation" set to 60 minutes.
+        memory.add(user: "Capital of Spain?", assistant: "Madrid.")
+        memory.stoppedListening(at: stop)
+        memory.forgetIfStale(at: stop.addingTimeInterval(59 * 60), keepFor: 3600)
+        XCTAssertEqual(memory.exchanges.count, 1)
+        memory.stoppedListening(at: stop)
+        memory.forgetIfStale(at: stop.addingTimeInterval(61 * 60), keepFor: 3600)
+        XCTAssertTrue(memory.exchanges.isEmpty)
+        XCTAssertEqual(ConversationMemory.memoryLabel(minutes: 60), "1 hour")
     }
 }
