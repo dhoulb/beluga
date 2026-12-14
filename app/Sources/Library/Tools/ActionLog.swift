@@ -60,7 +60,10 @@ public struct ActionLog {
         let ago = Int(now.timeIntervalSince(entry.date))
         let when = ago < 60 ? "\(ago) s ago" : "\(ago / 60) min ago"
         let what = entry.kind == .copied ? "copied to the clipboard" : "typed at the cursor"
-        let tool = entry.kind == .copied ? #"{"t":"copy","s":"none"}"# : #"{"t":"type","s":"none","x":"again"}"#
-        return ToolPrompts.hint("Beluga \(what) \(when): \"\(entry.text)\". To change it, \(tool) with the full new text in \"w\".")
+        // The whole reply: with the tool alone the Brain left out "x" and
+        // typed after the old text (demo, 2026-12-14).
+        let reply = entry.kind == .copied ? #"{"do":{"t":"copy","s":"none","w":"…"},"say":"Copied."}"#
+                                          : #"{"do":{"t":"type","s":"none","x":"again","w":"…"},"say":"✍️"}"#
+        return ToolPrompts.hint("Beluga \(what) \(when): \"\(entry.text)\". To change it, \(reply) with the full new text in \"w\".")
     }
 }

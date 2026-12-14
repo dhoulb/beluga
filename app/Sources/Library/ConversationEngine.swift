@@ -1518,7 +1518,9 @@ extension ConversationEngine {
         guard ThisContext.mentioned(in: question) else { return nil }
         return await MainActor.run { () -> (context: ThisContext, hint: String)? in
             var found = self.context.read(app: app)
-            if found == nil, let last = self.lastAnswerProvider?() ?? self.lastAssistant, !last.isEmpty {
+            // An answer that was only an emoji ("✍️") is nothing to point at.
+            if found == nil, let last = self.lastAnswerProvider?() ?? self.lastAssistant,
+               !PauseWords.splitEmoji(last).text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 found = ThisContext(kind: .lastAnswer, app: "Beluga", text: last)
             }
             guard let found else { return nil }
