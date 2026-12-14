@@ -98,4 +98,13 @@ final class LookupTests: XCTestCase {
         XCTAssertEqual(call.blob, 2)
         XCTAssertNotNil(ToolRunner.validate(call, app: nil))
     }
+
+    func testStepsAndClipboardReads() {
+        let step = ToolCall.parse(#"{"t":"keys","k":["cmd+a"],"more":true}"#)
+        XCTAssertEqual(step?.more, true)
+        XCTAssertEqual(ToolCall.parse(#"{"t":"keys","k":["cmd+a"]}"#)?.more, false)
+        let clip = ToolCall.parse(#"{"t":"read","s":"clip"}"#)
+        XCTAssertEqual(clip?.source, .clip)
+        XCTAssertEqual(clip?.lookupLine, #"{"s":"clip","t":"read"}"#)
+    }
 }

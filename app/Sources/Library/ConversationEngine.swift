@@ -216,6 +216,8 @@ public final class ConversationEngine {
     private var blobs = BlobStore()
     /// The most lookups (find, read) in one answer.
     static let maxLookups = 3
+    /// The most "more" steps in one answer.
+    static let maxSteps = 4
 
     public init(configProvider: @escaping () -> ConversationConfig, stackProvider: @escaping () async throws -> ModelStack) {
         self.configProvider = configProvider
@@ -1149,6 +1151,8 @@ extension ConversationEngine {
         var call: ToolCall?
         var badTool: String?
         var retried = false
+        var steps = 0
+        var stepNotes = ""
 
         func handle(_ events: [BrainEvent]) async {
             for event in events {
@@ -1201,6 +1205,31 @@ extension ConversationEngine {
                     parser = BrainStreamParser()
                     continue
                 }
+                // One step of several: code runs it now, then the Brain
+                // writes the next step from the result.
+                if let step = call, step.more, !step.tool.isLookup, steps < Self.maxSteps {
+                    steps += 1
+                    call = nil
+                    let outcome = await runBrainTool(step, body: parser.bodyText, question: question,
+                                                     replaceBox: thisContext?.kind == .box, this: thisContext, again: againEntry, app: app, stack: stack)
+                    if outcome.note == nil, let line = outcome.line {
+                        trace("⚠️ \(step.tool.rawValue) failed: \(line)")
+                        await MainActor.run { if !self.isScripted { self.onToolFailed?(line) } }
+                        await MainActor.run { self.speak([line], generation: turnGeneration) }
+                        spokenBefore += line + " "
+                        break
+                    }
+                    let done = outcome.note ?? "(done)"
+                    trace("🪜 Step \(steps): \(step.summary) \(done)")
+                    if !stepNotes.isEmpty { stepNotes += " " }
+                    stepNotes += done
+                    messages.append(["role": "assistant", "content": step.lookupLine])
+                    messages.append(["role": "user", "content": done + "\n(Write the next step, or reply if that was the last: " + question + ")"])
+                    pieces = stack.client.streamChat(model: stack.brain, messages: messages, system: system)
+                    parser = BrainStreamParser()
+                    badTool = nil
+                    continue
+                }
                 // A lookup: code runs it, then the Brain carries on with the
                 // results at the end of the same cached conversation.
                 guard let lookupCall = call, lookupCall.tool.isLookup else { break }
@@ -1243,6 +1272,7 @@ extension ConversationEngine {
                 spoken = line
             }
 
+            if !stepNotes.isEmpty { historyNote = stepNotes + (historyNote.map { " " + $0 } ?? "") }
             let historyText = [spoken, historyNote].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ")
             await MainActor.run {
                 if self.isScripted {
@@ -1297,6 +1327,16 @@ extension ConversationEngine {
             let entries = await MainActor.run { self.historyProvider?() ?? [] }
             let found = HistorySearch.results(for: call.query, in: entries)
             return found.isEmpty ? "(Nothing in past conversations about \"\(call.query)\".)" : "Past conversations:\n" + found
+        case .read where call.source == .clip:
+            // A step that needs the clipboard ("copy this, then…").
+            switch await MainActor.run(body: { self.tools.clipboard.readText() }) {
+            case .text(let clip):
+                if clip.count > 4_000 { return "Clipboard (start):\n" + String(clip.prefix(4_000)) }
+                return "Clipboard:\n" + clip
+            case .empty: return "(The clipboard is empty.)"
+            case .concealed: return "(That clipboard item is private.)"
+            case .tooLarge: return "(The clipboard is too long to read.)"
+            }
         case .read:
             let blob = await MainActor.run { () -> BlobStore.Blob? in
                 if let number = call.blob { return self.blobs.blob(number) }

@@ -237,22 +237,32 @@ public final class SystemKeyboard: KeyboardActions {
     }
 
     /// The focused element in the front app. Chrome and Electron apps hide
-    /// their text boxes from Accessibility until asked: if the first try
-    /// finds nothing, Beluga turns on `AXManualAccessibility` (Electron) on
-    /// the front app and tries again; for a Chromium browser it then also
-    /// sets `AXEnhancedUserInterface`. Never for other apps: that switch can
+    /// their text boxes from Accessibility until a screen reader asks, and
+    /// may still report a focused web area, so Beluga switches their
+    /// Accessibility on first, once per app run: `AXManualAccessibility`
+    /// (Electron; other apps ignore it) and, for a Chromium browser,
+    /// `AXEnhancedUserInterface`. Never that one for other apps: it can
     /// break window animations.
     static func focusedElement() -> AXUIElement? {
-        if let element = systemFocus() { return element }
-        guard let front = NSWorkspace.shared.frontmostApplication else { return nil }
-        let app = AXUIElementCreateApplication(front.processIdentifier)
-        if AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue) == .success,
-           let element = systemFocus() {
-            return element
-        }
-        guard let bundleID = front.bundleIdentifier, chromiumBrowsers.contains(bundleID) else { return nil }
-        guard AXUIElementSetAttributeValue(app, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue) == .success else { return nil }
+        if let front = NSWorkspace.shared.frontmostApplication { switchOnAccessibility(front) }
         return systemFocus()
+    }
+
+    /// Process ids whose Accessibility Beluga has already switched on.
+    private static var switchedOn: Set<pid_t> = []
+
+    /// Turns on a Chromium or Electron app's Accessibility tree. The first
+    /// time it waits a moment, while the app builds the tree.
+    static func switchOnAccessibility(_ front: NSRunningApplication) {
+        let pid = front.processIdentifier
+        guard !switchedOn.contains(pid) else { return }
+        let app = AXUIElementCreateApplication(pid)
+        var changed = AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue) == .success
+        if let bundleID = front.bundleIdentifier, chromiumBrowsers.contains(bundleID) {
+            changed = AXUIElementSetAttributeValue(app, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue) == .success || changed
+        }
+        switchedOn.insert(pid)
+        if changed { usleep(150_000) }
     }
 
     /// Chromium browsers, which also read `AXEnhancedUserInterface`.

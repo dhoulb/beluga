@@ -48,6 +48,9 @@ public struct ToolCall: Equatable {
     public var blob: Int?
     public var part = ""
     public var count: Int?
+    /// A step of several ("more":true): code runs it at once and sends the
+    /// result back, so the Brain can write the next step.
+    public var more = false
 
     public init(tool: Tool, source: TextSource = .turn, command: String = "", change: String = "", keys: [String] = [], emoji: String = "",
                 seconds: Double? = nil, at: String = "", label: String = "") {
@@ -103,6 +106,7 @@ public struct ToolCall: Equatable {
         call.blob = (object["b"] as? NSNumber)?.intValue ?? (object["b"] as? String).flatMap { Int($0.trimmingCharacters(in: CharacterSet(charactersIn: "# "))) }
         call.part = ((object["p"] ?? object["part"]) as? String)?.lowercased() ?? ""
         call.count = (object["n"] as? NSNumber)?.intValue
+        call.more = (object["more"] as? Bool) ?? false
         return call
     }
 
@@ -132,6 +136,7 @@ public struct ToolCall: Equatable {
         if let blob { object["b"] = blob }
         if !part.isEmpty { object["p"] = part }
         if let count { object["n"] = count }
+        if tool == .read, source == .clip { object["s"] = "clip" }
         guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]),
               let line = String(data: data, encoding: .utf8) else { return "{\"t\":\"\(tool.rawValue)\"}" }
         return line
