@@ -121,14 +121,14 @@ public enum ToolPrompts {
     /// Tool keys after "t" are free; `ToolCall.parse` reads the ones it knows.
     public static let grammar = #"""
     root ::= wait | answer
-    wait ::= "{"wait":" sp string "}"
-    answer ::= "{" ( ""do":" sp tool "," sp )? ""say":" sp string "}"
-    tool ::= "{"t":" sp tname ( "," sp field )* "}"
-    tname ::= ""copy"" | ""type"" | ""keys"" | ""stop"" | ""timer"" | ""go"" | ""app"" | ""say"" | ""history"" | ""read""
-    field ::= """ [a-z]+ "":" sp value
+    wait ::= "{\"wait\":" sp string "}"
+    answer ::= "{" ( "\"do\":" sp tool "," sp )? "\"say\":" sp string "}"
+    tool ::= "{\"t\":" sp tname ( "," sp field )* "}"
+    tname ::= "\"copy\"" | "\"type\"" | "\"keys\"" | "\"stop\"" | "\"timer\"" | "\"go\"" | "\"app\"" | "\"say\"" | "\"history\"" | "\"read\""
+    field ::= "\"" [a-z]+ "\":" sp value
     value ::= string | number | "true" | "false" | "[" sp ( string ( "," sp string )* )? sp "]"
-    string ::= """ char* """
-    char ::= [^"\ -] | "\" ( ["\/bfnrt] | "u" [0-9a-fA-F] [0-9a-fA-F] [0-9a-fA-F] [0-9a-fA-F] )
+    string ::= "\"" char* "\""
+    char ::= [^"\\\x7F\x00-\x1F] | "\\" ( ["\\/bfnrt] | "u" [0-9a-fA-F] [0-9a-fA-F] [0-9a-fA-F] [0-9a-fA-F] )
     number ::= "-"? [0-9]+ ( "." [0-9]+ )?
     sp ::= " "?
     """#

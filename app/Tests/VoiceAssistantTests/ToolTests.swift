@@ -471,4 +471,25 @@ extension ToolRunnerTests {
         XCTAssertNil(ToolRunner.validate(ToolCall(tool: .keys, keys: ["return", "return", "return", "return"]), app: nil))
         XCTAssertNil(ToolRunner.validate(ToolCall(tool: .keys, keys: ["nope"]), app: nil))
     }
+
+    // MARK: - JSON reply
+
+    private func feedReply(_ text: String) -> [ReplyJSON.Output] {
+        var reader = ReplyJSON()
+        return text.compactMap { reader.feed($0) }
+    }
+
+    func testReplyJSONSayToolAndWait() {
+        let said = feedReply(#"{"do":{"t":"copy","w":"a \"b\""},"say":"Hi\u00e9!"}"#)
+        XCTAssertEqual(said.first, .tool(#"{"t":"copy","w":"a \"b\""}"#))
+        XCTAssertEqual(said.dropFirst().map { if case .said(let t) = $0 { return t } else { return "?" } }.joined(), "Hié!")
+        XCTAssertEqual(feedReply(#"{"wait":"👀"}"#), [.wait("👀")])
+    }
+
+    func testGrammarIsEscapedGBNF() {
+        let grammar = ToolPrompts.grammar
+        XCTAssertTrue(grammar.contains(#"wait ::= "{\"wait\":" sp string "}""#))
+        XCTAssertTrue(grammar.contains(#"char ::= [^"\\\x7F\x00-\x1F]"#))
+        XCTAssertFalse(grammar.unicodeScalars.contains { $0.value < 0x20 && $0 != "\n" || $0.value == 0x7F })
+    }
 }
