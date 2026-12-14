@@ -128,10 +128,35 @@ public struct BrainStreamParser {
                     buffer = ""
                 }
             case .answer:
-                spokenText += rest
-                let sentences = splitter.append(rest)
+                // A model may skip the tool line but still write "---" and
+                // text: that text is never spoken. A line that could still
+                // become "---" is held back until it is complete.
+                buffer += rest
                 rest = ""
-                if !sentences.isEmpty { events.append(.speak(sentences)) }
+                var spoken = ""
+                while let newline = buffer.firstIndex(of: "\n") {
+                    let line = String(buffer[...newline])
+                    buffer = String(buffer[buffer.index(after: newline)...])
+                    if line.trimmingCharacters(in: .whitespacesAndNewlines) == "---" {
+                        state = .text
+                        rest = buffer
+                        buffer = ""
+                        break
+                    }
+                    spoken += line
+                }
+                if state == .answer {
+                    let partial = buffer.trimmingCharacters(in: .whitespaces)
+                    if partial.isEmpty || !"---".hasPrefix(partial) {
+                        spoken += buffer
+                        buffer = ""
+                    }
+                }
+                if !spoken.isEmpty {
+                    spokenText += spoken
+                    let sentences = splitter.append(spoken)
+                    if !sentences.isEmpty { events.append(.speak(sentences)) }
+                }
             case .toolLine:
                 buffer += rest
                 rest = ""
@@ -186,6 +211,10 @@ public struct BrainStreamParser {
             let rest = buffer.trimmingCharacters(in: .whitespacesAndNewlines)
             if !rest.isEmpty { spokenText += rest; events.append(.speak([rest])) }
         case .answer:
+            if !buffer.isEmpty, buffer.trimmingCharacters(in: .whitespacesAndNewlines) != "---" {
+                spokenText += buffer
+                _ = splitter.append(buffer)
+            }
             if let rest = splitter.flush() { events.append(.speak([rest])) }
         case .toolLine:
             // A reply that is only a tool line, with no newline.

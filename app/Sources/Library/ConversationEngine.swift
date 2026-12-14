@@ -906,6 +906,13 @@ extension ConversationEngine {
             if Task.isCancelled { return }
 
             var spoken = parser.spokenText.trimmingCharacters(in: .whitespacesAndNewlines)
+            // The Brain wrote "---" and text but skipped the tool line:
+            // code infers the tool from the user's words, so "Copied." is true.
+            if call == nil, mayUseTools, let inferred = ToolRunner.inferredCall(body: parser.bodyText, transcript: question),
+               let checked = ToolRunner.validate(inferred, transcript: question, app: app) {
+                latencyLog.log("Tool inferred from the text block")
+                call = checked
+            }
             if let call {
                 let outcome = await runBrainTool(call, body: parser.bodyText, question: question, app: app, stack: stack)
                 if let line = outcome.line {

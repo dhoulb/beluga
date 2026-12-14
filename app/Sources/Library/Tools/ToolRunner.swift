@@ -134,6 +134,17 @@ public final class ToolRunner {
         }
     }
 
+    /// A tool for a reply that has a text block (after "---") but no tool
+    /// line: type it if the user said type/write here/insert, else copy it
+    /// if they said copy. nil if the words ask for neither.
+    public static func inferredCall(body: String, transcript: String) -> ToolCall? {
+        guard !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        let words = Set(spokenWords(transcript))
+        if !words.isDisjoint(with: ["type", "insert"]) { return ToolCall(tool: .type, source: .none) }
+        if !words.isDisjoint(with: ["copy", "clipboard"]) { return ToolCall(tool: .copy, source: .none) }
+        return nil
+    }
+
     // MARK: Notes for the Brain
 
     /// A short note telling the Brain what code did, so it writes the
