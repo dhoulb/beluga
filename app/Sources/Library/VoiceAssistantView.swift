@@ -74,7 +74,7 @@ struct SettingsView: View {
                         }
                     }
                 } footer: {
-                    Described("Keep your current conversation so you can ask follow-ups: \u{201C}What is the capital of Australia?\u{201D} \u{201C}What about New Zealand?\u{201D} Beluga forgets it this long after listening stops, and always when it quits.")
+                    Described("Keep your current conversation so you can ask follow-ups: \u{201C}What is the capital of Australia?\u{201D} \u{201C}What about New Zealand?\u{201D} Silence for this long starts a fresh conversation, and so does quitting.")
                 }
             }
             .formStyle(.grouped)

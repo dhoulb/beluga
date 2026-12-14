@@ -202,3 +202,10 @@ final class ReadyRunnerTests: XCTestCase {
         XCTAssertEqual(setup.runnerKind, .llamaCpp, "The user's pick is kept")
     }
 }
+
+final class AutomaticDeleteTests: XCTestCase {
+    func testAutomaticCannotBeDeleted() {
+        let setup = ModelSetup.forTesting(runners: [FakeRunner(.llamaCpp, installed: false), FakeRunner(.ollama)])
+        XCTAssertFalse(setup.canDelete(ModelChoice(id: ModelCatalog.autoID, label: "Automatic", isInstalled: true)))
+    }
+}

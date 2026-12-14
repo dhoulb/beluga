@@ -362,7 +362,9 @@ public final class ModelSetup: ObservableObject {
     /// True if the choice is downloaded and Beluga can delete it.
     public func canDelete(_ choice: ModelChoice) -> Bool {
         if choice.builtIn != nil { return choice.isInstalled }
-        return choice.isInstalled && choice.id != ModelCatalog.macID && choice.id != ModelCatalog.noneID
+        // Automatic is not a model of its own: Ollama's canDelete said yes to
+        // it, which would have deleted nothing or the wrong thing.
+        return choice.isInstalled && ![ModelCatalog.macID, ModelCatalog.noneID, ModelCatalog.autoID].contains(choice.id)
             && (runner?.canDelete(modelID: choice.id) ?? false)
     }
 
