@@ -208,11 +208,13 @@ public struct ConversationMemory {
     }
 
     /// How many exchanges the Brain sees (Dave, 2026-12-13: "last few turns").
-    public static let maxExchanges = 8
+    /// Dave (2026-12-14): keep the context until a break, unless it gets
+    /// huge. Cached history is nearly free; only a trim re-reads it.
+    public static let maxExchanges = 16
     /// When there are more than `maxExchanges`, the oldest are dropped down
     /// to this many at once. Dropping one a turn would change the start of
     /// the history every turn and break llama.cpp's prompt cache.
-    public static let trimTo = 4
+    public static let trimTo = 8
     /// How long they are kept after listening stops.
     public static let keepFor: TimeInterval = 120
 

@@ -194,17 +194,17 @@ final class TurnRuleTests: XCTestCase {
 
     func testMemoryDropsOldExchangesInBlocks() {
         var memory = ConversationMemory()
-        for index in 1...8 { memory.add(user: "Q\(index)", assistant: "A\(index)") }
-        XCTAssertEqual(memory.exchanges.count, 8)
-        // The 9th drops the oldest down to 4 at once, so the cache breaks
-        // once every few turns, not every turn.
-        memory.add(user: "Q9", assistant: "A9")
-        XCTAssertEqual(memory.exchanges.map(\.user), ["Q6", "Q7", "Q8", "Q9"])
+        for index in 1...16 { memory.add(user: "Q\(index)", assistant: "A\(index)") }
+        XCTAssertEqual(memory.exchanges.count, 16)
+        // The 17th drops the oldest down to 8 at once, so the cache breaks
+        // once every 8 turns, not every turn.
+        memory.add(user: "Q17", assistant: "A17")
+        XCTAssertEqual(memory.exchanges.map(\.user), (10...17).map { "Q\($0)" })
         memory.add(user: "  ", assistant: "ignored")
-        XCTAssertEqual(memory.exchanges.count, 4)
-        let messages = ConversationEngine.brainMessages(question: "Q10", history: memory.exchanges)
-        XCTAssertEqual(messages.count, 9)
-        XCTAssertEqual(messages.last?["content"], "Q10")
+        XCTAssertEqual(memory.exchanges.count, 8)
+        let messages = ConversationEngine.brainMessages(question: "Q18", history: memory.exchanges)
+        XCTAssertEqual(messages.count, 17)
+        XCTAssertEqual(messages.last?["content"], "Q18")
     }
 
     func testMemoryLastsTwoMinutesAfterListeningStops() {

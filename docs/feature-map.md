@@ -57,7 +57,7 @@ Last checked: 2026-12-13. The app builds and all 135 unit tests pass. The Models
 | Emotion model on each short pause | Built | "Respond automatically" on only. JSON schema output: `turn` (continue or respond) and one `emotion` emoji |
 | Emotion model decides end of turn | Built | `respond` sends the transcript to the Brain |
 | Long silence ends the turn | Built | Detection on only. About 2.5 s (medium) |
-| Brain answers once per turn | Built | Transcript plus up to 8 earlier exchanges (cut to 4 at once, so the prompt cache holds), streamed. The tool block is fixed in the cached system prompt |
+| Brain answers once per turn | Built | Transcript plus up to 16 earlier exchanges, kept until a 2-minute break (cut to 8 at once, so the prompt cache holds), streamed. The tool block is fixed in the cached system prompt |
 | Conversation memory: last 5 exchanges, kept 2 minutes after listening stops | Built | A new start within 2 minutes carries on; Quit forgets. Measured on this Mac (Gemma 4 E4B): with llama.cpp's prompt cache, as in a real conversation, 5 exchanges add no measurable delay (0.093 vs 0.095 s to the first word); without the cache, about 0.03 s per exchange |
 | Models warm up at launch and when listening starts | Built | Checked on a Mac: first answer's first sentence in 0.37 s instead of 5.5 s (cold load) |
 | First spoken piece can end at a comma (4+ words) | Built | Speech starts before the first sentence is finished |
