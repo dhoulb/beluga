@@ -74,6 +74,36 @@ Both Chrome and Claude also list `AXReplaceRangeWithText` and `AXSelectTextWithC
 - "Go to X" (Dave, 2026-12-14): one tool; code tries a control or link on the front page with that label first, then an app with that name. "Go to the Chrome app" makes the Brain add a hint (`"k":"app"`) that skips the page. Kind words in the request become the hint too: "the search box" or "the search input" → `"k":"input"` (text fields only, then focus), "button" → `"k":"button"`, "link" → `"k":"link"`, "checkbox" → `"k":"checkbox"`; the label is what is left ("search"). Plain page text is not a match for "go to", only controls and links. Beluga always says which one it did ("Opened the Chrome app", "Clicked Chrome on this page").
 - "Find X" scrolls to it and focuses or highlights it, never clicks. Clicking needs "click", "tap", "open" or "go to".
 
+### Kinds Beluga can search for
+
+Chrome's search keys (`PredicateForSearchKey` in `browser_accessibility_cocoa.mm`), with the spoken words that pick each one. Kinds with no key are found with `AXControlSearchKey` (any control), then filtered by role.
+
+| Spoken words | Search key, or role filter | Action |
+| --- | --- | --- |
+| box, input, field, search box, text box | `AXTextFieldSearchKey` | Focus |
+| button | `AXButtonSearchKey` | Press |
+| link | `AXLinkSearchKey` (also `AXVisitedLinkSearchKey`, `AXUnvisitedLinkSearchKey`) | Press |
+| checkbox, tick box | `AXCheckBoxSearchKey` | Press (toggles) |
+| switch, toggle | Control, role `AXCheckBox` subrole `AXSwitch` | Press |
+| radio, option | `AXRadioGroupSearchKey`, then its `AXRadioButton` children | Press |
+| tab | Control, role `AXRadioButton` subrole `AXTabButton` | Press |
+| menu, dropdown, select | Control, roles `AXPopUpButton`, `AXComboBox`, `AXMenuButton` | Press (opens it) |
+| menu item | Control, role `AXMenuItem` | Press |
+| slider | Control, role `AXSlider` | Increment, decrement |
+| heading, section, title | `AXHeadingSearchKey` (also by level) | Scroll to |
+| landmark, navigation, main, sidebar | `AXLandmarkSearchKey` | Scroll to, focus |
+| image, picture, icon | `AXGraphicSearchKey` | Scroll to |
+| list | `AXListSearchKey` | Scroll to |
+| table | `AXTableSearchKey` | Scroll to |
+| tree | `AXOutlineSearchKey` | Scroll to |
+| frame | `AXFrameSearchKey` | Scroll to |
+| text, words | `AXStaticTextSearchKey`, `AXPlainTextSearchKey` | Scroll to (find only) |
+| spelling mistake, typo | `AXMisspelledWordSearchKey` | Scroll to, select in a box |
+| bold, italic, underlined | `AXBoldFontSearchKey`, `AXItalicFontSearchKey`, `AXUnderlineSearchKey` | Scroll to |
+| anything | `AXAnyTypeSearchKey` | Depends on what is found |
+
+Also offered: `AXBlockquoteSearchKey`, `AXLiveRegionSearchKey`, font, colour and style change keys, and "same type" or "different type" as the current element, for "next" and "previous". Search also takes `AXSearchText` (case-insensitive) and a direction from a start element, so "next heading" and "the button below" work. Only buttons, links, checkboxes and text fields are measured so far.
+
 ### Scrolling
 
 - The Chrome page has no scroll actions (`AXScrollDownByPage` is not offered).
