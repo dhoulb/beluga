@@ -1,6 +1,6 @@
 # Accessibility, and what "this" means
 
-What Beluga can read and do in other apps with the macOS Accessibility permission, how it decides what "this" means, and why typing is hard in Chrome and Electron apps. Facts come from Chromium's source and a probe on Dave's Mac (2026-12-14: macOS 26.6.2, Chrome 159.0.8154.58, Claude 19.9903.1). The typing code is `SystemKeyboard` in [`SystemActions.swift`](../app/Sources/Library/Tools/SystemActions.swift); "this" is [`ThisContext.swift`](../app/Sources/Library/Tools/ThisContext.swift).
+What Beluga can read and do in other apps with the macOS Accessibility permission, how it decides what "this" means, and why typing is hard in Chrome and Electron apps. Facts come from Chromium's source and a probe on Dave's Mac (2026-12-14: macOS 26.6.2, Chrome 159.0.8154.58, Claude 19.9903.1; second probe the same evening: Safari, Firefox, TextEdit and five web editors). The typing code is `SystemKeyboard` in [`SystemActions.swift`](../app/Sources/Library/Tools/SystemActions.swift); "this" is [`ThisContext.swift`](../app/Sources/Library/Tools/ThisContext.swift).
 
 ## Rules
 
@@ -60,6 +60,33 @@ Claude app (read only, message box): an `AXTextArea` with DOM class `tiptap Pros
 
 Claude app writes (2026-12-14, real Tiptap box, Send never pressed): an `AXValue` write showed at 100 ms, was still there at 3 s, hid the placeholder and turned the Send button from disabled to enabled, so the editor's own model took it. Two paragraphs became two real paragraphs, and setting the selection afterwards worked. Clearing with `AXValue` "" turned Send off again. `AXSelectedText` and `AXReplaceRangeWithText` did nothing.
 
+### Undo, formatting and editors (second probe)
+
+Test page with an input, a textarea, a plain `contenteditable` with bold and a link, and the real editors TipTap (ProseMirror), Quill, Lexical and Slate, each holding "Hello **bold** and [link]". Beluga's write: cursor after "Hello", then the whole box with " NEW" inserted.
+
+| Box | Chrome `AXValue` | ⌘Z after it | Formatting |
+| --- | --- | --- | --- |
+| input, textarea | Works | **Does nothing** | None to lose |
+| Plain `contenteditable` | Works | **Does nothing** | **Lost**: bold and link gone |
+| TipTap (ProseMirror), also the Claude app's box | Works, the editor's model takes it | **Undoes it** (Claude app too) | **Broken**: bold runs on over the rest, the link is gone |
+| Quill | Works, model takes it | Undoes it | Lost |
+| Lexical (WhatsApp, Messenger) | **Ignored**: the editor puts its text back at once | – | Kept |
+| Slate (Discord) | **Screen changes, the editor's model does not.** Typing a letter after it still leaves the model with the old text, so Send would send the old text. A read-back says it worked. | Does nothing | Lost on screen |
+
+- After a write the cursor jumps to the end in an input or textarea, and to the **start** in a `contenteditable` box. Set it after the inserted text.
+- Writing a child (a paragraph or a text run) instead of the whole box: success, nothing changes. There is no Accessibility route that keeps formatting in Chrome.
+- Slate's silent failure is the dangerous one: Beluga would say "done" and the app would send something else. Slate cannot be told apart through Accessibility in general; Discord's box carries a `slateTextArea…` class (`AXDOMClassList`), to check.
+
+### Plan: the right words, not formatting
+
+Dave, 2026-12-14: losing formatting is fine; what matters is that the right words land in the box. So Beluga writes the whole box everywhere except native apps (which write over the selection and keep formatting), and guards only the words:
+
+1. Slate boxes in Chrome and Electron (Discord): the screen changes but Send would send the old text, and a read-back cannot tell. Spot them by class (`AXDOMClassList` containing "slate", to check on Discord) and say "I can't type here".
+2. Lexical boxes in Chrome and Electron ignore the write: check for about 300 ms, and say "I couldn't type here" if nothing changed.
+3. Chrome moves the cursor to the start after a write: set it after Beluga's words.
+4. Safari reads trailing new lines that become empty paragraphs: trim them before writing.
+5. Chrome's plain boxes cannot undo the write: Beluga keeps the old text, so "undo that" writes it back.
+
 So writing = replace the whole box: read `AXValue` and the selection, build the new text (insert at the cursor or replace the selection), write it, then check. Allow for the paragraph offset shift.
 
 Both Chrome and Claude also list `AXReplaceRangeWithText` and `AXSelectTextWithCriteria` on every element, but neither works. Tested on the Chrome test page (input, textarea, ProseMirror box, paragraph, page): `AXReplaceRangeWithText` gave -25212, -25201, or success with nothing changed; `AXSelectTextWithCriteria` gave -25212 every time. Chromium has no handler for either.
@@ -69,7 +96,7 @@ Both Chrome and Claude also list `AXReplaceRangeWithText` and `AXSelectTextWithC
 - `AXPress` worked 6 of 6 on the Chrome test page: a submit button (the form submitted), a checkbox (toggled), a link, an icon button labelled only by title or `aria-label`, a div with `role="button"`, and a plain `<span>` with only `onclick`.
 - Find by kind (buttons, links, checkboxes, text fields, any control) or by text (case-insensitive substring) with `AXUIElementsForSearchPredicate`, in under 1 ms. The Claude app: 2 text fields and 84 buttons in 1 ms.
 - Hidden elements are left out; off-screen ones are included, so filter by `AXFrame`.
-- Visible (Dave, 2026-12-14: React's hidden-but-kept content): Chrome already drops `display: none`, `visibility: hidden`, `aria-hidden` and `inert` subtrees from the tree, so React's hidden `<Activity>` content never shows up. What stays: zero-size, off-screen, scrolled out of a container, covered, and `opacity: 0`. Code keeps a match only if its `AXFrame` has size and lies inside the frame of every ancestor up to the window (this catches clipped and scrolled-out content) and on a screen. `opacity: 0` and covered elements are not visible to Accessibility: to test. `tabindex` and `autofocus` are not exposed: "first" means first in page order.
+- Visible (Dave, 2026-12-14: React's hidden-but-kept content): Chrome already drops `display: none`, `visibility: hidden`, `aria-hidden` and `inert` subtrees from the tree, so React's hidden `<Activity>` content never shows up. What stays: zero-size, off-screen, scrolled out of a container, covered, and `opacity: 0`. Code keeps a match only if its `AXFrame` has size and lies inside the frame of every ancestor up to the window (this catches clipped and scrolled-out content) and on a screen. Measured (2026-12-14): `opacity: 0`, `clip-path: inset(100%)`, transparent and `pointer-events: none` buttons look exactly like visible ones: no attribute differs. A hit test (`AXUIElementCopyElementAtPosition` at the frame's centre, then up the parents) catches a covered button (it returns the cover) and off-screen and scrolled-out ones. Off-screen frames are clamped to 1 px, and a visually hidden ("sr-only") one is 1×1, so also require at least 4×4 px. `transform: scale(0)` gave a bogus frame larger than the page: drop frames bigger than the window. Never in the tree: `visibility: hidden`, `aria-hidden`, `display: none`, closed `<details>` and `<dialog>`, `hidden="until-found"`. `tabindex` and `autofocus` are not exposed: "first" means first in page order.
 - A plain clickable `<span>` shows only as text, not as a control: code finds the text and presses its parent.
 - Rank matches: exact label first, then nearest to the focus or selection (`AXFrame`, `AXBoundsForRange`). Ties: say the matches, do not guess.
 - "Go to X" (Dave, 2026-12-14): one tool; code tries a control or link on the front page with that label first, then an app with that name. "Go to the Chrome app" makes the Brain add a hint (`"k":"app"`) that skips the page. Kind words in the request become the hint too: "the search box" or "the search input" → `"k":"input"` (text fields only, then focus), "button" → `"k":"button"`, "link" → `"k":"link"`, "checkbox" → `"k":"checkbox"`; the label is what is left ("search"). Plain page text is not a match for "go to", only controls and links. Beluga always says which one it did ("Opened the Chrome app", "Clicked Chrome on this page").
@@ -117,7 +144,7 @@ Also offered: `AXBlockquoteSearchKey`, `AXLiveRegionSearchKey`, font, colour and
 
 ### Back, forward and menu commands
 
-Not yet measured.
+Measured in Chrome (2026-12-14): History › Back and Forward with `AXPress` worked at once, and `AXEnabled` was right (off in a tab with no history). File › "New tab" (Chrome writes it with a small t) opened a tab and Close Tab closed it. Match titles without case. Safari not measured.
 
 - "Go back", "go forward" (Dave, 2026-12-14): in a browser, press the app's own menu item through Accessibility (the menu bar is `AXMenuBar` on the app element; Chrome and Safari: History › Back and Forward), else the toolbar's Back or Forward button. No keys. In other apps, the nearest button labelled back, previous or prev (forward: forward, next), then a menu item named Back or Forward, else "not found".
 - The same menu route works in most Mac apps, Electron apps included: "new tab", "reload", "zoom in", "close tab" are menu items. Code finds an item by title and checks it is enabled (`AXEnabled`) before pressing.
@@ -132,13 +159,25 @@ Not yet measured.
 
 ## Other apps
 
+Measured on the same editor page (2026-12-14):
+
+| | Write over the selection (`AXSelectedText`) | Write the whole box (`AXValue`) | ⌘Z | Lexical | Slate |
+| --- | --- | --- | --- | --- | --- |
+| TextEdit (native) | **Works at once, keeps formatting** | Works, loses formatting | Undoes both | – | – |
+| Notes (native) | **Works at once, keeps formatting** | Works, but the whole note takes the title's style | Undoes both | – | – |
+| Safari | Ignored everywhere | Works **at once** (a real edit), all 7 boxes | Undoes, input and textarea too | Works | **Garbled**: text inserted twice |
+| Firefox | Input and textarea: replaces a selection; with only a cursor it inserts at the start. Rich boxes: replaces the **whole box**. Do not use. | Works after about 100 ms, all 7 boxes, models in sync | Undoes all | Works | Works |
+| Chrome, Electron | Ignored | See above | See above | Ignored | Model not updated |
+
+- Safari reads rich boxes with trailing new lines ("…link\n\n"); written back they become empty paragraphs. Trim them before writing.
+- Firefox builds its Accessibility tree only after a first walk (1 to 2 s); `AXEnhancedUserInterface` fails there (-25208) and is not needed. Its search predicate finds only some rich boxes: walk for `AXTextArea` as well.
+- Formatting is lost by every whole-box write. Only native `AXSelectedText` keeps it.
+
 From research, not yet probed:
 
 | Apps | Read and select | Write |
 | --- | --- | --- |
-| Native Mac apps (Notes, TextEdit, Mail, Messages, Xcode) | Yes | Yes: `AXSelectedText` works at once |
-| Safari and WebKit | Yes, no switch needed | To test: one dictation tool reports Safari ignores writes |
-| Firefox | To test | To test |
+| Native Mac apps (Messages, Xcode; Mail is not used) | Yes | Expected as TextEdit and Notes |
 | VS Code | Only a hidden box around the cursor, unless screen reader mode is on | As Chromium |
 | Terminal, iTerm | Scrollback can be read | Only keys |
 | Canvas apps (Google Docs, Figma, games) | Little or nothing | No |
