@@ -38,6 +38,29 @@ public enum WakeWord {
         return false
     }
 
+    /// True if the wake word is anywhere in `transcript` as a call, not a
+    /// description: "OK so, Beluga, what's the time" counts; "a beluga
+    /// whale" and "the beluga" do not (Dave, 2026-12-14: wake word anywhere).
+    public static func matchesAnywhere(_ transcript: String, wakeWord: String) -> Bool {
+        let heard = words(in: transcript)
+        guard !heard.isEmpty else { return false }
+        for start in heard.indices {
+            if start > 0, describers.contains(heard[start - 1]) { continue }
+            if matches(heard[start...].joined(separator: " "), wakeWord: wakeWord) {
+                // Not "beluga whale(s)" or "beluga caviar".
+                let next = heard.count > start + 1 ? heard[start + 1] : ""
+                if notCalls.contains(next) { continue }
+                return true
+            }
+        }
+        return false
+    }
+
+    /// Words before the name that make it a description, not a call.
+    static let describers: Set<String> = ["a", "the", "that", "this", "those", "these", "of", "baby", "white", "one", "two", "some", "many"]
+    /// Words after the name that make it a description.
+    static let notCalls: Set<String> = ["whale", "whales", "caviar", "sturgeon", "lentils", "is", "are", "was", "were", "swim", "swims"]
+
     /// The model that listens for the wake word: the Listening choice if it
     /// is a downloaded Parakeet or Whisper, else the "Automatic" pick. nil
     /// when neither is downloaded or whisper.cpp is missing (Mac speech
@@ -105,6 +128,9 @@ public final class WakeWordListener {
     static let preRollSeconds = 0.5
     /// Check this much speech if no pause comes first.
     static let checkAfterSeconds = 1.6
+    /// The longest burst kept and checked again at its end, so the word can
+    /// come later in a sentence.
+    static let maxBurstSeconds = 10.0
 
     private let audioEngine = AVAudioEngine()
     private let detector = PauseDetector()
@@ -116,6 +142,8 @@ public final class WakeWordListener {
     private var burst: [Float] = []
     private var inBurst = false
     private var checkedBurst = false
+    /// The whole burst was checked at its end.
+    private var checkedFull = false
     private var checking = false
     private var woke = false
     public private(set) var isRunning = false
@@ -146,6 +174,9 @@ public final class WakeWordListener {
             // Keep recording while a check runs, so a match keeps every word.
             if self.inBurst || self.woke || self.checking {
                 self.burst.append(contentsOf: samples)
+                // A rolling buffer: keep only the last few seconds of a long burst.
+                let most = Int(self.sampleRate * Self.maxBurstSeconds)
+                if !self.woke, self.burst.count > most { self.burst.removeFirst(self.burst.count - most) }
             } else {
                 self.preRoll.append(contentsOf: samples)
                 let keep = Int(self.sampleRate * Self.preRollSeconds)
@@ -194,6 +225,7 @@ public final class WakeWordListener {
         burst = []
         inBurst = false
         checkedBurst = false
+        checkedFull = false
     }
 
     /// The room's background level, followed slowly, so steady noise (a fan,
@@ -215,13 +247,16 @@ public final class WakeWordListener {
                 inBurst = true
                 if !checking {
                     checkedBurst = false
+                    checkedFull = false
                     burst = preRoll
                 }
                 preRoll = []
             }
             lock.unlock()
         case .shortPause:
-            check()
+            // A long burst was checked early on its start: check all of it
+            // now, for a wake word later in the sentence.
+            check(full: true)
             // The burst is over: start looking for the next one. A running
             // check keeps its audio until it answers.
             lock.lock()
@@ -237,12 +272,20 @@ public final class WakeWordListener {
         }
     }
 
-    /// Transcribes the start of the current burst once and looks for the word.
-    private func check() {
+    /// Transcribes the current burst and looks for the word anywhere in it:
+    /// its start once early (`full` false, 2 s, for speed), then all of it
+    /// at its end if it was longer.
+    private func check(full: Bool = false) {
         lock.lock()
-        let ready = inBurst && !checkedBurst && !checking
-        let samples = Array(burst.prefix(Int(sampleRate * 2)))
-        if ready { checkedBurst = true; checking = true }
+        let early = !checkedBurst
+        let longer = Double(burst.count) > sampleRate * 2
+        let ready = inBurst && !checking && (early || (full && !checkedFull && longer))
+        let samples = early ? Array(burst.prefix(Int(sampleRate * 2))) : burst
+        if ready {
+            checkedBurst = true
+            if full || !longer { checkedFull = true }
+            checking = true
+        }
         lock.unlock()
         guard ready, !samples.isEmpty else { return }
         let rate = sampleRate, model = model, word = wakeWord, threshold = detector.threshold
@@ -253,7 +296,7 @@ public final class WakeWordListener {
                 heard = (try? await WhisperCpp.transcribe(url, with: model)) ?? ""
                 try? FileManager.default.removeItem(at: url)
             }
-            let matched = WakeWord.matches(heard, wakeWord: word)
+            let matched = WakeWord.matchesAnywhere(heard, wakeWord: word)
             wakeLog.log("Wake word check: \(matched ? "yes" : "no", privacy: .public) in \(Date().timeIntervalSince(start), format: .fixed(precision: 2)) s on \(Double(samples.count) / rate, format: .fixed(precision: 1)) s of audio, threshold \(threshold, format: .fixed(precision: 3)) for \"\(heard, privacy: .private)\"")
             await MainActor.run {
                 guard let self else { return }

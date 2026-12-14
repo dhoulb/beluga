@@ -47,4 +47,14 @@ final class WakeWordTests: XCTestCase {
         XCTAssertEqual(EmotionModel.decideTurn(transcript: "Hey Jarvis, what time is it", model: .continue, names: ["beluga", "Jarvis"]), .respond)
         XCTAssertEqual(EmotionModel.decideTurn(transcript: "Beluga", model: .continue), .continue)
     }
+
+    func testWakeWordAnywhere() {
+        XCTAssertTrue(WakeWord.matchesAnywhere("OK so, Beluga, what's the time?", wakeWord: "Beluga"))
+        XCTAssertTrue(WakeWord.matchesAnywhere("I was thinking Baluga set a timer", wakeWord: "Beluga"))
+        XCTAssertTrue(WakeWord.matchesAnywhere("Beluga", wakeWord: "Beluga"))
+        XCTAssertFalse(WakeWord.matchesAnywhere("I saw a beluga whale today", wakeWord: "Beluga"))
+        XCTAssertFalse(WakeWord.matchesAnywhere("the beluga was huge", wakeWord: "Beluga"))
+        XCTAssertFalse(WakeWord.matchesAnywhere("belugas are white", wakeWord: "Beluga"))
+        XCTAssertFalse(WakeWord.matchesAnywhere("what's the time", wakeWord: "Beluga"))
+    }
 }
