@@ -319,7 +319,7 @@ public enum Situation {
     public static let enabledKey = "situation.enabled"
 
     /// The line, from facts code already has. Pure, for tests.
-    public static func text(now: Date, appName: String?, window: String?, selected: Bool, timers: String) -> String {
+    public static func text(now: Date, appName: String?, window: String?, selected: Bool, clipboardWords: Int? = nil, timers: String) -> String {
         let clock = DateFormatter()
         clock.locale = Locale(identifier: "en_GB")
         clock.dateFormat = "EEE HH:mm"
@@ -330,6 +330,7 @@ public enum Situation {
             parts.append(front)
         }
         if selected { parts.append("text is selected") }
+        if let clipboardWords { parts.append("clipboard has text (\(clipboardWords) \(clipboardWords == 1 ? "word" : "words"))") }
         parts.append(timers.isEmpty ? "no timers" : "timers: \(timers)")
         return "(" + parts.joined(separator: "; ") + ".)"
     }

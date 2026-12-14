@@ -504,5 +504,7 @@ final class SituationTests: XCTestCase {
         XCTAssertEqual(Situation.text(now: now, appName: "Chrome", window: "GitHub", selected: true, timers: "Tea at 05:00, in 3 min"),
                        #"(Now Mon 04:57; front app Chrome ("GitHub"); text is selected; timers: Tea at 05:00, in 3 min.)"#)
         XCTAssertEqual(Situation.text(now: now, appName: nil, window: nil, selected: false, timers: ""), "(Now Mon 04:57; no timers.)")
+        XCTAssertEqual(Situation.text(now: now, appName: nil, window: nil, selected: false, clipboardWords: 12, timers: ""),
+                       "(Now Mon 04:57; clipboard has text (12 words); no timers.)")
     }
 }
