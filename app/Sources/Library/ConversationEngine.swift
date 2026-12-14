@@ -1143,9 +1143,9 @@ extension ConversationEngine {
                 draft = nil
                 againEntry = entry
                 brainQuestion = question + "\n" + ActionLog.hint(entry)
-            } else if let card = await clipboardCard(for: question) {
+            } else if let note = await clipboardNote(for: question) {
                 draft = nil
-                brainQuestion = question + "\n(Text card: " + card + ")"
+                brainQuestion = question + "\n" + note
             }
         case .timer(let command):
             draft = nil
@@ -1449,16 +1449,22 @@ extension ConversationEngine {
         }
     }
 
-    private func clipboardCard(for question: String) async -> String? {
+    /// When the words mention the clipboard ("what I copied"): a card for
+    /// long text, else a hint that names the clipboard as the source, so the
+    /// Brain uses "s":"clip" and not the turn's words (Dave, 2026-12-14:
+    /// "type what I copied in French" typed nothing).
+    private func clipboardNote(for question: String) async -> String? {
         let words = Set(spokenWords(question))
         guard !words.isDisjoint(with: ["clipboard", "copied", "pasted"]) else { return nil }
         let tools = self.tools
-        guard case .text(let text) = await MainActor.run(body: { tools.clipboard.readText() }),
-              text.count > BlobStore.threshold else { return nil }
+        guard case .text(let text) = await MainActor.run(body: { tools.clipboard.readText() }) else { return nil }
+        guard text.count > BlobStore.threshold else {
+            return ToolPrompts.clipHint(words: text.split(whereSeparator: \.isWhitespace).count)
+        }
         return await MainActor.run { () -> String? in
             let number = self.blobs.add(text, source: "clipboard")
             if !self.isScripted { self.onAttachment?(false, "clipboard", text) }
-            return self.blobs.blob(number).map(BlobStore.card)
+            return self.blobs.blob(number).map { "(Text card: " + BlobStore.card($0) + ")" }
         }
     }
 
