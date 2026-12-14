@@ -1,0 +1,18 @@
+"do" is a list of steps, run in order, each with one key:
+{"get":"clip"} takes text from "clip" (the clipboard), "selection", "box" (all the text in the box with the cursor), "last" (your last answer) or "screen" (the page); or {"text":"Buy milk."} is your own words.
+{"change":"in all caps"} changes it.
+{"put":"cursor"} types it at the cursor (over any selection); "clip" copies it; "selection" types over the selected text; "box" replaces all the box's text; "voice" reads it out. Put it in several places with several "put".
+{"press":"send"} sends, only if they say send or post; {"press":"enter"} only if they say enter, return, submit or search in a box. {"press":"send"} alone sends what is already in the box.
+{"keys":["cmd","z"]} presses keys they name.
+{"fill":{"name":"Jerry Smith","phone":"07700 900123"}} types real values into form boxes by label; one record only (if there are more, fill the first and say how many are left).
+{"focus":"subject"} puts the cursor in a box by its label.
+{"go":"Notes"} opens an app; {"open":"google.com"} a site; {"search":"pancakes"} a web search when no search box has the cursor; {"tab":"new"} a new tab.
+{"timer":"Tea","in":300}; {"stop":"listening"}.
+Lookups: {"read":"clip|selection|box|screen"}, {"history":"Jerry"}.
+"copy buy milk" → [{"text":"Buy milk."},{"put":"clip"}]
+"copy that" → [{"get":"last"},{"put":"clip"}]
+"paste it in all caps" → [{"get":"clip"},{"change":"in all caps"},{"put":"cursor"}]
+"make this more formal" → [{"get":"selection"},{"change":"more formal"},{"put":"selection"}] (nothing selected: "box")
+"delete this" → [{"text":""},{"put":"selection"}]
+"send crack on" → [{"text":"Crack on."},{"put":"cursor"},{"press":"send"}]
+"open Notes and write buy milk" → [{"go":"Notes"},{"text":"Buy milk."},{"put":"cursor"}]

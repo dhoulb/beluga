@@ -320,22 +320,36 @@ Example, "copy the text, make it capitals, paste it again": today three steps. P
 
 ## Eval results
 
-2026-12-14, Gemma 4 E4B Q4_0 on llama.cpp, 48 phrases × 3 runs, draft prompt (`app/eval/prompt.txt`):
+Run with `bun eval/tool-eval.ts` from `app/` against your own llama-server (see the file's header). It tests three tool shapes on the same phrases and grades each reply by **what would happen on the Mac** (clipboard, text typed and where, sent or not, keys, form, focus, trips), so different ways to do the same thing all pass. Phrases: `app/eval/cases.ts` (107, in 10 groups). Shapes: `app/eval/prompts/` and `app/eval/effects.ts`.
 
-| Draft | Score | Change |
-| --- | --- | --- |
-| 1 | 52/144 (36%) | `"more":true` for steps |
-| 2 | 67/144 (47%) | `"do"` is a list of tools run in order; only lookups come back to the Brain; more examples |
+- **A**, from/to: `{"t":"text","from":"clip","change":"in all caps","to":"cursor","then":"send"}`
+- **B**, verbs: `{"t":"type","of":"clip","change":"in all caps"}`, `copy`, `replace`, `delete`, `send`, `speak`
+- **C**, pipeline: `[{"get":"clip"},{"change":"in all caps"},{"put":"cursor"},{"press":"send"}]`
 
-What the Brain gets wrong, worst first:
+2026-12-14, Gemma 4 E4B Q4_0, 107 phrases × 3 runs:
 
-1. **Fill with made-up values.** It writes `{"name":"clip"}` or `"<your email>"` instead of reading the clipboard first, and invents `user@example.com` (forms 2/12).
-2. **Reads when it doesn't need to,** then sometimes forgets to act ("paste it in all caps" read the clipboard first; "copy this page" read the page 5 times and never copied).
-3. **Does it in several tools when one would do,** for example typing, then copying the box, or typing, then `{"t":"send"}`. These would work on the Mac, but the test wants one shape.
-4. **Adds "then"** (enter or send) when the words don't say it. Code's `userAsksToSend` check stops the press.
-5. **Acts when it shouldn't:** "Send this to Mum" sends, and "Delete everything" in Terminal tries to clear it.
+| Group | A | B | C |
+| --- | --- | --- | --- |
+| simple | 67% | 81% | 76% |
+| this | 57% | 60% | 45% |
+| changes | 42% | 21% | 52% |
+| targets | 0% | 17% | 25% |
+| send | 62% | 56% | 71% |
+| steps | 25% | 42% | 50% |
+| forms | 19% | 14% | 14% |
+| no-act | 61% | 67% | 72% |
+| speech | 67% | 33% | 61% |
+| tricky | 65% | 63% | 73% |
+| **All** | **53%** | **52%** | **59%** |
 
-Next: grade by **what would happen on the Mac** (clipboard, box text, sent or not, keys pressed) instead of the exact tool line, so equal ways pass; then fix the prompt for 1, 2 and 5.
+Runs differ by about 3 points, so **the shape is not what limits it: the model is.** The same mistakes show in every shape:
+
+1. **Forms:** fills `{"name":"Name"}` or `"clipboard"` instead of reading the clipboard, and invents details for "my details".
+2. **"This":** picks the selection when nothing is selected, or the page when the box was meant.
+3. **Writes the change instead of asking code to make it:** `{"text":"remove email addresses"}` typed as text.
+4. **Two targets** ("copy it and put it here too"): does one of them.
+5. **Questions about text it hasn't read** ("what's on my clipboard?") answer from the Now line ("five words") instead of reading.
+6. **Terminal:** "Delete everything" still deletes.
 
 ## Open questions
 

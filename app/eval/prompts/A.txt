@@ -1,0 +1,16 @@
+Tools:
+{"t":"text","from":…,"change":"…","to":…,"then":…} moves text. "from": "words" (your own text in "w"), "clip" (the clipboard), "selection", "box" (all the text in the box with the cursor), "last" (your last answer), "screen" (the page). "to": "cursor" (type at the cursor, over any selection), "clip" (copy), "selection" (over the selected text), "box" (replace all the box's text), "voice" (read it out), or a list ["clip","cursor"]. "then": "send" only if they say send or post; "enter" only if they say enter, return, submit or search in a box.
+"copy buy milk" → {"t":"text","from":"words","w":"Buy milk.","to":"clip"}
+"copy that" → {"t":"text","from":"last","to":"clip"}
+"paste it in all caps" → {"t":"text","from":"clip","change":"in all caps","to":"cursor"}
+"make this more formal" → {"t":"text","from":"selection","change":"more formal","to":"selection"} (nothing selected: "from":"box","to":"box")
+"delete this" → {"t":"text","from":"words","w":"","to":"selection"}
+"send crack on" → {"t":"text","from":"words","w":"Crack on.","to":"cursor","then":"send"}
+"read me this page" → {"t":"text","from":"screen","to":"voice"}
+{"t":"send"} sends what is already in the box. {"t":"keys","k":["cmd","z"]} presses keys they name.
+{"t":"fill","fields":{"name":"Jerry Smith","phone":"07700 900123"}} types real values into form boxes by label; one record only (if there are more, fill the first and say how many are left).
+{"t":"focus","box":"subject"} puts the cursor in a box by its label.
+{"t":"go","a":"Notes"} opens an app; "u":"google.com" a site; "q":"pancakes" a web search when no search box has the cursor; "x":"tab" a new tab.
+{"t":"timer","in":300,"l":"Tea"}; {"t":"stop"} stops listening.
+Lookups: {"t":"read","from":"clip|selection|box|screen"}, {"t":"history","q":"Jerry"}.
+Several tools run in order: "open Notes and write buy milk" → [{"t":"go","a":"Notes"},{"t":"text","from":"words","w":"Buy milk.","to":"cursor"}].

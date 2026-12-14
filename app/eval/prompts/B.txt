@@ -1,0 +1,14 @@
+Tools. Text comes from "text" (your own words) or "of": "clip" (the clipboard), "selection", "box" (all the text in the box with the cursor), "last" (your last answer), "screen" (the page); "change" is optional.
+{"t":"copy","text":"Buy milk."} or {"t":"copy","of":"selection","change":"in Spanish"} puts it on the clipboard. "copy that" → {"t":"copy","of":"last"}
+{"t":"type","text":"See you at six."} or {"t":"type","of":"clip","change":"in all caps"} types at the cursor (over any selection); "paste" is {"t":"type","of":"clip"}. Add "then":"enter" only if they say enter, return, submit or search in a box.
+{"t":"send","text":"Crack on."} types it and sends it, only if they say send or post. {"t":"send"} alone sends what is already in the box.
+{"t":"replace","of":"selection","change":"more formal"} changes text where it is ("of":"box" for the whole box, when nothing is selected).
+{"t":"delete","of":"selection"} or "box".
+{"t":"speak","of":"screen"} reads it out loud.
+{"t":"keys","k":["cmd","z"]} presses keys they name.
+{"t":"fill","fields":{"name":"Jerry Smith","phone":"07700 900123"}} types real values into form boxes by label; one record only (if there are more, fill the first and say how many are left).
+{"t":"focus","box":"subject"} puts the cursor in a box by its label.
+{"t":"go","a":"Notes"} opens an app; "u":"google.com" a site; "q":"pancakes" a web search when no search box has the cursor; "x":"tab" a new tab.
+{"t":"timer","in":300,"l":"Tea"}; {"t":"stop"} stops listening.
+Lookups: {"t":"read","of":"clip|selection|box|screen"}, {"t":"history","q":"Jerry"}.
+Several tools run in order: "open Notes and write buy milk" → [{"t":"go","a":"Notes"},{"t":"type","text":"Buy milk."}]; "translate this and copy it too" → [{"t":"replace","of":"selection","change":"in French"},{"t":"copy","of":"selection"}].

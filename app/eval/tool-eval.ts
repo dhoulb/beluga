@@ -1,39 +1,39 @@
 // Tool eval: sends each test phrase, with its situation line, to a real
-// Brain and checks the tool lines it writes against the expected ones.
-// Nothing is done on the Mac: tool results are simulated.
+// Brain, turns the tools it writes into what would happen on the Mac, and
+// grades that. Nothing is done on the Mac: tool results are simulated.
 //
-//   bun eval/tool-eval.ts --url http://127.0.0.1:8188 [--runs 3] [--only 10,18] [--prompt eval/prompt.txt]
+//   bun eval/tool-eval.ts --shape A,B,C [--runs 3] [--only send,forms] [--url http://127.0.0.1:8188] [--out report.txt]
 //
-// Use a llama-server of your own (not Beluga's running one), e.g.
-//   llama-server --port 8188 --model ~/Library/Application\ Support/Beluga/models/gemma-4-E4B-it/gemma-4-E4B-it-Q4_0.gguf
-// Cases are in eval/cases.json; the tool shapes are in docs/tools.md.
+// Use a llama-server of your own, never Beluga's running one, e.g.
+//   llama-server --port 8188 --parallel 4 -c 32768 --model ~/Library/Application\ Support/Beluga/models/gemma-4-E4B-it/gemma-4-E4B-it-Q4_0.gguf
+// Shapes: eval/prompts/{A,B,C}.txt between head.txt and tail.txt;
+// how each is read: effects.ts. Phrases: cases.ts. Design: docs/tools.md.
 
 import { readFileSync, writeFileSync } from "fs";
 import { join } from "path";
+import { cases, type Case } from "./cases";
+import { effectsOf, grade, shapes } from "./effects";
 
 type Json = any;
 const args = process.argv.slice(2);
-const opt = (name: string, def?: string) => {
-  const i = args.indexOf(`--${name}`);
-  return i >= 0 ? args[i + 1] : def;
-};
+const opt = (name: string, def?: string) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1] : def; };
 const url = opt("url", "http://127.0.0.1:8188")!;
 const runs = Number(opt("runs", "3"));
-const only = opt("only")?.split(",").map(Number);
-const here = import.meta.dir;
-const promptFile = opt("prompt", join(here, "prompt.txt"))!;
+const only = opt("only")?.split(",");
+const shapeNames = opt("shape", "A,B,C")!.split(",");
+const parallel = Number(opt("parallel", "4"));
 const out = opt("out");
+const here = import.meta.dir;
+const read = (f: string) => readFileSync(join(here, "prompts", f), "utf8").trim();
 
-// The user's Brain instruction (SystemPrompts.main) plus the tool block.
+// The user's Brain instruction (SystemPrompts.main), then the tool block.
 const main = `You are Beluga, a voice assistant, not a person: no feelings or experiences. Replies are spoken. Use one or two short sentences of plain words, then stop: no greetings, follow-up offers, lists, markdown or URLs. Give more only if asked. Ask one short question ending in "?" only when a task needs a detail only the user knows, like a time or what a message should say. For advice or recommendations, give your best pick and stop, with no question: "What should I cook tonight?" → "Try a quick veggie stir-fry with rice."`;
-const system = main + "\n\n" + readFileSync(promptFile, "utf8").trim();
+const system = (shape: string) => [main, read("head.txt"), read(`${shape}.txt`), read("tail.txt")].join("\n\n");
 
-// End-of-turn grammar: one JSON object, "do" optional, then "say".
-// Tool fields are free; values may be a string, number, bool, list of
-// strings or a flat object of strings (fill's "fields").
-const grammar = String.raw`root ::= "{" ( "\"do\":" sp tools "," sp )? "\"say\":" sp string "}"
+// One JSON object; "do" is a list of flat objects (any keys).
+const grammar = String.raw`root ::= "{" sp ( "\"do\":" sp tools "," sp )? "\"say\":" sp string sp "}"
 tools ::= "[" sp tool ( "," sp tool )* sp "]"
-tool ::= "{\"t\":" sp string ( "," sp field )* "}"
+tool ::= "{" sp field ( "," sp field )* sp "}"
 field ::= "\"" [a-z]+ "\":" sp value
 value ::= string | number | "true" | "false" | list | obj
 list ::= "[" sp ( string ( "," sp string )* )? sp "]"
@@ -43,71 +43,54 @@ char ::= [^"\\\x7F\x00-\x1F] | "\\" ( ["\\/bfnrt] | "u" [0-9a-fA-F] [0-9a-fA-F] 
 number ::= "-"? [0-9]+ ( "." [0-9]+ )?
 sp ::= " "?`;
 
-type Sit = { app?: string; window?: string; box?: string; boxText?: boolean; selected?: "box" | "page"; form?: string[]; timers?: string };
-type Case = { id: number; group: string; phrase: string; sit: Sit; clip?: string; history?: [string, string][]; results?: Record<string, string>; expect: Json[]; alt?: Json[][]; sayMatch?: string };
-
-/// The situation line, in the shape `Situation.text` will have (Proposed:
-/// the box with the cursor, where the selection is, form boxes).
+/// The situation line (Proposed shape of `Situation.text`: the box with the
+/// cursor, where the selection is, form boxes, clipboard lines).
 function situation(c: Case): string {
   const s = c.sit;
   const parts = ["Now Mon 21:40"];
   if (s.app) parts.push(`front app ${s.app}` + (s.window ? ` ("${s.window}")` : ""));
-  if (s.box) parts.push(`cursor in a text box ("${s.box}", ${s.boxText ? "has text" : "empty"})`);
-  else parts.push("no text box has the cursor");
+  parts.push(s.box ? `cursor in a text box ("${s.box}", ${s.boxText ? "has text" : "empty"})` : "no text box has the cursor");
   if (s.selected === "box") parts.push("text is selected in the box");
   if (s.selected === "page") parts.push("text is selected on the page (not editable)");
   if (s.form) parts.push(`form boxes: ${s.form.join(", ")}`);
   if (c.clip !== undefined) {
-    const words = c.clip.split(/\s+/).filter(Boolean).length;
-    const lines = c.clip.split("\n").length;
+    const words = c.clip.split(/\s+/).filter(Boolean).length, lines = c.clip.split("\n").length;
     parts.push(`clipboard has text (${words} words${lines > 1 ? `, ${lines} lines` : ""})`);
   } else parts.push("clipboard is empty");
   parts.push(s.timers ? `timers: ${s.timers}` : "no timers");
   return "(" + parts.join("; ") + ".)";
 }
 
-/// What code would hand back after a tool that continues.
+/// What code hands back after a lookup.
 function result(c: Case, tool: Json): string {
-  const t = tool.t;
-  if (c.results?.[t]) return c.results[t];
-  if (t === "read") {
-    const from = tool.from ?? tool.s;
-    if (from === "clip") return c.clip ? `(The clipboard: "${c.clip}")` : "(The clipboard is empty.)";
-    if (from === "selection") return `(The selection: "Scientists found that octopuses dream.")`;
-    if (from === "box") return `(The box: "hi there, thanks for yesterday")`;
-    if (from === "screen") return `(The page: "How to grow tomatoes. Plant them in spring, in full sun…")`;
-    return "(Nothing found.)";
-  }
-  if (t === "history") return "(Nothing found.)";
-  if (t === "focus") return `(Done: the cursor is in the ${tool.box ?? "search"} box.)`;
-  if (t === "go") return `(Done: ${tool.a ?? "the browser"} is in front, with the cursor in a new note.)`;
-  return "(Done.)";
+  const kind = tool.t === "history" || tool.history !== undefined ? "history" : "read";
+  if (c.results?.[kind]) return c.results[kind];
+  if (kind === "history") return "(Nothing found.)";
+  const from = String(tool.from ?? tool.of ?? tool.read ?? "");
+  if (/clip/.test(from)) return c.clip ? `(The clipboard: "${c.clip}")` : "(The clipboard is empty.)";
+  if (/sel/.test(from)) return `(The selection: "Scientists found that octopuses dream.")`;
+  if (/box/.test(from)) return `(The box: "hi jerry, thanks for yesterday")`;
+  return `(The page: "How to grow tomatoes. Plant them in spring, in full sun.")`;
 }
 
-const isLookup = (tool: Json) => tool.t === "read" || tool.t === "history";
-
-async function chat(messages: Json[]): Promise<string> {
+async function chat(system: string, messages: Json[]): Promise<string> {
   const res = await fetch(`${url}/v1/chat/completions`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ model: "brain", messages: [{ role: "system", content: system }, ...messages], grammar, reasoning_effort: "none", max_tokens: 400, stream: false }),
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ messages: [{ role: "system", content: system }, ...messages], grammar, reasoning_effort: "none", max_tokens: 400, stream: false }),
   });
-  const j = await res.json();
-  return j.choices?.[0]?.message?.content ?? "";
+  return (await res.json()).choices?.[0]?.message?.content ?? "";
 }
 
-/// One run of a case: the Brain's replies, following steps and lookups as
-/// `ConversationEngine.respond` does (at most 4).
-async function run(c: Case): Promise<{ tools: Json[]; say: string; raw: string[] }> {
-  const question = situation(c) + "\n" + c.phrase;
+/// One run: the Brain's replies, following lookups as `respond` does.
+async function run(shape: string, c: Case) {
+  const sys = system(shape);
   const messages: Json[] = [];
   for (const [u, a] of c.history ?? []) messages.push({ role: "user", content: u }, { role: "assistant", content: a });
-  messages.push({ role: "user", content: question });
-  const tools: Json[] = [];
-  const raw: string[] = [];
+  messages.push({ role: "user", content: situation(c) + "\n" + c.phrase });
+  const tools: Json[] = [], raw: string[] = [];
   let say = "";
-  for (let step = 0; step < 5; step++) {
-    const text = await chat(messages);
+  for (let step = 0; step < 4; step++) {
+    const text = await chat(sys, messages);
     raw.push(text);
     let reply: Json;
     try { reply = JSON.parse(text); } catch { break; }
@@ -115,69 +98,49 @@ async function run(c: Case): Promise<{ tools: Json[]; say: string; raw: string[]
     const list: Json[] = Array.isArray(reply.do) ? reply.do : reply.do ? [reply.do] : [];
     if (list.length === 0) break;
     tools.push(...list);
-    const tool = list[list.length - 1];
-    // Only a lookup comes back to the Brain; other tools just run in order.
-    if (!(tool.more || isLookup(tool))) break;
+    const last = list[list.length - 1];
+    if (!shapes[shape].isLookup(last)) break;
     messages.push({ role: "assistant", content: text });
-    messages.push({ role: "user", content: result(c, tool) + `\n(Write the next step, or reply if that was the last: ${c.phrase})` });
+    messages.push({ role: "user", content: result(c, last) + `\n(Now do what they asked, with no more lookups: ${c.phrase})` });
   }
   return { tools, say, raw };
 }
 
-// MARK: - Matching
-
-/// Expected value forms: "~regex" (case-insensitive), null (must be absent
-/// or empty), a list (same items, any order), an object (each key matches),
-/// anything else equal.
-function matches(want: Json, got: Json): boolean {
-  if (want === null) return got === undefined || got === null || got === "" || (Array.isArray(got) && got.length === 0);
-  if (typeof want === "string" && want.startsWith("~")) return typeof got === "string" && new RegExp(want.slice(1), "i").test(got);
-  if (Array.isArray(want)) {
-    const g = Array.isArray(got) ? got : got === undefined ? [] : [got];
-    return want.length === g.length && want.every((w) => g.some((x: Json) => matches(w, x)));
-  }
-  if (typeof want === "object") {
-    if (typeof got !== "object" || got === null) return false;
-    const lower = Object.fromEntries(Object.entries(got).map(([k, v]) => [k.toLowerCase(), v]));
-    return Object.entries(want).every(([k, v]) => matches(v, lower[k.toLowerCase()]));
-  }
-  return want === got;
-}
-
-function stepMatches(want: Json, got: Json): boolean {
-  const { more, ...rest } = want; // "more" shows in whether the chain went on
-  return matches(rest, got);
-}
-
-function passes(c: Case, r: { tools: Json[]; say: string }): boolean {
-  const options = [c.expect, ...(c.alt ?? [])];
-  const okTools = options.some((exp) => exp.length === r.tools.length && exp.every((w, i) => stepMatches(w, r.tools[i])));
-  const okSay = !c.sayMatch || matches(c.sayMatch, r.say);
-  return okTools && okSay;
-}
-
 // MARK: - Run
 
-const cases: Case[] = JSON.parse(readFileSync(join(here, "cases.json"), "utf8")).filter((c: Case) => !only || only.includes(c.id));
-const groups: Record<string, [number, number]> = {};
-let passed = 0, total = 0;
-const report: string[] = [];
-const started = Date.now();
-for (const c of cases) {
-  let ok = 0;
-  const fails: string[] = [];
-  for (let i = 0; i < runs; i++) {
-    const r = await run(c);
-    if (passes(c, r)) ok++;
-    else fails.push(r.raw.join("  ⟶  "));
+const picked = cases.filter((c) => !only || only.includes(c.group) || only.includes(c.id));
+const lines: string[] = [];
+const log = (s: string) => { console.log(s); lines.push(s); };
+const table: Record<string, Record<string, [number, number]>> = {};
+const t0 = Date.now();
+
+for (const shape of shapeNames) {
+  log(`\n===== Shape ${shape}`);
+  const jobs = picked.flatMap((c) => Array.from({ length: runs }, () => c));
+  const results = new Map<Case, { fails: string[]; ok: number }>();
+  for (let i = 0; i < jobs.length; i += parallel) {
+    await Promise.all(jobs.slice(i, i + parallel).map(async (c) => {
+      const r = await run(shape, c);
+      const done = effectsOf(shape, r.tools);
+      const verdicts = [c.expect, ...(c.alt ?? [])].map((e) => grade(e, done, r.say, c.sit, c.sayMatch));
+      const why = verdicts.includes(null) ? null : verdicts[0];
+      const e = results.get(c) ?? { fails: [], ok: 0 };
+      if (why === null) e.ok++; else e.fails.push(`${why}: ${r.raw.join("  ⟶  ")}`);
+      results.set(c, e);
+    }));
   }
-  passed += ok; total += runs;
-  const g = (groups[c.group] ??= [0, 0]); g[0] += ok; g[1] += runs;
-  const line = `${ok === runs ? "✅" : ok === 0 ? "❌" : "⚠️"} #${c.id} ${ok}/${runs}  ${c.phrase}`;
-  console.log(line);
-  report.push(line);
-  for (const f of [...new Set(fails)]) { console.log(`     got: ${f}`); report.push(`     got: ${f}`); }
+  for (const c of picked) {
+    const e = results.get(c)!;
+    const g = ((table[c.group] ??= {})[shape] ??= [0, 0]); g[0] += e.ok; g[1] += runs;
+    const all = ((table["ALL"] ??= {})[shape] ??= [0, 0]); all[0] += e.ok; all[1] += runs;
+    if (e.ok === runs) continue;
+    log(`${e.ok === 0 ? "❌" : "⚠️"} ${c.id} ${e.ok}/${runs}  "${c.phrase}"  ${JSON.stringify(c.sit)}`);
+    for (const f of [...new Set(e.fails)]) log(`     ${f.slice(0, 420)}`);
+  }
 }
-const summary = [`\nTotal ${passed}/${total} (${Math.round((100 * passed) / total)}%) in ${Math.round((Date.now() - started) / 1000)} s`, ...Object.entries(groups).map(([g, [a, b]]) => `  ${g}: ${a}/${b}`)];
-console.log(summary.join("\n"));
-if (out) writeFileSync(out, [...report, ...summary].join("\n") + "\n");
+const pct = ([a, b]: [number, number]) => `${String(Math.round((100 * a) / b)).padStart(3)}% (${a}/${b})`;
+log(`\n${"group".padEnd(10)} ${shapeNames.map((s) => `shape ${s}`.padEnd(16)).join(" ")}`);
+for (const [g, row] of Object.entries(table).sort(([a], [b]) => (a === "ALL" ? 1 : b === "ALL" ? -1 : 0)))
+  log(`${g.padEnd(10)} ${shapeNames.map((s) => pct(row[s] ?? [0, 1]).padEnd(16)).join(" ")}`);
+log(`${picked.length} phrases × ${runs} runs × ${shapeNames.length} shapes in ${Math.round((Date.now() - t0) / 1000)} s`);
+if (out) writeFileSync(out, lines.join("\n") + "\n");
