@@ -16,6 +16,10 @@ Beluga is a macOS menu bar voice assistant. It listens to your voice, turns the 
 
 [`docs/feature-map.md`](docs/feature-map.md) lists every intended feature and its status. **Keep it true:** when you add, change or drop a feature, or confirm one works on a Mac, update the feature map in the same commit.
 
+## Tools
+
+[`docs/tools.md`](docs/tools.md) lists every tool the Brain can use, its shape and the fixed line said when it fails. **Keep it true** in the same commit as any tool change.
+
 ## Purpose and requirements
 
 Beluga is a private voice assistant. You talk to it and it answers out loud. All AI runs locally (llama.cpp or Ollama). No data goes to the cloud. The goal is a natural pace of conversation, not "talk, stop, wait".
@@ -78,6 +82,7 @@ All Swift code is in `app/`. Run all commands from `app/`.
 AGENTS.md                      This file
 CLAUDE.md                      Imports this file for Claude Code
 docs/feature-map.md            Intended features and their status (keep up to date)
+docs/tools.md                  Every Brain tool: shape, checks, fixed failure lines (keep up to date)
 docs/accessibility-and-what-this-means.md  What Accessibility can read and write per app, the "this" rule, why typing fails in Chrome
 README.md                      Short user readme
 icon.png                       App icon source (make-app.sh makes Beluga.icns)
