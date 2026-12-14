@@ -37,6 +37,8 @@ struct LearnView: View {
                 captionBar
             }
             Divider()
+            tryItHere
+            Divider()
 
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
@@ -58,6 +60,27 @@ struct LearnView: View {
             }
         }
         .frame(minWidth: 480, minHeight: 520)
+    }
+
+    /// A text box to play with: select text and say "make this nicer",
+    /// or click in it and say "write this…". Edit demos use it too.
+    private var tryItHere: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Try it here").font(.caption.weight(.semibold))
+                Text("Click in the box or select text, press the hotkey, and say \u{201C}make this nicer\u{201D} or \u{201C}write this: …\u{201D}")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer()
+                Button("Reset") { model.playground.prepare(Playground.sample, selectAll: false) }
+                    .controlSize(.small)
+            }
+            PlaygroundTextView(playground: model.playground)
+                .frame(height: 70)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
     }
 
     private var captionBar: some View {

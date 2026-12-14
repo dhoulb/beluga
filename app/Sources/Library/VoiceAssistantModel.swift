@@ -113,6 +113,8 @@ public class VoiceAssistantModel: ObservableObject {
 
     /// Plays the demos in the Learn tab.
     public let demo = DemoPlayer()
+    /// The Learn tab's "Try it here" text box.
+    public let playground = Playground()
 
     /// Plays one demo, or all of them with nil. Uses the user's own models
     /// and voice. Not while a conversation runs.
@@ -120,6 +122,7 @@ public class VoiceAssistantModel: ObservableObject {
         guard !isConversationActive, !demo.isPlaying else { return }
         demo.engine = conversation
         demo.timers = timers
+        demo.playground = playground
         demo.onPlayingChange = { [weak self] _ in self?.updateWakeListening() }
         demo.play(item)
     }
@@ -428,6 +431,12 @@ public class VoiceAssistantModel: ObservableObject {
             self?.history.setAnswer(answer)
         }
         engine.timers = timers
+        // The Learn tab's "Try it here" box is a target like any other app.
+        let clipboard = SystemClipboard()
+        engine.tools = ToolRunner(clipboard: clipboard,
+                                  keyboard: PlaygroundKeyboard(base: SystemKeyboard(clipboard: clipboard), playground: playground))
+        engine.context = PlaygroundContextReader(base: SystemContextReader(), playground: playground)
+        FrontApp.belugaIsTarget = { [weak self] in self?.playground.isFocused ?? false }
         engine.historyProvider = { [weak self] in
             self?.history.entries ?? []
         }

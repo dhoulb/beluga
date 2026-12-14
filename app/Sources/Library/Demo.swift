@@ -14,13 +14,20 @@ public struct DemoItem: Identifiable, Equatable {
     public let announce: String
     /// The user's lines, said by the demo voice, one turn each.
     public let lines: [String]
+    /// Text put in the "Try it here" box first (focused), nil for none.
+    public let playgroundText: String?
+    /// Select all of that text first ("make this nicer").
+    public let selectAll: Bool
 
-    public init(id: String, title: String, detail: String, announce: String, lines: [String]) {
+    public init(id: String, title: String, detail: String, announce: String, lines: [String],
+                playgroundText: String? = nil, selectAll: Bool = false) {
         self.id = id
         self.title = title
         self.detail = detail
         self.announce = announce
         self.lines = lines
+        self.playgroundText = playgroundText
+        self.selectAll = selectAll
     }
 }
 
@@ -59,6 +66,18 @@ public enum DemoScript {
                  detail: "Beluga writes something for you and copies it.",
                  announce: "I can also write something for you and copy it.",
                  lines: ["Write a short birthday message for Grandma and copy it."]),
+        DemoItem(id: "edit", title: "Edit this",
+                 detail: "Select text anywhere and say how to change it. Try it in the box above.",
+                 announce: "Select some text, then tell me how to change it. Watch the box at the top.",
+                 lines: ["Make this nicer."], playgroundText: Playground.sample, selectAll: true),
+        DemoItem(id: "type", title: "Type where you are",
+                 detail: "\u{201C}Write this\u{201D} types your words at the cursor, in any app.",
+                 announce: "I can type for you, right where your cursor is.",
+                 lines: ["Write this: see you at six, I'll bring snacks."], playgroundText: ""),
+        DemoItem(id: "more", title: "A bit more",
+                 detail: "Change the last thing Beluga wrote.",
+                 announce: "Not quite right? Ask me to change what I just wrote.",
+                 lines: ["Write this: thanks for dinner.", "Make it a bit more enthusiastic."], playgroundText: ""),
         DemoItem(id: "cleanup", title: "Clean up messy speech",
                  detail: "Ums and repeats removed, then copied.",
                  announce: "Messy speech? I can tidy it up before I copy it.",
@@ -92,6 +111,7 @@ public final class DemoPlayer: NSObject, ObservableObject {
     /// Set by the model.
     weak var engine: ConversationEngine?
     var timers: TimerStore?
+    var playground: Playground?
     /// Called when a demo starts or ends (the model pauses the wake word).
     var onPlayingChange: ((Bool) -> Void)?
 
@@ -154,6 +174,7 @@ public final class DemoPlayer: NSObject, ObservableObject {
             }
         }
         try await say(item.announce, engine: engine)
+        if let text = item.playgroundText { playground?.prepare(text, selectAll: item.selectAll) }
         for line in item.lines {
             try Task.checkCancellation()
             try await Task.sleep(nanoseconds: 400_000_000)

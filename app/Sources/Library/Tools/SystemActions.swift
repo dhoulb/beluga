@@ -84,12 +84,19 @@ public struct FrontApp: Equatable {
     public let bundleID: String?
     public let name: String
 
-    /// The front app now, if it is not Beluga.
+    /// The front app now. Beluga itself only counts while `belugaIsTarget`
+    /// says so (the Learn tab's "Try it here" box has focus).
     public static func current() -> FrontApp? {
-        guard let app = NSWorkspace.shared.frontmostApplication,
-              app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return nil }
+        guard let app = NSWorkspace.shared.frontmostApplication else { return nil }
+        if app.processIdentifier == ProcessInfo.processInfo.processIdentifier {
+            guard belugaIsTarget?() == true else { return nil }
+            return FrontApp(pid: app.processIdentifier, bundleID: app.bundleIdentifier, name: "Beluga")
+        }
         return FrontApp(pid: app.processIdentifier, bundleID: app.bundleIdentifier, name: app.localizedName ?? "the app")
     }
+
+    /// Set by the model: true while Beluga's own playground box has focus.
+    public static var belugaIsTarget: (() -> Bool)?
 
     /// Terminals run what is typed, so they get at most one key per turn.
     public var isTerminal: Bool {
