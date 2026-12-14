@@ -250,8 +250,13 @@ final class CommandStripperTests: XCTestCase {
 
 final class BrainStreamTests: XCTestCase {
     func testParseShortKeys() {
-        XCTAssertEqual(ToolCall.parse(#"{"t":"copy","s":"last","c":"copy that"}"#),
+        XCTAssertEqual(ToolCall.parse(#"{"t":"copy","s":"last","command":"copy that"}"#),
                        ToolCall(tool: .copy, source: .last, command: "copy that"))
+        // "c" is the change; "x" stays how to act.
+        let french = ToolCall.parse(#"{"t":"type","s":"clip","c":"in French","x":"send"}"#)
+        XCTAssertEqual(french?.edit, "in French")
+        XCTAssertEqual(french?.change, "send")
+        XCTAssertEqual(french?.summary, #"type s=clip c="in French" x=send"#)
         XCTAssertEqual(ToolCall.parse(#"{"t":"copy","s":"clip","x":"add happy birthday after each line"}"#)?.change,
                        "add happy birthday after each line")
     }
@@ -506,5 +511,22 @@ final class SituationTests: XCTestCase {
         XCTAssertEqual(Situation.text(now: now, appName: nil, window: nil, selected: false, timers: ""), "(Now Mon 04:57; no timers.)")
         XCTAssertEqual(Situation.text(now: now, appName: nil, window: nil, selected: false, clipboardWords: 12, timers: ""),
                        "(Now Mon 04:57; clipboard has text (12 words); no timers.)")
+    }
+}
+
+final class AnswerGrammarTests: XCTestCase {
+    func testEndOfTurnGrammarHasNoWait() {
+        XCTAssertTrue(ToolPrompts.grammar.contains("root ::= wait | answer"))
+        XCTAssertTrue(ToolPrompts.answerGrammar.contains("root ::= answer\n"))
+        XCTAssertFalse(ToolPrompts.answerGrammar.contains("root ::= wait"))
+    }
+}
+
+final class ClipHintTests: XCTestCase {
+    func testClipHintNamesTheToolTheWordsSay() {
+        XCTAssertEqual(ToolPrompts.clipVerb(["type", "my", "clipboard"]), "type")
+        XCTAssertEqual(ToolPrompts.clipVerb(["copy", "what", "i", "copied"]), "copy")
+        XCTAssertNil(ToolPrompts.clipVerb(["what", "did", "i", "copy?"]))
+        XCTAssertTrue(ToolPrompts.clipHint(words: 6, verb: "type").contains(#"{"t":"type","s":"clip"}"#))
     }
 }

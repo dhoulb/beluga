@@ -270,6 +270,7 @@ final class TurnRuleTests: XCTestCase {
         XCTAssertTrue(ConversationEngine.asksUser("Sure. What time is the match?"))
         XCTAssertTrue(ConversationEngine.asksUser("Which Sam do you mean?\n"))
         XCTAssertTrue(ConversationEngine.asksUser("Did you mean \"tomorrow?\""))
+        XCTAssertTrue(ConversationEngine.asksUser("When? ⏰"), "Emoji are shown, not spoken")
         XCTAssertFalse(ConversationEngine.asksUser("Paris is the capital of France."))
         XCTAssertFalse(ConversationEngine.asksUser("Why? Because it rains a lot."))
         XCTAssertFalse(ConversationEngine.asksUser(""))

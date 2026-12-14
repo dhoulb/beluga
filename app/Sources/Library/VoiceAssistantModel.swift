@@ -385,7 +385,8 @@ public class VoiceAssistantModel: ObservableObject {
                     timings: .afterPause(seconds: self.respondAfterPauses),
                     keepListening: self.keepListening,
                     wakeWord: self.effectiveWakeWord,
-                    memoryMinutes: self.memoryMinutes
+                    memoryMinutes: self.memoryMinutes,
+                    situation: self.defaults.object(forKey: Situation.enabledKey) as? Bool ?? true
                 )
             },
             stackProvider: { [weak self] in

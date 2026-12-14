@@ -23,6 +23,9 @@ public enum TurnPlan: Equatable {
     /// "What was I saying about blueberries?": code searches History and the
     /// Brain answers from the hits.
     case recall(query: String)
+    /// A time in the answer to Beluga's question ("At six pm" after
+    /// "When?"): the Brain gets the time code read, and sets the timer.
+    case answerTime(Date)
 
     /// A short name for the live log in History.
     public var traceName: String {
@@ -35,6 +38,7 @@ public enum TurnPlan: Equatable {
         case .timer: return "timer"
         case .dismissTimers: return "stop the ringing timer"
         case .recall(let query): return "history search for \"\(query)\""
+        case .answerTime: return "time in an answer"
         }
     }
 
@@ -73,6 +77,7 @@ public enum TurnPlan: Equatable {
             // An answer to Beluga's question ("At 6 pm" after "What time?")
             // goes to the Brain, which knows what it answers.
             if let query = CommandMatcher.recallQuery(in: text) { return .recall(query: query) }
+            if answering, let match = TimeParser.parse(text, now: now) { return .answerTime(match.date) }
             if !answering, let command = TimerCommands.parse(text, now: now) { return .timer(command) }
             return .answer(hint: CommandMatcher.mentionsTool(text))
         }

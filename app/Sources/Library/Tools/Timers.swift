@@ -24,8 +24,11 @@ public struct TimerRequest: Equatable {
     public var fireDate: Date
     /// The conversation that set it, for the Brain's line when it rings.
     public var context: String?
+    /// Said as a clock time ("at 6 pm"), not a duration ("in 5 minutes").
+    public var isClock = false
 
-    public init(kind: TimerKind, label: String, fireDate: Date, context: String? = nil) {
+    public init(kind: TimerKind, label: String, fireDate: Date, context: String? = nil, isClock: Bool = false) {
+        self.isClock = isClock
         self.kind = kind
         self.label = label
         self.fireDate = fireDate
@@ -299,7 +302,8 @@ public enum TimerCommands {
             rest.removeSubrange(index..<(index + timeWords.count))
         }
         let label = labelWords(from: rest)
-        return .set(TimerRequest(kind: kind, label: label.isEmpty ? kind.defaultLabel : label, fireDate: time.date))
+        return .set(TimerRequest(kind: kind, label: label.isEmpty ? kind.defaultLabel : label, fireDate: time.date,
+                                 isClock: !time.isDuration))
     }
 
     /// A tidy label from what is left: "my doctor's appointment" → "Doctor's appointment".

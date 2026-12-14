@@ -42,7 +42,8 @@ struct MenuBarIcon: View {
 // Application delegate for handling app lifecycle. Owns the model, so the
 // menu, the windows and the notch overlay share it for the whole app run.
 class AppDelegate: NSObject, NSApplicationDelegate {
-    let model = Snapshot.directory() != nil ? Snapshot.makeModel() : VoiceAssistantModel()
+    let model = Snapshot.directory() != nil ? Snapshot.makeModel()
+        : TestHome.directory().map(TestHome.makeModel(in:)) ?? VoiceAssistantModel()
     private var notchOverlay: NotchOverlayController?
     private var timerOverlay: TimerOverlayController?
     private var hotKey: GlobalHotKey?
@@ -62,6 +63,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         model.timers.start()
         model.announceTimersWhenTheyRing()
         let args = ProcessInfo.processInfo.arguments
+        if let index = args.firstIndex(of: "--turns-test"), index + 1 < args.count {
+            model.errorPresenter = { message, heard in BelugaWindows.showError(message: message, heard: heard) }
+            TestHome.runTurns(model: model, args: args, index: index)
+            return
+        }
         if let index = args.firstIndex(of: "--talk-test"), index + 1 < args.count {
             // One real turn: listen for 7 s (play speech at the Mac meanwhile),
             // end it like the hotkey, wait for the answer, quit. Timings go to

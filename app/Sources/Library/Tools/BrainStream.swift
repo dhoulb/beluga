@@ -28,8 +28,11 @@ public struct ToolCall: Equatable {
     public var source: TextSource
     /// The user's command words, quoted exactly, so code can remove them.
     public var command: String
-    /// A change to make to the text ("clean up"), or empty.
+    /// How to act ("x"): "send", "replace", "again", "cancel", "tab"…; for
+    /// copy and type an older form of the change ("x":"in all caps").
     public var change: String
+    /// A change to make to the text ("c": "in French"), or empty.
+    public var edit = ""
     /// Keys to press, by `KeyChord` name.
     public var keys: [String]
     /// An emoji to show.
@@ -94,7 +97,7 @@ public struct ToolCall: Equatable {
         var call = ToolCall(
             tool: tool,
             source: source,
-            command: ((object["c"] ?? object["command"]) as? String) ?? "",
+            command: (object["command"] as? String) ?? "",
             change: ((object["x"] ?? object["change"]) as? String) ?? "",
             keys: keys,
             emoji: ((object["e"] ?? object["emoji"]) as? String) ?? "",
@@ -110,6 +113,10 @@ public struct ToolCall: Equatable {
         call.count = (object["n"] as? NSNumber)?.intValue
         call.more = (object["more"] as? Bool) ?? false
         call.text = ((object["w"] ?? object["text"]) as? String) ?? ""
+        // "c" is a change to the text ("in French"); "x" says how to act.
+        if let change = object["c"] as? String, !change.trimmingCharacters(in: .whitespaces).isEmpty {
+            call.edit = change
+        }
         return call
     }
 
@@ -117,7 +124,7 @@ public struct ToolCall: Equatable {
     public var summary: String {
         var parts = [tool.rawValue]
         if [.copy, .type].contains(tool) { parts.append("s=\(source.rawValue)") }
-        if !command.isEmpty { parts.append("c=\"\(command)\"") }
+        if !edit.isEmpty { parts.append("c=\"\(edit)\"") }
         if !change.isEmpty { parts.append("x=\(change)") }
         if !keys.isEmpty { parts.append("k=" + keys.joined(separator: "+")) }
         if !emoji.isEmpty { parts.append(emoji) }

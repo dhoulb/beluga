@@ -77,7 +77,7 @@ public struct ThisContext: Equatable {
             line += ": \"\(text)\""
         }
         if isEditable {
-            line += ". To change it in place: {\"t\":\"type\",\"s\":\"this\",\"x\":\"the change\"}"
+            line += ". To change it in place: {\"t\":\"type\",\"s\":\"this\",\"c\":\"the change\"}"
         }
         return ToolPrompts.hint(line + ".")
     }

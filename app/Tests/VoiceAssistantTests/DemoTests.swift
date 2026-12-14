@@ -24,8 +24,15 @@ final class DemoTests: XCTestCase {
     }
 
     func testAnAnswerToBelugasQuestionGoesToTheBrain() {
-        // "At six pm" after "What time?" is not a timer with no label.
-        XCTAssertEqual(TurnPlan.decide(final: "At six pm.", dictation: nil, lastAnswer: nil, answering: true), .answer(hint: false))
+        // "At six pm" after "When?" is not a timer with no label: the Brain
+        // gets only the time, and knows what it answers.
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        guard case .answerTime(let date) = TurnPlan.decide(final: "At six pm.", dictation: nil, lastAnswer: nil,
+                                                           answering: true, now: now) else {
+            return XCTFail("A time in an answer goes to the Brain with the time")
+        }
+        XCTAssertEqual(Calendar.current.component(.hour, from: date), 18)
+        XCTAssertEqual(TurnPlan.decide(final: "Mum.", dictation: nil, lastAnswer: nil, answering: true), .answer(hint: false))
     }
 
     func testDemoVoiceIsTheOtherGender() {

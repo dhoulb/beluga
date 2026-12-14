@@ -39,6 +39,9 @@ public struct ConversationConfig {
     public var wakeWord = WakeWord.defaultWord
     /// "Remember conversation": minutes the history is kept after listening stops.
     public var memoryMinutes = 2
+    /// The situation line (`Situation`) before the words each turn.
+    /// `situation.enabled` in the defaults turns it off, for A/B tests.
+    public var situation = true
 
     /// With the wake word and "Respond after pauses" Off, this much silence
     /// ends a turn, so a wake word conversation always ends turns by itself:
@@ -48,7 +51,8 @@ public struct ConversationConfig {
 
     public init(mode: ListeningMode, detectEndOfTurn: Bool, mainPrompt: String,
                 timings: PauseTimings, keepListening: Bool = true, wakeWord: String = WakeWord.defaultWord,
-                memoryMinutes: Int = 2) {
+                memoryMinutes: Int = 2, situation: Bool = true) {
+        self.situation = situation
         self.mode = mode
         self.detectEndOfTurn = detectEndOfTurn
         self.mainPrompt = mainPrompt
@@ -345,11 +349,23 @@ public final class ConversationEngine {
     /// voice), the words come from transcribing that audio, so listening is
     /// shown for real; otherwise `text` is used. Then the turn runs as usual:
     /// turn plan, tools, Brain, voice. Returns what Beluga heard.
+    ///
+    /// `live` (the `--turns-test` mode) runs it as a real turn instead: it
+    /// goes into History with its steps, and a failed tool shows the error.
     @discardableResult
-    public func runScripted(_ text: String, audio: URL? = nil) async throws -> String {
+    public func runScripted(_ text: String, audio: URL? = nil, live: Bool = false) async throws -> String {
         let ready = await MainActor.run { self.phase == .idle }
         guard ready else { return text }
         let stack = try await stackProvider()
+        // The situation first, so its pre-warm runs while the line is
+        // transcribed (a demo) or, in `live` tests, while the user would
+        // still be speaking.
+        await MainActor.run {
+            self.stack = stack
+            self.config = self.configProvider()
+            self.takeSituation()
+        }
+        if live { try? await Task.sleep(nanoseconds: 1_500_000_000) }
         var heard = text
         if let audio, case .builtIn(let model) = stack.listening {
             await MainActor.run {
@@ -366,13 +382,17 @@ public final class ConversationEngine {
             self.stack = stack
             self.speaker = makeSpeaker(for: stack.voice, speed: stack.speed)
             self.config = self.configProvider()
-            self.isScripted = true
+            self.isScripted = !live
             self.stopAfterAnswer = true
             self.dictation = nil
             self.frontApp = FrontApp.current() ?? self.frontApp
             self.generation += 1
             self.turnEndedAt = Date()
             self.heardText = question
+            if live {
+                self.onHeard?(question)
+                self.onTrace?("📝 Heard: \"\(question)\"", false)
+            }
             self.phase = .thinking
             self.onEmoji?(OverlayEmoji.thinking, .thinking)
             let plan = TurnPlan.decide(final: question, dictation: nil,
@@ -623,7 +643,8 @@ public final class ConversationEngine {
     }
 
     static func asksUser(_ spoken: String) -> Bool {
-        spoken.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "\"'”’)"))).hasSuffix("?")
+        // Emoji are shown, not spoken: "When? ⏰" asks.
+        PauseWords.splitEmoji(spoken).text.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "\"'”’)"))).hasSuffix("?")
     }
 
     /// The turn ended with nothing said: listen again in a hands-free
@@ -669,7 +690,7 @@ public final class ConversationEngine {
 
     /// Reads the facts for this turn and pre-warms them. Main thread.
     func takeSituation() {
-        guard UserDefaults.standard.object(forKey: Situation.enabledKey) as? Bool ?? true, !isScripted else {
+        guard config.situation else {
             turnSituation = ""
             return
         }
@@ -1153,6 +1174,15 @@ extension ConversationEngine {
         case .dismissTimers:
             draft = nil
             brainQuestion = question + "\n" + ToolPrompts.hint("a timer is ringing.")
+        case .answerTime(let date):
+            draft = nil
+            let seconds = max(1, Int(date.timeIntervalSinceNow.rounded()))
+            let when = "the time said is \(TimerCommands.clockText(date)), in \(TimerCommands.remaining(until: date))"
+            if let tool = ToolPrompts.clockTool(date, label: nil) {
+                brainQuestion = question + "\n" + ToolPrompts.hint("\(when): \(tool) with a label for what it is for.")
+            } else {
+                brainQuestion = question + "\n" + ToolPrompts.hint("\(when) (\"in\":\(seconds)).")
+            }
         case .recall(let query):
             // Read only: code searches, the Brain answers from the hits.
             draft = nil
@@ -1194,7 +1224,7 @@ extension ConversationEngine {
 
         brainQuestion = await MainActor.run { self.situationPrefix } + brainQuestion
         var messages = Self.brainMessages(question: brainQuestion, history: history)
-        var pieces = draft?.stream ?? stack.client.streamChat(model: stack.brain, messages: messages, system: system, grammar: ToolPrompts.grammar)
+        var pieces = draft?.stream ?? stack.client.streamChat(model: stack.brain, messages: messages, system: system, grammar: ToolPrompts.answerGrammar)
         var parser = BrainStreamParser()
         var lookups = 0
         var spokenBefore = ""
@@ -1253,14 +1283,20 @@ extension ConversationEngine {
                 trace("🧾 Brain wrote: " + raw.trimmingCharacters(in: .whitespacesAndNewlines))
                 // A tool line that could not be read, and nothing else: ask
                 // once more, saying so. Nothing of it was spoken.
-                if let bad = badTool, call == nil, !retried,
-                   (spokenBefore + parser.spokenText).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                // A reply with nothing in it (a "wait" where no grammar
+                // forbids one, as on Ollama): ask once more, saying the user
+                // has finished.
+                let silent = (spokenBefore + parser.spokenText).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                if call == nil, !retried, silent, badTool != nil || raw.contains("\"wait\"") || raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     retried = true
+                    let bad = badTool ?? raw
+                    let note = badTool != nil ? "That tool line could not be read. Write it in one of the shapes given, or answer in words"
+                                              : "The user has finished speaking. Answer now"
                     badTool = nil
                     trace("🔁 Asking the Brain again")
                     messages.append(["role": "assistant", "content": bad])
-                    messages.append(["role": "user", "content": "(That tool line could not be read. Write it in one of the shapes given, or answer in words: " + question + ")"])
-                    pieces = stack.client.streamChat(model: stack.brain, messages: messages, system: system, grammar: ToolPrompts.grammar)
+                    messages.append(["role": "user", "content": "(" + note + ": " + question + ")"])
+                    pieces = stack.client.streamChat(model: stack.brain, messages: messages, system: system, grammar: ToolPrompts.answerGrammar)
                     parser = BrainStreamParser()
                     continue
                 }
@@ -1284,7 +1320,7 @@ extension ConversationEngine {
                     stepNotes += done
                     messages.append(["role": "assistant", "content": #"{"do":"# + step.lookupLine + #","say":""}"#])
                     messages.append(["role": "user", "content": done + "\n(Write the next step, or reply if that was the last: " + question + ")"])
-                    pieces = stack.client.streamChat(model: stack.brain, messages: messages, system: system, grammar: ToolPrompts.grammar)
+                    pieces = stack.client.streamChat(model: stack.brain, messages: messages, system: system, grammar: ToolPrompts.answerGrammar)
                     parser = BrainStreamParser()
                     badTool = nil
                     continue
@@ -1302,7 +1338,7 @@ extension ConversationEngine {
                 spokenBefore += parser.spokenText.isEmpty ? "" : parser.spokenText + " "
                 messages.append(["role": "assistant", "content": #"{"do":"# + lookupCall.lookupLine + #","say":""}"#])
                 messages.append(["role": "user", "content": found + "\n(Now answer from this, with no more lookups: " + question + ")"])
-                pieces = stack.client.streamChat(model: stack.brain, messages: messages, system: system, grammar: ToolPrompts.grammar)
+                pieces = stack.client.streamChat(model: stack.brain, messages: messages, system: system, grammar: ToolPrompts.answerGrammar)
                 parser = BrainStreamParser()
                 badTool = nil
             }
@@ -1459,7 +1495,7 @@ extension ConversationEngine {
         let tools = self.tools
         guard case .text(let text) = await MainActor.run(body: { tools.clipboard.readText() }) else { return nil }
         guard text.count > BlobStore.threshold else {
-            return ToolPrompts.clipHint(words: text.split(whereSeparator: \.isWhitespace).count)
+            return ToolPrompts.clipHint(words: text.split(whereSeparator: \.isWhitespace).count, verb: ToolPrompts.clipVerb(words))
         }
         return await MainActor.run { () -> String? in
             let number = self.blobs.add(text, source: "clipboard")
@@ -1477,7 +1513,14 @@ extension ConversationEngine {
             switch command {
             case .set(let request):
                 let seconds = max(1, Int(request.fireDate.timeIntervalSinceNow.rounded()))
-                return ToolPrompts.hint("a \(request.kind.rawValue) \"\(request.label)\" at \(TimerCommands.clockText(request.fireDate)), in \(TimerCommands.remaining(until: request.fireDate)) (\"in\":\(seconds)). \(existing)")
+                let when = "at \(TimerCommands.clockText(request.fireDate)), in \(TimerCommands.remaining(until: request.fireDate))"
+                let a = request.kind == .alarm ? "an" : "a"
+                // A clock time gets its "at" tool line; a duration only its
+                // seconds (the full line made Gemma skip "do", 2026-12-14).
+                if request.isClock, let tool = ToolPrompts.clockTool(request.fireDate, label: request.label) {
+                    return ToolPrompts.hint("\(a) \(request.kind.rawValue) \"\(request.label)\" \(when): \(tool). \(existing)")
+                }
+                return ToolPrompts.hint("\(a) \(request.kind.rawValue) \"\(request.label)\" \(when) (\"in\":\(seconds)). \(existing)")
             case .cancel:
                 return ToolPrompts.hint(existing)
             case .list:
@@ -1574,10 +1617,13 @@ extension ConversationEngine {
                 text = body
             }
             text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            // "x" is a change to make ("clean up"), or how to type: "send"
-            // (then return), "replace" (over "this"), "again".
+            // "c" is a change to make ("in French"); "x" is how to type:
+            // "send" (then return), "replace" (over "this"), "again". An
+            // older reply put the change in "x".
             let mode = call.change.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
-            let change = ["send", "replace", "again"].contains(mode) ? "" : call.change.trimmingCharacters(in: .whitespacesAndNewlines)
+            let modes = ["send", "replace", "again"]
+            let change = !call.edit.isEmpty ? call.edit.trimmingCharacters(in: .whitespacesAndNewlines)
+                : modes.contains(mode) ? "" : call.change.trimmingCharacters(in: .whitespacesAndNewlines)
             if call.source != .none, !change.isEmpty, !text.isEmpty {
                 // Clipboard text is untrusted: it goes to a call with no
                 // tools, and its reply is never parsed or spoken.

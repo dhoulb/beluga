@@ -59,16 +59,16 @@ final class TimerTests: XCTestCase {
 
     func testReminders() {
         XCTAssertEqual(parse("Remind me at 3 o'clock about my doctor's appointment"),
-                       .set(TimerRequest(kind: .reminder, label: "Doctor's appointment", fireDate: time(15))))
+                       .set(TimerRequest(kind: .reminder, label: "Doctor's appointment", fireDate: time(15), isClock: true)))
         XCTAssertEqual(parse("Beluga, remind me to call mum in 10 minutes"),
                        .set(TimerRequest(kind: .reminder, label: "Call mum", fireDate: now.addingTimeInterval(600))))
     }
 
     func testAlarms() {
         XCTAssertEqual(parse("Wake me up at 7 am"),
-                       .set(TimerRequest(kind: .alarm, label: "Alarm", fireDate: time(7, day: 15))))
+                       .set(TimerRequest(kind: .alarm, label: "Alarm", fireDate: time(7, day: 15), isClock: true)))
         XCTAssertEqual(parse("Set an alarm for 6:30"),
-                       .set(TimerRequest(kind: .alarm, label: "Alarm", fireDate: time(18, 30))))
+                       .set(TimerRequest(kind: .alarm, label: "Alarm", fireDate: time(18, 30), isClock: true)))
     }
 
     func testCancelAndList() {
@@ -79,7 +79,7 @@ final class TimerTests: XCTestCase {
 
     func testVagueTimes() {
         XCTAssertEqual(parse("Remind me after lunch to call Sam"),
-                       .set(TimerRequest(kind: .reminder, label: "Call Sam", fireDate: time(13, 30))))
+                       .set(TimerRequest(kind: .reminder, label: "Call Sam", fireDate: time(13, 30), isClock: true)))
         XCTAssertEqual(TimeParser.parse("tonight", now: now, calendar: calendar)?.date, time(20))
         XCTAssertEqual(TimeParser.parse("tomorrow morning", now: now, calendar: calendar)?.date, time(9, day: 15))
     }
@@ -169,5 +169,25 @@ final class TimerTests: XCTestCase {
                        ConversationMemory.Exchange(user: "c", assistant: "C")]
         XCTAssertEqual(ConversationEngine.timerContext(question: "timer", history: history),
                        "User: b\nBeluga: B\nUser: c\nBeluga: C\nUser: timer")
+    }
+}
+
+final class ClockToolHintTests: XCTestCase {
+    func testClockToolForTheNextTimeOnly() {
+        let calendar = Calendar.current
+        let now = calendar.date(from: DateComponents(year: 2026, month: 12, day: 14, hour: 5, minute: 30))!
+        let six = calendar.date(from: DateComponents(year: 2026, month: 12, day: 14, hour: 18, minute: 0))!
+        XCTAssertEqual(ToolPrompts.clockTool(six, label: "call mom", now: now), #"{"t":"timer","at":"18:00","l":"call mom"}"#)
+        XCTAssertEqual(ToolPrompts.clockTool(six, label: nil, now: now), #"{"t":"timer","at":"18:00"}"#)
+        // 7 am tomorrow is not the next 7:00 (today): no "at" line.
+        let sevenTomorrow = calendar.date(from: DateComponents(year: 2026, month: 12, day: 15, hour: 7, minute: 0))!
+        XCTAssertNil(ToolPrompts.clockTool(sevenTomorrow, label: "Gym", now: now))
+    }
+
+    func testParsedClockTimesAreMarked() {
+        guard case .set(let clock) = TimerCommands.parse("Remind me to call mom at six pm") else { return XCTFail() }
+        XCTAssertTrue(clock.isClock)
+        guard case .set(let duration) = TimerCommands.parse("Set a timer for five minutes") else { return XCTFail() }
+        XCTAssertFalse(duration.isClock)
     }
 }

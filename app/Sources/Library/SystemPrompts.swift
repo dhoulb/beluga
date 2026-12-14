@@ -103,10 +103,10 @@ public enum ToolPrompts {
     {"t":"copy","s":"none","w":"Buy milk"} copies the text in "w"; say "Copied."
     {"t":"copy","s":"last"} copies your last answer, only for "copy that" or "copy your answer"; say "Copied."
     {"t":"type","s":"none","w":"See you at six."} types at the cursor; say "✍️". Add "x":"send" only if they say send, to press return after it; "x":"replace" types over "this".
-    {"t":"type","s":"clip","x":"in all caps"} changes text without you reading it and types it; say "✍️". "s":"clip" is what they copied; "s":"this" is what code found for "this", typed over it. "copy" puts the result on the clipboard.
+    {"t":"type","s":"clip","c":"in all caps"} types what they copied, changed as "c" says (any change they ask for: "in Spanish", "shorter"), without you reading it; say "✍️". "s":"this" is what code found for "this", typed over it. "copy" in place of "type", only if they say copy, puts the result on the clipboard.
     {"t":"keys","k":["return"]} say "👍"
     {"do":{"t":"stop"},"say":"Bye. 👋"} only when they ask Beluga to stop listening or switch off ("off", "go away"). Saying bye without it keeps Beluga listening.
-    {"t":"timer","in":300,"l":"Tea"} ("in" is seconds) or "at":"16:00" in place of "in"; say "Set. ⏰". With no time said ("remind me to call Mum"), reply {"say":"When?"}: never make up a time. {"t":"timer","x":"cancel","l":"Tea"} ("l" is the closest label in the timer list, or "all"); {"t":"timer","x":"dismiss"} stops a ringing one.
+    {"do":{"t":"timer","in":300,"l":"Tea"},"say":"Set. ⏰"} sets a timer or reminder: "in" is seconds from now ("in 5 minutes"); for a clock time ("at 4 pm") use "at":"16:00" in place of "in". Only if no time was said at all ("remind me to call Mum"), reply {"say":"When?"}: never make up a time. {"t":"timer","x":"cancel","l":"Tea"} ("l" is the closest label in the timer list, or "all"); {"t":"timer","x":"dismiss"} stops a ringing one.
     {"t":"go","a":"Chrome"} opens an app; "u":"google.com" a site; "q":"flights to Cyprus" a web search; "x":"tab" a new browser tab; say "🌍"
     {"t":"app","a":"VS Code","x":"open"} opens "this" in that app; "x":"write" or "send" with "w" types that text there; say "🚀"
     {"t":"say","b":1} reads text card #1 out loud.
@@ -133,6 +133,10 @@ public enum ToolPrompts {
     number ::= "-"? [0-9]+ ( "." [0-9]+ )?
     sp ::= " "?
     """#
+
+    /// The same with no "wait": for the end of a turn, when the user has
+    /// finished and the Brain must answer.
+    public static let answerGrammar = grammar.replacingOccurrences(of: "root ::= wait | answer", with: "root ::= answer")
 
     /// System prompt for cleaning up a dictated note.
     public static let cleanUp = """
@@ -163,8 +167,33 @@ public enum ToolPrompts {
     }
 
     /// The words mention the clipboard and it holds short text.
-    public static func clipHint(words: Int) -> String {
-        hint("\"what they copied\" is the clipboard (\(words) words): use \"s\":\"clip\", with \"x\" for a change.")
+    /// `verb`: "type" or "copy" when the words say so (naming the tool took
+    /// "type my clipboard in all caps" from 3 to 7 of 8, 2026-12-14).
+    public static func clipHint(words: Int, verb: String? = nil) -> String {
+        guard let verb else {
+            return hint("\"what they copied\" is the clipboard (\(words) words): use \"s\":\"clip\", with \"c\" for any change they asked for.")
+        }
+        return hint("\"what they copied\" is the clipboard (\(words) words). They said \(verb): {\"t\":\"\(verb)\",\"s\":\"clip\"}, with \"c\" for any change they asked for.")
+    }
+
+    /// "type" or "copy" if the words ask for one, for `clipHint`.
+    public static func clipVerb(_ words: Set<String>) -> String? {
+        if !words.isDisjoint(with: ["type", "write", "paste"]) { return "type" }
+        if words.contains("copy") { return "copy" }
+        return nil
+    }
+
+    /// A clock time that is the next one from now: the tool line with
+    /// "at" (Gemma 4 E4B got 8 of 8 with it, 3 of 8 with the bare time,
+    /// 2026-12-14). nil for a later day, which needs "in".
+    public static func clockTool(_ date: Date, label: String?, now: Date = Date(), calendar: Calendar = .current) -> String? {
+        let parts = calendar.dateComponents([.hour, .minute], from: date)
+        guard let next = calendar.nextDate(after: now, matching: parts, matchingPolicy: .nextTime),
+              abs(next.timeIntervalSince(date)) < 60 else { return nil }
+        let clock = String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
+        guard let label else { return #"{"t":"timer","at":"\#(clock)"}"# }
+        let quoted = label.replacingOccurrences(of: "\"", with: "'")
+        return #"{"t":"timer","at":"\#(clock)","l":"\#(quoted)"}"#
     }
 
     /// "Press enter".
