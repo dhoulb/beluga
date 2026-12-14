@@ -43,15 +43,6 @@ final class DemoTests: XCTestCase {
         XCTAssertEqual(store.items.map(\.label), ["Oven"])
     }
 
-    func testBrainHintsAskForTheToolLine() {
-        let note = ToolPrompts.noteHint("by milk", type: false, send: false, cleanUp: false)
-        XCTAssertTrue(note.contains("\"t\":\"copy\""))
-        XCTAssertTrue(note.contains("by milk"))
-        XCTAssertTrue(ToolPrompts.noteHint("hi", type: true, send: true, cleanUp: false).contains("\"t\":\"type\""))
-        XCTAssertTrue(ToolPrompts.copyBackHint("", last: true).contains("\"s\":\"last\""))
-        XCTAssertTrue(ToolPrompts.keysHint(["return"]).contains("[\"return\"]"))
-    }
-
     func testTimerKindFromWords() {
         XCTAssertEqual(TimerCommands.kind(of: "remind me to call Sam"), .reminder)
         XCTAssertEqual(TimerCommands.kind(of: "wake me at 7"), .alarm)
@@ -62,18 +53,11 @@ final class DemoTests: XCTestCase {
         let call = ToolCall.parse(#"{"t":"timer","x":"cancel","l":"Tea"}"#)
         XCTAssertEqual(call?.change, "cancel")
         XCTAssertEqual(call?.label, "Tea")
-        XCTAssertNotNil(ToolRunner.validate(call!, transcript: "cancel the tea timer", app: nil))
+        XCTAssertNotNil(ToolRunner.validate(call!, app: nil))
     }
 
     func testSendNoteIsATypeTool() {
-        XCTAssertNotNil(ToolRunner.validate(ToolCall(tool: .type, source: .none), transcript: "send this to Ana hello", app: nil))
+        XCTAssertNotNil(ToolRunner.validate(ToolCall(tool: .type, source: .none), app: nil))
     }
 
-    func testEchoAfterAnswerIsIgnored() {
-        XCTAssertTrue(ConversationEngine.isLikelyEcho("Yeah.", speechAfterAnswer: 0.4, answeringQuestion: false))
-        XCTAssertFalse(ConversationEngine.isLikelyEcho("Yeah.", speechAfterAnswer: 0.4, answeringQuestion: true))
-        XCTAssertFalse(ConversationEngine.isLikelyEcho("Yeah.", speechAfterAnswer: 3, answeringQuestion: false))
-        XCTAssertFalse(ConversationEngine.isLikelyEcho("Yeah, what about Germany?", speechAfterAnswer: 0.4, answeringQuestion: false))
-        XCTAssertFalse(ConversationEngine.isLikelyEcho("Yeah.", speechAfterAnswer: nil, answeringQuestion: false))
-    }
 }

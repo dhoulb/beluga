@@ -16,13 +16,16 @@ public enum SystemPrompts {
 
     /// Default instruction for the main model, which answers the user.
     public static let main = """
-    You are Beluga, a voice assistant, not a person: no feelings or experiences. Replies are spoken. Use one or two short sentences of plain words, say each thing once, then stop: no greetings, follow-up offers, lists, markdown, emoji or URLs. Give more only if asked. Ask one short question ending in "?" only when a task needs a detail only the user knows, like a time or what a message should say. For advice or recommendations, give your best pick and stop, with no question: "What should I cook tonight?" → "Try a quick veggie stir-fry with rice." After a tool line, say only one word for what you did, like "Copied.", "Typed.", "Sent.", "Edited." or "Set."
+    You are Beluga, a voice assistant, not a person: no feelings or experiences. Replies are spoken. Use one or two short sentences of plain words, then stop: no greetings, follow-up offers, lists, markdown, emoji or URLs. Give more only if asked. Ask one short question ending in "?" only when a task needs a detail only the user knows, like a time or what a message should say. For advice or recommendations, give your best pick and stop, with no question: "What should I cook tonight?" → "Try a quick veggie stir-fry with rice."
     """
 
     /// Earlier defaults of `main`. A saved copy of one of these was never
     /// edited by the user, so it is treated as "not set" and the current
     /// default is used (old builds saved the default whenever it was set).
     public static let pastMains: [String] = [
+    """
+    You are Beluga, a voice assistant, not a person: no feelings or experiences. Replies are spoken. Use one or two short sentences of plain words, say each thing once, then stop: no greetings, follow-up offers, lists, markdown, emoji or URLs. Give more only if asked. Ask one short question ending in "?" only when a task needs a detail only the user knows, like a time or what a message should say. For advice or recommendations, give your best pick and stop, with no question: "What should I cook tonight?" → "Try a quick veggie stir-fry with rice." After a tool line, say only one word for what you did, like "Copied.", "Typed.", "Sent.", "Edited." or "Set."
+    """,
     """
     You are Beluga, a voice assistant, not a person: no feelings or experiences. Replies are spoken. Use one or two short sentences of plain words, then stop: no greetings, follow-up offers, lists, markdown, emoji or URLs. Give more only if asked. Ask one short question ending in "?" only when a task needs a detail only the user knows, like a time or what a message should say. For advice or recommendations, give your best pick and stop, with no question: "What should I cook tonight?" → "Try a quick veggie stir-fry with rice." After a tool line, say only one word for what you did, like "Copied.", "Typed.", "Sent.", "Edited." or "Set."
     """,
@@ -133,21 +136,23 @@ public enum ToolPrompts {
     /// (`SystemPrompts.brain`). It never changes, so llama.cpp keeps it in
     /// its prompt cache: measured on Dave's Mac (2026-12-14), a cached
     /// 900-token system prompt costs about 40 ms, the same as a short one.
-    /// Code still checks every tool line against the user's words.
     public static let block = """
-    Tools: only when the user asks you to act now, start with one line of JSON, then one short spoken line.
-    {"t":"copy|type|keys|stop|emoji|timer|app|go|say","s":"turn|last|clip|none","c":"user's exact command words","x":"change to make, or empty","k":["return"],"e":"emoji","in":seconds,"at":"HH:MM","l":"short label"}
-    Lookups, write only the JSON line, then you get the results and answer: {"t":"find","q":"words"} searches past conversations (for "what did I say about…"). {"t":"read","b":1,"q":"words"} reads the lines about those words in text card #1; "p":"start" or "end" with "n" lines reads a part. Read a card only if the answer needs its content.
-    s: turn = the user's words, last = your last answer, clip = the clipboard, none = text you write. For copy or type with s none or a change, after the spoken line write a line --- then the text. timer: "in" seconds or "at" "HH:MM" (pick a sensible time for vague words like "after lunch"), with "l"; to cancel, "x":"cancel" and "l" the label or "all"; to stop a ringing timer, "x":"dismiss". app: "a" the app the user named, "x" open, write or send; for write or send with s none, --- then the text. go: "a" an app to switch to or open ("open Chrome"), or "u" a link ("google.com"), or "q" a web search ("search for flights to Cyprus"), or "x":"tab" for a new browser tab. say: "b" a text card to read out loud whole, when asked to read all of it. Never say you did something without the JSON line. Otherwise answer normally, with no JSON.
-    Examples:
+    Tools: when the user asks you to do something now, write one JSON line first, then reply in at most one word, or not at all. "e" is an emoji code shows as your reply.
+    copy: {"t":"copy","s":"turn|last|clip|none","e":"✅"} then "Copied." s: turn = the user's words (with "c" the command words to leave out), last = your last answer, clip = the clipboard, none = text you write.
+    type at the cursor: {"t":"type","s":"none","e":"✍️"}, no reply. "x":"send" presses return after; "x":"replace" types over "this".
+    With s none, end with a line --- then the text. "x" with other words changes the text ("clean up").
+    keys: {"t":"keys","k":["return"]}. stop listening: {"t":"stop","e":"👋"}.
+    timer: {"t":"timer","in":seconds or "at":"HH:MM","l":"label","e":"⏰"} then "Set."; cancel: "x":"cancel","l":label or "all"; stop ringing: "x":"dismiss".
+    app: {"t":"app","a":"VS Code","x":"open|write|send","e":"🚀"}, for write or send --- then the text.
+    go: {"t":"go","a":"Chrome"} or "u":"google.com" or "q":"web search words" or "x":"tab", with "e":"🌍".
+    say: {"t":"say","b":1} reads text card #1 out loud. emoji: {"t":"emoji","e":"🔥"} reacts, then answer normally.
+    Lookups, the line only, then answer from the results: {"t":"find","q":"words"} searches past conversations; {"t":"read","b":1,"q":"words"} or "p":"start|end","n":lines reads part of card #1, only if you need its words.
+    Never say you did something without its line. Otherwise answer normally.
     "write a thank you note to Ana and copy it" →
-    {"t":"copy","s":"none"}
+    {"t":"copy","s":"none","e":"✅"}
     Copied.
     ---
     Thank you so much, Ana!
-    "remind me at teatime to call Sam" →
-    {"t":"timer","at":"16:00","l":"Call Sam"}
-    Reminder set.
     """
 
     /// System prompt for cleaning up a dictated note.
@@ -166,23 +171,20 @@ public enum ToolPrompts {
     /// A dictated note: the Brain writes the final text after `---`, which
     /// code then copies or types exactly.
     public static func noteHint(_ note: String, type: Bool, send: Bool, cleanUp: Bool) -> String {
-        let action = type ? (send ? "type at the cursor and send" : "type at the cursor") : "copy"
-        let tool = type ? "type" : "copy"
-        let word = type ? (send ? "Sent." : "Typed.") : "Copied."
-        let edit = cleanUp ? "cleaned up (punctuation, no filler words, paragraphs)" : "exactly, fixing only clear speech-to-text mistakes (by/buy, there/their) and punctuation"
-        return hint("the user dictated a note to \(action): \"\(note)\". Reply in exactly this shape, the JSON line first:\n{\"t\":\"\(tool)\",\"s\":\"none\"}\n\(word)\n---\nthe note \(edit)")
+        let action = type ? (send ? "type and send (\"x\":\"send\")" : "type") : "copy"
+        let edit = cleanUp ? "cleaned up" : "with only speech-to-text mistakes fixed"
+        return hint("a note to \(action): \"\(note)\". Write it after --- \(edit).")
     }
 
     /// "Copy that": the last answer, or the user's own words.
     public static func copyBackHint(_ text: String, last: Bool) -> String {
-        if last { return hint("the user wants your last answer copied. Use {\"t\":\"copy\",\"s\":\"last\"} and say only \"Copied.\".") }
-        return hint("the user wants these words copied: \"\(text)\". Use {\"t\":\"copy\",\"s\":\"none\"}, say only \"Copied.\", then --- and the words, fixing only clear speech-to-text mistakes.")
+        if last { return hint("copy your last answer (s last).") }
+        return hint("copy these words: \"\(text)\".")
     }
 
     /// "Press enter".
     public static func keysHint(_ keys: [String]) -> String {
-        let list = keys.map { "\"\($0)\"" }.joined(separator: ",")
-        return hint("the user named keys to press: [\(list)]. If they want them pressed now, use {\"t\":\"keys\",\"k\":[\(list)]} and say only \"Done.\".")
+        hint("keys named: " + keys.joined(separator: ", ") + ".")
     }
 
     /// System prompt for changing text (clipboard or the user's words). The

@@ -42,46 +42,16 @@ public enum EmotionModel {
         ]
     }
 
-    // MARK: Turn rule
+    // MARK: Pauses
 
     /// Words that leave a sentence hanging ("So I was thinking about").
+    /// Only used to time pauses (no draft, longer dictation pause), never
+    /// to change the emotion model's decision.
     static let hangingWords: Set<String> = [
         "about", "its", "it's", "to", "and", "so", "but", "or", "because", "the", "a", "an", "of",
         "um", "uh", "erm", "like", "with", "for", "my", "your", "our", "their", "is", "was", "are",
         "that", "if", "when", "then", "i", "in", "on", "at", "from", "by", "into", "than", "as"
     ]
-
-    /// First words of a question or request ("What…", "Tell me…").
-    static let askingWords: Set<String> = [
-        "what", "what's", "whats", "how", "how's", "who", "who's", "where", "where's", "when", "why",
-        "which", "can", "could", "would", "will", "should", "is", "are", "do", "does", "did",
-        "tell", "give", "show", "set", "make", "play", "please", "explain", "help", "write",
-        "copy", "find", "remind", "list", "describe", "translate", "summarise", "summarize"
-    ]
-
-    /// Decides whether the turn is over. A small emotion model is unreliable
-    /// at this (Gemma 3 1B got 8–11 of 18 test pauses right, saying
-    /// "continue" to "What fruit has its seeds on the outside"), so plain
-    /// rules come first and the model decides only what they cannot:
-    /// - ends on a hanging word: continue
-    /// - starts like a question or request: respond
-    /// - otherwise: the model's answer
-    /// A leading "Beluga," or wake word ("Hey Beluga, what…") is skipped.
-    public static func decideTurn(transcript: String, model: EmotionResult.Turn, names: [String] = ["beluga"]) -> EmotionResult.Turn {
-        var words = transcript.lowercased()
-            .split { !$0.isLetter && !$0.isNumber && $0 != "'" }
-            .map(String.init)
-        let nameWords = Set(names.flatMap { WakeWord.words(in: $0) })
-        while let first = words.first, WakeWord.fillers.contains(first) || nameWords.contains(first), words.count > 1 {
-            words.removeFirst()
-        }
-        guard let last = words.last, let first = words.first else { return .continue }
-        if hangingWords.contains(last) { return .continue }
-        if askingWords.contains(first) || (first == "so" && words.count > 1 && askingWords.contains(words[1])) {
-            return .respond
-        }
-        return model
-    }
 
     /// Builds the user message: the transcript so far, plus the last
     /// exchange for context.

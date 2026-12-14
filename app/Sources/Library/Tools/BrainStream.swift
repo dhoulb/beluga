@@ -170,14 +170,6 @@ public struct BrainStreamParser {
     public private(set) var spokenText = ""
     /// The text after `---`.
     public private(set) var bodyText = ""
-    /// After an action tool line: the one word to say if the Brain says
-    /// more (Dave, 2026-12-14: "Copied.", "Typed.", as a single word).
-    private var actionWord: String?
-    private var saidConfirmation = false
-    /// Every spoken line after a tool line, as written, even the ones not
-    /// spoken: a Brain that wrote the text there instead of after `---`.
-    public private(set) var writtenAfterTool = ""
-
     public init() {}
 
     public mutating func append(_ piece: String) -> [BrainEvent] {
@@ -239,13 +231,13 @@ public struct BrainStreamParser {
                     let line = fence[1]
                     rest = fence.dropFirst(2).joined(separator: "```")
                     buffer = ""
-                    events.append(toolEvent(line))
+                    events.append(Self.toolEvent(line))
                     state = .spoken
                 } else if let newline = buffer.firstIndex(of: "\n") {
                     let line = String(buffer[..<newline])
                     rest = String(buffer[buffer.index(after: newline)...])
                     buffer = ""
-                    events.append(toolEvent(line))
+                    events.append(Self.toolEvent(line))
                     state = .spoken
                 }
             case .spoken:
@@ -260,7 +252,8 @@ public struct BrainStreamParser {
                         buffer = ""
                         break
                     }
-                    if let spoken = confirmation(line) {
+                    let spoken = line.trimmingCharacters(in: .whitespaces)
+                    if !spoken.isEmpty {
                         spokenText += (spokenText.isEmpty ? "" : " ") + spoken
                         events.append(.speak([spoken]))
                     }
@@ -289,12 +282,12 @@ public struct BrainStreamParser {
             if let rest = splitter.flush() { events.append(.speak([rest])) }
         case .toolLine:
             // A reply that is only a tool line, with no newline.
-            events.append(toolEvent(buffer))
+            events.append(Self.toolEvent(buffer))
         case .spoken:
             let rest = buffer.trimmingCharacters(in: .whitespacesAndNewlines)
-            if rest != "---", let spoken = confirmation(rest) {
-                spokenText += (spokenText.isEmpty ? "" : " ") + spoken
-                events.append(.speak([spoken]))
+            if !rest.isEmpty, rest != "---" {
+                spokenText += (spokenText.isEmpty ? "" : " ") + rest
+                events.append(.speak([rest]))
             }
         case .text:
             break
@@ -303,42 +296,8 @@ public struct BrainStreamParser {
         return events
     }
 
-    mutating func toolEvent(_ line: String) -> BrainEvent {
-        let event = Self.toolEvent(line)
-        if case .tool(let call) = event { actionWord = Self.actionWord(for: call.tool) }
-        return event
-    }
-
     static func toolEvent(_ line: String) -> BrainEvent {
         if let call = ToolCall.parse(line) { return .tool(call) }
         return .badTool
-    }
-
-    /// The word for what an action tool did. nil for tools that are not
-    /// actions (emoji, lookups, say), whose reply is a normal answer.
-    static func actionWord(for tool: ToolCall.Tool) -> String? {
-        switch tool {
-        case .copy: return "Copied."
-        case .type: return "Typed."
-        case .keys: return "Done."
-        case .timer: return "Set."
-        case .app: return "Done."
-        case .go: return "Opened."
-        case .stop: return "Bye."
-        case .emoji, .find, .read, .say: return nil
-        }
-    }
-
-    /// What to say for a spoken line after a tool line. After an action,
-    /// only one confirmation of at most two words is spoken; a longer one is
-    /// replaced by the action's word, and later lines are dropped.
-    mutating func confirmation(_ line: String) -> String? {
-        let spoken = line.trimmingCharacters(in: .whitespaces)
-        guard !spoken.isEmpty else { return nil }
-        writtenAfterTool += (writtenAfterTool.isEmpty ? "" : " ") + spoken
-        guard let actionWord else { return spoken }
-        guard !saidConfirmation else { return nil }
-        saidConfirmation = true
-        return spokenWords(spoken).count <= 2 ? spoken : actionWord
     }
 }

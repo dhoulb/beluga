@@ -61,6 +61,6 @@ public struct ActionLog {
         let when = ago < 60 ? "\(ago) s ago" : "\(ago / 60) min ago"
         let what = entry.kind == .copied ? "copied to the clipboard" : "typed at the cursor"
         let tool = entry.kind == .copied ? #"{"t":"copy","s":"none"}"# : #"{"t":"type","s":"none","x":"again"}"#
-        return ToolPrompts.hint("Beluga \(what) \(when): \"\(entry.text)\". If the user means that, use \(tool), one word like \"Changed.\", then --- and the full new text.")
+        return ToolPrompts.hint("Beluga \(what) \(when): \"\(entry.text)\". To change it, \(tool) with the full new text.")
     }
 }

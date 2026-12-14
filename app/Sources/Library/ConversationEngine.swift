@@ -563,17 +563,8 @@ public final class ConversationEngine {
             }
             if Task.isCancelled { return }
             latencyLog.log("Question ready after \(Date().timeIntervalSince(endedAt), format: .fixed(precision: 2)) s")
-            // Beluga's own voice heard back right after an answer ("Yeah.").
-            let echo = await MainActor.run { () -> Bool in
-                let gap = self.answerEndedAt.flatMap { ended in self.firstSpeechAt.map { $0.timeIntervalSince(ended) } }
-                return Self.isLikelyEcho(question, speechAfterAnswer: gap, answeringQuestion: self.config.answeringQuestion)
-            }
-            if echo {
-                latencyLog.log("Ignored a likely echo of Beluga's voice")
-                trace("🔁 Ignored \"\(question)\": probably Beluga's own voice")
-            }
             let heardIn = Self.seconds(since: endedAt)
-            let finalQuestion = echo ? "" : question
+            let finalQuestion = question
             if !finalQuestion.isEmpty { await MainActor.run { self.lastWordsAt = Date() } }
             await MainActor.run { self.heardText = finalQuestion }
             guard !finalQuestion.isEmpty else {
@@ -606,18 +597,6 @@ public final class ConversationEngine {
     /// Beluga listens for the answer. The Brain only asks when it needs
     /// something (its prompt forbids follow-up offers), so a final "?" is
     /// the signal: no tool line or extra tokens needed.
-    /// True if a turn is probably Beluga's own voice heard back: one short
-    /// filler word ("Yeah.", "OK.") that started within `echoWindow` of the
-    /// answer ending, when Beluga did not ask a question.
-    static func isLikelyEcho(_ text: String, speechAfterAnswer: TimeInterval?, answeringQuestion: Bool) -> Bool {
-        guard !answeringQuestion, let gap = speechAfterAnswer, gap < echoWindow else { return false }
-        let words = spokenWords(text)
-        return words.count == 1 && echoWords.contains(words[0])
-    }
-
-    static let echoWindow: TimeInterval = 1.5
-    static let echoWords: Set<String> = ["yeah", "yes", "yep", "ok", "okay", "mm", "mhm", "hmm", "uh", "um", "right", "so", "oh"]
-
     /// Adds a step to the live log. Safe from any queue.
     func trace(_ text: String) {
         DispatchQueue.main.async { [weak self] in
@@ -800,7 +779,6 @@ public final class ConversationEngine {
         let turnGeneration = generation
         let message = EmotionModel.makeUserMessage(transcript: snapshot, lastUser: lastUser, lastAssistant: lastAssistant)
         let system = config.emotionPrompt
-        let names = ["beluga", config.wakeWord]
         let client = stack.client
 
         emotionTask = Task { [weak self] in
@@ -824,9 +802,8 @@ public final class ConversationEngine {
             }
             if Task.isCancelled { return }
             let parsed = EmotionModel.parse(content)
-            let result = EmotionResult(turn: EmotionModel.decideTurn(transcript: snapshot, model: parsed.turn, names: names), emoji: parsed.emoji)
-            let overridden = result.turn != parsed.turn ? " (model said \(parsed.turn.rawValue), turn rules changed it)" : ""
-            self?.trace("\(result.emoji) Emotion model: \(result.turn.rawValue) in \(Self.seconds(since: asked))\(overridden)")
+            let result = parsed
+            self?.trace("\(result.emoji) Emotion model: \(result.turn.rawValue) in \(Self.seconds(since: asked))")
             latencyLog.log("Emotion model: \(String(describing: result.turn), privacy: .public) \(result.emoji, privacy: .public) in \(Date().timeIntervalSince(asked), format: .fixed(precision: 2)) s for \(snapshot.count) characters")
             await MainActor.run { [weak self] in
                 guard let self, self.generation == turnGeneration, self.phase == .listening else { return }
@@ -1060,11 +1037,8 @@ extension ConversationEngine {
         // Code reads the words (`plan`), but only the Brain decides to act
         // (Dave, 2026-12-14: code fast paths guess wrong). Code's reading goes
         // to the Brain as a hint with the facts it found; the Brain writes the
-        // tool line and the text, code checks it and acts. Only the hotkey
-        // acts with no model.
-        var expected: Set<ToolCall.Tool> = []
-        var fallbackText = ""
-        var sends = false
+        // tool line and the text, and code follows it. Code never changes
+        // what the Brain wrote. Only the hotkey acts with no model.
         var thisContext: ThisContext?
         var againEntry: ActionLog.Entry?
         switch plan {
@@ -1077,12 +1051,10 @@ extension ConversationEngine {
                 draft = nil
                 thisContext = found.context
                 brainQuestion = question + "\n" + found.hint
-                if found.context.isEditable, ThisContext.asksToEdit(question) { expected = [.type] }
             } else if let entry = await followUpEntry(for: question) {
                 // "A bit more formal": change the last thing Beluga did.
                 draft = nil
                 againEntry = entry
-                expected = [entry.kind == .copied ? .copy : .type]
                 brainQuestion = question + "\n" + ActionLog.hint(entry)
             } else if let card = await clipboardCard(for: question) {
                 draft = nil
@@ -1090,12 +1062,10 @@ extension ConversationEngine {
             }
         case .timer(let command):
             draft = nil
-            expected = [.timer]
             brainQuestion = question + "\n" + (await timerHint(command))
         case .dismissTimers:
             draft = nil
-            expected = [.timer]
-            brainQuestion = question + "\n" + ToolPrompts.hint("a timer is ringing now. To stop it, use {\"t\":\"timer\",\"x\":\"dismiss\"} and say only \"Stopped.\".")
+            brainQuestion = question + "\n" + ToolPrompts.hint("a timer is ringing.")
         case .recall(let query):
             // Read only: code searches, the Brain answers from the hits.
             draft = nil
@@ -1108,23 +1078,25 @@ extension ConversationEngine {
             draft = nil
             // "Take a note" writes into the focused text field if there is one.
             let writes = kind == .write || kind == .send || (kind == .note && tools.keyboard.focusTakesText())
-            sends = writes && (kind == .send || CommandMatcher.endsWithSend(question))
-            expected = [writes ? .type : .copy]
-            fallbackText = text
+            let sends = writes && (kind == .send || CommandMatcher.endsWithSend(question))
             brainQuestion = question + "\n" + ToolPrompts.noteHint(text, type: writes, send: sends, cleanUp: kind == .cleanUp)
         case .copyBack(let source, let text):
             draft = nil
-            expected = [.copy]
-            fallbackText = text
             brainQuestion = question + "\n" + ToolPrompts.copyBackHint(text, last: source == .last)
         case .stop:
             draft = nil
-            expected = [.stop]
-            brainQuestion = question + "\n" + ToolPrompts.hint("this sounds like the user wants Beluga to stop listening. If so, use {\"t\":\"stop\"} and say only \"Bye.\".")
+            brainQuestion = question + "\n" + ToolPrompts.hint("this may mean stop listening.")
         case .keys(let chords):
             draft = nil
-            expected = [.keys]
             brainQuestion = question + "\n" + ToolPrompts.keysHint(chords.map(\.name))
+        }
+        // Running timers are facts the Brain may need ("how long is left?").
+        if case .timer = plan {} else {
+            let list = await MainActor.run { self.timers?.summary() ?? "" }
+            if !list.isEmpty {
+                draft = nil
+                brainQuestion += "\n" + ToolPrompts.hint("timers now: \(list).")
+            }
         }
         if draft == nil { early?.cancel() }
         if brainQuestion != question {
@@ -1133,14 +1105,6 @@ extension ConversationEngine {
             trace("🧩 Code's plan: \(plan.traceName)")
         }
 
-        // An answer to Beluga's question ("At 6 pm") is checked together with
-        // the request it answers ("Remind me to call Sam").
-        let checkText: String
-        if let last = history.last, Self.asksUser(last.assistant) {
-            checkText = last.user + " " + question
-        } else {
-            checkText = question
-        }
         var messages = Self.brainMessages(question: brainQuestion, history: history)
         var pieces = draft?.stream ?? stack.client.streamChat(model: stack.brain, messages: messages, system: system)
         var parser = BrainStreamParser()
@@ -1155,24 +1119,20 @@ extension ConversationEngine {
                 case .speak(let sentences):
                     await MainActor.run { self.speak(sentences, generation: turnGeneration) }
                 case .tool(let suggested):
-                    // Only on turns that mention a tool, only once, and only
-                    // if the user's words back it up.
-                    // A tool code also read from the words ("copy this…") is
-                    // backed by them even if worded as a question.
-                    guard call == nil,
-                          let checked = ToolRunner.validate(suggested, transcript: checkText, app: app)
-                            ?? (expected.contains(suggested.tool) && suggested.tool != .keys ? suggested : nil) else {
-                        latencyLog.log("Tool line ignored")
-                        trace("🚫 Brain tool ignored (your words don't back it up): \(suggested.summary)")
+                    // Once a turn. Only keys are checked (`ToolRunner.validate`).
+                    guard call == nil, let checked = ToolRunner.validate(suggested, app: app) else {
+                        latencyLog.log("Tool line refused")
+                        trace("🚫 Brain tool refused (keys not allowed here): \(suggested.summary)")
                         continue
                     }
                     trace("🔧 Brain tool: \(checked.summary)")
-                    if checked.tool == .emoji {
+                    // Any tool line can carry an emoji ("e"): the reply for
+                    // typing and going somewhere, or a reaction.
+                    if !checked.emoji.isEmpty {
                         let emoji = EmotionModel.sanitizeEmoji(checked.emoji)
                         await MainActor.run { self.onEmoji?(emoji, .reaction) }
-                    } else {
-                        call = checked
                     }
+                    if checked.tool != .emoji { call = checked }
                 case .text:
                     break
                 case .badTool:
@@ -1209,30 +1169,9 @@ extension ConversationEngine {
             if call?.tool.isLookup == true { call = nil }
 
             var spoken = (spokenBefore + parser.spokenText).trimmingCharacters(in: .whitespacesAndNewlines)
-            // The Brain wrote "---" and text but skipped the tool line:
-            // code infers the tool from the user's words, so "Copied." is true.
-            if call == nil, let inferred = ToolRunner.inferredCall(body: parser.bodyText, transcript: checkText),
-               let checked = ToolRunner.validate(inferred, transcript: checkText, app: app) {
-                latencyLog.log("Tool inferred from the text block")
-                trace("🔧 Tool inferred from the Brain's text block: \(inferred.summary)")
-                call = checked
-            }
-            // Code read a note or a copy ("write this…") and the Brain wrote
-            // the text after "---" but left out the tool line (seen
-            // 2026-12-14: "Typing note. --- See you at six."): do what code
-            // read with the Brain's text, so the confirmation is true.
-            if call == nil, let tool = expected.first(where: { $0 == .copy || $0 == .type }),
-               !parser.bodyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                latencyLog.log("Tool taken from code's reading; the Brain left out the tool line")
-                trace("🔧 The Brain left out the tool line; using code's reading: \(tool.rawValue)")
-                call = ToolCall(tool: tool, source: .none)
-            }
             if let call {
-                var body = parser.bodyText.isEmpty ? ToolRunner.textFromSpoken(parser.writtenAfterTool) : parser.bodyText
-                // A note the Brain confirmed but did not write out: the user's
-                // own words, so input is never lost.
-                if body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { body = fallbackText }
-                let outcome = await runBrainTool(call, body: body, question: question, send: sends,
+                let body = parser.bodyText
+                let outcome = await runBrainTool(call, body: body, question: question,
                                                  replaceBox: thisContext?.kind == .box, this: thisContext, again: againEntry, app: app, stack: stack)
                 if let line = outcome.line {
                     await MainActor.run { self.speak([line], generation: turnGeneration) }
@@ -1376,11 +1315,11 @@ extension ConversationEngine {
             switch command {
             case .set(let request):
                 let seconds = max(1, Int(request.fireDate.timeIntervalSinceNow.rounded()))
-                return ToolPrompts.hint("Code read a \(request.kind.rawValue) \"\(request.label)\" at \(TimerCommands.clockText(request.fireDate)), in \(TimerCommands.remaining(until: request.fireDate)). If that is right, use {\"t\":\"timer\",\"in\":\(seconds),\"l\":\"\(request.label)\"}. \(existing)")
+                return ToolPrompts.hint("a \(request.kind.rawValue) \"\(request.label)\" at \(TimerCommands.clockText(request.fireDate)), in \(TimerCommands.remaining(until: request.fireDate)) (\"in\":\(seconds)). \(existing)")
             case .cancel:
-                return ToolPrompts.hint("\(existing) To cancel one use {\"t\":\"timer\",\"x\":\"cancel\",\"l\":\"its label\"}, or \"l\":\"all\".")
+                return ToolPrompts.hint(existing)
             case .list:
-                return ToolPrompts.hint(existing + " Answer from this.")
+                return ToolPrompts.hint(existing)
             }
         }
     }
@@ -1388,7 +1327,7 @@ extension ConversationEngine {
     /// Runs a tool the Brain asked for, after its reply has streamed.
     /// Returns a line to speak only when something went wrong, and a note
     /// for History.
-    private func runBrainTool(_ call: ToolCall, body: String, question: String, send: Bool = false, replaceBox: Bool = false,
+    private func runBrainTool(_ call: ToolCall, body: String, question: String, replaceBox: Bool = false,
                               this: ThisContext? = nil, again: ActionLog.Entry? = nil, app: FrontApp?,
                               stack: ModelStack) async -> (line: String?, note: String?) {
         let tools = self.tools
@@ -1448,7 +1387,7 @@ extension ConversationEngine {
             let chords = call.keys.compactMap(KeyChord.named)
             if let block = tools.keyboard.check(app) { return (Self.sentence(block.note), nil) }
             await tools.keyboard.press(chords)
-            await MainActor.run { self.onEmoji?(OverlayEmoji.done, .reaction) }
+            await MainActor.run { self.onEmoji?(Self.doneEmoji(call), .reaction) }
             return (nil, "(pressed \(ToolRunner.describe(chords)))")
         case .copy, .type:
             var text: String
@@ -1468,7 +1407,10 @@ extension ConversationEngine {
                 text = body
             }
             text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            let change = call.change.trimmingCharacters(in: .whitespacesAndNewlines)
+            // "x" is a change to make ("clean up"), or how to type: "send"
+            // (then return), "replace" (over "this"), "again".
+            let mode = call.change.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+            let change = ["send", "replace", "again"].contains(mode) ? "" : call.change.trimmingCharacters(in: .whitespacesAndNewlines)
             if call.source != .none, !change.isEmpty, !text.isEmpty {
                 // Clipboard text is untrusted: it goes to a call with no
                 // tools, and its reply is never parsed or spoken.
@@ -1480,7 +1422,7 @@ extension ConversationEngine {
                 // No copy fallback: the user fixes the cause (such as Accessibility).
                 if let block = tools.keyboard.check(app) { return (Self.sentence(block.note), nil) }
                 // "Make this nicer" with no selection: replace the whole box.
-                if replaceBox, call.change.lowercased() == "replace" {
+                if replaceBox, mode == "replace" {
                     let context = self.context
                     let selected = await MainActor.run { context.selectAllInFocus() }
                     if !selected, let all = KeyChord.named("cmd+a") { await tools.keyboard.press([all]) }
@@ -1496,15 +1438,15 @@ extension ConversationEngine {
                 await MainActor.run {
                     self.actions.add(ActionLog.Entry(kind: .typed, text: result, date: Date(), appBundle: app?.bundleID))
                 }
-                let send = (send || CommandMatcher.endsWithSend(question)) && app?.isTerminal != true && tools.keyboard.check(app) == nil
+                let send = mode == "send" && app?.isTerminal != true && tools.keyboard.check(app) == nil
                 if send, let enter = KeyChord.named("return") { await tools.keyboard.press([enter]) }
-                await MainActor.run { self.onEmoji?(OverlayEmoji.done, .reaction) }
+                await MainActor.run { self.onEmoji?(Self.doneEmoji(call), .reaction) }
                 return (nil, "(\(send ? "typed and sent" : "typed") \(ToolRunner.wordCount(result)) words)")
             }
             await MainActor.run {
                 let count = tools.copy(result)
                 self.actions.add(ActionLog.Entry(kind: .copied, text: result, date: Date(), changeCount: count))
-                self.onEmoji?(OverlayEmoji.done, .reaction)
+                self.onEmoji?(Self.doneEmoji(call), .reaction)
             }
             return (nil, "(\(ToolRunner.copiedNote(result)))")
         }
@@ -1553,7 +1495,7 @@ extension ConversationEngine {
             var files = (this?.paths ?? []).map { URL(fileURLWithPath: $0) }
             if files.isEmpty, !text.isEmpty, let saved = AppLauncher.saveForOpening(text) { files = [saved] }
             guard await AppLauncher.open(url, files: files) else { return ("I couldn't open \(name).", nil) }
-            await MainActor.run { self.onEmoji?(OverlayEmoji.done, .reaction) }
+            await MainActor.run { self.onEmoji?(Self.doneEmoji(call), .reaction) }
             return (nil, "(opened in \(name))")
         }
         guard !text.isEmpty else { return ("There was nothing to write.", nil) }
@@ -1563,14 +1505,19 @@ extension ConversationEngine {
             _ = await tools.keyboard.insert(text)
             let send = action == .send && front?.isTerminal != true && tools.keyboard.check(front) == nil
             if send, let enter = KeyChord.named("return") { await tools.keyboard.press([enter]) }
-            await MainActor.run { self.onEmoji?(OverlayEmoji.done, .reaction) }
+            await MainActor.run { self.onEmoji?(Self.doneEmoji(call), .reaction) }
             return (nil, "(\(send ? "typed and sent" : "typed") \(ToolRunner.wordCount(text)) words in \(name))")
         }
         await MainActor.run {
             _ = tools.copy(text)
-            self.onEmoji?(OverlayEmoji.done, .reaction)
+            self.onEmoji?(Self.doneEmoji(call), .reaction)
         }
         return ("\(name) has no text box ready, so I copied it. Paste it in.", "(copied for \(name))")
+    }
+
+    /// The emoji to show when a tool is done: the Brain's own ("e"), else ✅.
+    static func doneEmoji(_ call: ToolCall) -> String {
+        call.emoji.isEmpty ? OverlayEmoji.done : EmotionModel.sanitizeEmoji(call.emoji)
     }
 
     /// Changes text with the Brain: a clean-up, or any instruction. The

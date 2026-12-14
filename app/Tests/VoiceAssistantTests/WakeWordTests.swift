@@ -42,12 +42,6 @@ final class WakeWordTests: XCTestCase {
 
     /// 2026-12-13: "Beluga, how far away is the moon?" never ended, because
     /// the turn rules saw "beluga" as the first word.
-    func testTurnRulesSkipTheName() {
-        XCTAssertEqual(EmotionModel.decideTurn(transcript: "Beluga, how far away is the moon?", model: .continue), .respond)
-        XCTAssertEqual(EmotionModel.decideTurn(transcript: "Hey Jarvis, what time is it", model: .continue, names: ["beluga", "Jarvis"]), .respond)
-        XCTAssertEqual(EmotionModel.decideTurn(transcript: "Beluga", model: .continue), .continue)
-    }
-
     func testWakeWordAnywhere() {
         XCTAssertTrue(WakeWord.matchesAnywhere("OK so, Beluga, what's the time?", wakeWord: "Beluga"))
         XCTAssertTrue(WakeWord.matchesAnywhere("I was thinking Baluga set a timer", wakeWord: "Beluga"))

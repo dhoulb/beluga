@@ -81,8 +81,7 @@ public enum TurnPlan: Equatable {
 
 // MARK: - Tool runner
 
-/// Runs tools. Only code acts: the models only suggest. Every action is
-/// checked against the user's own words first.
+/// Runs tools. Only code acts, and it does what the Brain's tool line says.
 public final class ToolRunner {
     public let clipboard: Clipboard
     public let keyboard: KeyboardActions
@@ -105,96 +104,20 @@ public final class ToolRunner {
         clipboard.write(text, transient: false)
     }
 
-    // MARK: Validation
+    // MARK: Checks
 
-    /// The Brain's tool line, kept only if the user's words back it up.
-    /// A model can never act on its own idea.
-    public static func validate(_ call: ToolCall, transcript: String, app: FrontApp?) -> ToolCall? {
-        let words = Set(spokenWords(transcript))
-        let leading = spokenWords(transcript).first ?? ""
-        let isQuestion = CommandMatcher.questionStarts.contains(leading) && !words.contains("please")
-        switch call.tool {
-        case .emoji:
-            return call
-        case .copy:
-            guard !isQuestion else { return nil }
-            let asks = !words.isDisjoint(with: ["copy", "clipboard", "note", "paste"])
-            guard asks else { return nil }
-            if call.source == .clip, !words.contains("clipboard") { return nil }
-            return call
-        case .type:
-            guard !isQuestion else { return nil }
-            let asks = !words.isDisjoint(with: ["type", "paste", "insert", "write", "send"])
-                || transcript.lowercased().contains("write it here") || transcript.lowercased().contains("write here")
-                || transcript.lowercased().contains("write it in")
-            guard asks else { return nil }
-            if call.source == .clip, !words.contains("clipboard") { return nil }
-            return call
-        case .keys:
-            let chords = call.keys.compactMap(KeyChord.named)
-            guard !chords.isEmpty, chords.count == call.keys.count, chords.count <= KeyChord.maxPerTurn,
-                  chords.allSatisfy({ $0.isNamed(in: transcript) }) else { return nil }
-            if app?.isTerminal == true, chords.count > 1 { return nil }
-            return call
-        case .timer:
-            return TimerCommands.mentionsTimer(transcript) ? call : nil
-        case .app:
-            // The user must name the app and say what to do.
-            guard AppTargets.isNamed(call.appName, in: transcript),
-                  !words.isDisjoint(with: AppTargets.actionWords) else { return nil }
-            return call
-        case .go:
-            guard !words.isDisjoint(with: GoTargets.goWords) else { return nil }
-            if !call.appName.isEmpty, !AppTargets.isNamed(call.appName, in: transcript) { return nil }
-            if !call.url.isEmpty {
-                guard let url = GoTargets.link(call.url), GoTargets.linkIsNamed(url, in: transcript) else { return nil }
-            }
-            return call
-        case .say:
-            return words.isDisjoint(with: ["read", "say", "speak"]) ? nil : call
-        case .find, .read:
-            // Read only: they change nothing.
-            return call
-        case .stop:
-            let text = spokenWords(transcript).joined(separator: " ")
-            // The Brain decides from the context ("turn off the lights" is not
-            // a stop); code only checks that the user said a stop-like word.
-            let words = Set(spokenWords(transcript))
-            let asks = !words.isDisjoint(with: CommandMatcher.stopWords) || text.contains("that's all")
-            return asks ? call : nil
-        }
-    }
-
-    /// A tool for a reply that has a text block (after "---") but no tool
-    /// line: type it if the user said type/write here/insert, else copy it
-    /// if they said copy. nil if the words ask for neither.
-    public static func inferredCall(body: String, transcript: String) -> ToolCall? {
-        guard !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
-        let words = Set(spokenWords(transcript))
-        if !words.isDisjoint(with: ["type", "insert"]) { return ToolCall(tool: .type, source: .none) }
-        if !words.isDisjoint(with: ["copy", "clipboard"]) { return ToolCall(tool: .copy, source: .none) }
-        return nil
-    }
-
-    /// The text to copy when the Brain wrote it as its spoken line instead of
-    /// after "---": the spoken words without "Copied." and the like. The 4B
-    /// Brain does not always follow the format, so code accepts both shapes.
-    public static func textFromSpoken(_ spoken: String) -> String {
-        let confirmations: Set<String> = ["copied", "done", "typed", "sent", "here you go", "ok", "okay", "edited",
-                                          "copied to your clipboard", "copied it", "all done"]
-        var sentences = spoken.components(separatedBy: CharacterSet(charactersIn: ".!\n"))
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty }
-        while let last = sentences.last, confirmations.contains(spokenWords(last).joined(separator: " ")) { sentences.removeLast() }
-        while let first = sentences.first, confirmations.contains(spokenWords(first).joined(separator: " ")) { sentences.removeFirst() }
-        guard !sentences.isEmpty else { return "" }
-        // Put the original punctuation back by cutting the original text.
-        guard let start = spoken.range(of: sentences.first!), let end = spoken.range(of: sentences.last!, options: .backwards) else {
-            return sentences.joined(separator: ". ")
-        }
-        var text = String(spoken[start.lowerBound..<end.upperBound])
-        if let mark = spoken[end.upperBound...].first, ".!".contains(mark) { text.append(mark) }
-        return text
+    /// Code follows the Brain's tool line as written (Dave, 2026-12-14: code
+    /// interprets and follows; fixes go in the prompts). It checks only what
+    /// could do harm that the user can't undo: keys come from the short
+    /// `KeyChord.allowed` list, at most 3 a turn and 1 in a terminal. Typing
+    /// and keys also need the same front app and no secure input
+    /// (`runBrainTool`), and concealed clipboard items are never read.
+    public static func validate(_ call: ToolCall, app: FrontApp?) -> ToolCall? {
+        guard call.tool == .keys else { return call }
+        let chords = call.keys.compactMap(KeyChord.named)
+        guard !chords.isEmpty, chords.count == call.keys.count, chords.count <= KeyChord.maxPerTurn else { return nil }
+        if app?.isTerminal == true, chords.count > 1 { return nil }
+        return call
     }
 
     // MARK: Notes for the Brain

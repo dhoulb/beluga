@@ -42,7 +42,7 @@ final class LookupTests: XCTestCase {
         XCTAssertEqual(read?.blob, 2)
         XCTAssertEqual(read?.part, "end")
         XCTAssertEqual(read?.count, 5)
-        XCTAssertNotNil(ToolRunner.validate(read!, transcript: "What does it say at the end?", app: nil))
+        XCTAssertNotNil(ToolRunner.validate(read!, app: nil))
     }
 
     func testBlobsAndSlices() {
@@ -96,7 +96,6 @@ final class LookupTests: XCTestCase {
         let call = ToolCall.parse(#"{"t":"say","b":2}"#)!
         XCTAssertEqual(call.tool, .say)
         XCTAssertEqual(call.blob, 2)
-        XCTAssertNotNil(ToolRunner.validate(call, transcript: "read me all of it", app: nil))
-        XCTAssertNil(ToolRunner.validate(call, transcript: "what's in it", app: nil))
+        XCTAssertNotNil(ToolRunner.validate(call, app: nil))
     }
 }

@@ -176,22 +176,6 @@ final class TurnAudioTests: XCTestCase {
 }
 
 final class TurnRuleTests: XCTestCase {
-    func testRulesBeforeTheModel() {
-        let respond = ["What fruit has its seeds on the outside?", "What fruit has it seeds on the outside", "Tell me how to prepare an avocado",
-                       "How far away is the moon", "Who won the world cup in 2018", "Set a reminder for tomorrow", "Can you give me a recipe for pancakes"]
-        for text in respond {
-            XCTAssertEqual(EmotionModel.decideTurn(transcript: text, model: .continue), .respond, text)
-        }
-        let hanging = ["So I was thinking about", "What fruit has its", "Can you tell me how to", "I went to the shops and",
-                       "Um so the thing is", "My favourite colour is blue because", "Tell me about the"]
-        for text in hanging {
-            XCTAssertEqual(EmotionModel.decideTurn(transcript: text, model: .respond), .continue, text)
-        }
-        XCTAssertEqual(EmotionModel.decideTurn(transcript: "I just got promoted", model: .respond), .respond, "Model decides statements")
-        XCTAssertEqual(EmotionModel.decideTurn(transcript: "I just got promoted", model: .continue), .continue)
-        XCTAssertEqual(EmotionModel.decideTurn(transcript: "", model: .respond), .continue)
-    }
-
     func testMemoryTrimsByTokensInBlocks() {
         var memory = ConversationMemory()
         // About 30 tokens an exchange: 1 ms a token allows 4,000, then cuts to 2,000.

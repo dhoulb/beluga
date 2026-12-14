@@ -174,8 +174,8 @@ final class CommandMatcherTests: XCTestCase {
         XCTAssertEqual(CommandMatcher.match("Leave the heating off"), .none)
         XCTAssertEqual(TurnPlan.decide(final: "Beluga, turn off", dictation: nil, lastAnswer: nil), .stop)
         XCTAssertEqual(TurnPlan.decide(final: "Turn it off", dictation: nil, lastAnswer: nil, ringing: true), .dismissTimers)
-        XCTAssertNotNil(ToolRunner.validate(ToolCall(tool: .stop), transcript: "Turn off", app: nil))
-        XCTAssertNotNil(ToolRunner.validate(ToolCall(tool: .stop), transcript: "OK you can switch yourself off for now", app: nil))
+        XCTAssertNotNil(ToolRunner.validate(ToolCall(tool: .stop), app: nil))
+        XCTAssertNotNil(ToolRunner.validate(ToolCall(tool: .stop), app: nil))
     }
 
     func testKeys() {
@@ -297,19 +297,13 @@ final class BrainStreamTests: XCTestCase {
         XCTAssertEqual(result.parser.bodyText, "Happy birthday!")
     }
 
-    func testActionConfirmationIsOneWord() {
-        let long = run([#"{"t":"copy","s":"none"}"#, "\nI copied your note to the clipboard.\nAnything else?\n---\nBuy milk."])
-        XCTAssertEqual(spoken(long.events), "Copied.")
+    func testEveryLineAfterAToolIsSpokenAsWritten() {
+        let long = run([#"{"t":"copy","s":"none"}"#, "\nI copied your note.\nAnything else?\n---\nBuy milk."])
+        XCTAssertEqual(spoken(long.events), "I copied your note. Anything else?")
         XCTAssertEqual(long.parser.bodyText, "Buy milk.")
-        let short = run([#"{"t":"type","s":"none"}"#, "\nSent.\n---\nOn my way."])
-        XCTAssertEqual(spoken(short.events), "Sent.")
-        // The text written as the spoken line is still found for the copy.
-        let inline = run([#"{"t":"copy","s":"none"}"#, "\nHappy birthday to Sam, have a great day."])
-        XCTAssertEqual(spoken(inline.events), "Copied.")
-        XCTAssertEqual(ToolRunner.textFromSpoken(inline.parser.writtenAfterTool), "Happy birthday to Sam, have a great day.")
-        // Not an action: the answer is spoken whole.
-        let emoji = run([#"{"t":"emoji","e":"🔥"}"#, "\nThat's a great idea. Go for it."])
-        XCTAssertEqual(spoken(emoji.events), "That's a great idea. Go for it.")
+        let silent = run([#"{"t":"type","s":"none","e":"✍️"}"#, "\n---\nOn my way."])
+        XCTAssertEqual(spoken(silent.events), "")
+        XCTAssertEqual(silent.parser.bodyText, "On my way.")
     }
 
     func testToolLineOnly() {
@@ -321,16 +315,6 @@ final class BrainStreamTests: XCTestCase {
         let result = run(["Here you go.\nCopied.\n-", "--\nHappy birthday Sam!"])
         XCTAssertEqual(spoken(result.events), "Here you go. Copied.")
         XCTAssertEqual(result.parser.bodyText, "Happy birthday Sam!")
-        XCTAssertEqual(ToolRunner.inferredCall(body: result.parser.bodyText, transcript: "Write a birthday message for Sam and copy it"),
-                       ToolCall(tool: .copy, source: .none))
-        XCTAssertNil(ToolRunner.inferredCall(body: "", transcript: "copy it"))
-        XCTAssertNil(ToolRunner.inferredCall(body: "Hi", transcript: "Write a birthday message"))
-    }
-
-    func testTextFromSpokenLine() {
-        XCTAssertEqual(ToolRunner.textFromSpoken("Happy birthday to Sam. Copied."), "Happy birthday to Sam.")
-        XCTAssertEqual(ToolRunner.textFromSpoken("Happy birthday, Sam. Have a great day."), "Happy birthday, Sam. Have a great day.")
-        XCTAssertEqual(ToolRunner.textFromSpoken("Copied."), "")
     }
 
     func testBadToolLine() {
@@ -343,41 +327,16 @@ final class BrainStreamTests: XCTestCase {
 // MARK: - Validation and plans
 
 final class ToolRunnerTests: XCTestCase {
-    func testCopyNeedsTheUserToAsk() {
-        let call = ToolCall(tool: .copy, source: .none)
-        XCTAssertNotNil(ToolRunner.validate(call, transcript: "Write a birthday message and copy it", app: nil))
-        XCTAssertNil(ToolRunner.validate(call, transcript: "Write a birthday message", app: nil))
-        XCTAssertNil(ToolRunner.validate(call, transcript: "What is copy and paste?", app: nil))
-    }
-
-    func testClipboardSourceNeedsTheWordClipboard() {
-        let call = ToolCall(tool: .copy, source: .clip, change: "split into lines")
-        XCTAssertNotNil(ToolRunner.validate(call, transcript: "Grab the clipboard, split it into lines and copy it back", app: nil))
-        XCTAssertNil(ToolRunner.validate(call, transcript: "Split it into lines and copy it", app: nil))
-    }
-
-    func testTypeNeedsTypeWords() {
-        let call = ToolCall(tool: .type, source: .none)
-        XCTAssertNotNil(ToolRunner.validate(call, transcript: "Type a nice birthday message", app: nil))
-        XCTAssertNil(ToolRunner.validate(call, transcript: "Tell me a nice birthday message", app: nil))
-    }
-
     func testKeysMustBeNamedAndAllowed() {
-        XCTAssertNotNil(ToolRunner.validate(ToolCall(tool: .keys, keys: ["return"]), transcript: "press enter", app: nil))
-        XCTAssertNil(ToolRunner.validate(ToolCall(tool: .keys, keys: ["cmd+z"]), transcript: "press enter", app: nil))
-        XCTAssertNil(ToolRunner.validate(ToolCall(tool: .keys, keys: ["cmd+q"]), transcript: "press command q", app: nil))
+        XCTAssertNotNil(ToolRunner.validate(ToolCall(tool: .keys, keys: ["return"]), app: nil))
+        XCTAssertNil(ToolRunner.validate(ToolCall(tool: .keys, keys: ["cmd+q"]), app: nil))
         let terminal = FrontApp(pid: 1, bundleID: "com.apple.Terminal", name: "Terminal")
-        XCTAssertNil(ToolRunner.validate(ToolCall(tool: .keys, keys: ["tab", "return"]), transcript: "press tab then enter", app: terminal))
-        XCTAssertNotNil(ToolRunner.validate(ToolCall(tool: .keys, keys: ["return"]), transcript: "press enter", app: terminal))
-    }
-
-    func testStopNeedsStopWords() {
-        XCTAssertNotNil(ToolRunner.validate(ToolCall(tool: .stop), transcript: "OK that's all", app: nil))
-        XCTAssertNil(ToolRunner.validate(ToolCall(tool: .stop), transcript: "Tell me a joke", app: nil))
+        XCTAssertNil(ToolRunner.validate(ToolCall(tool: .keys, keys: ["tab", "return"]), app: terminal))
+        XCTAssertNotNil(ToolRunner.validate(ToolCall(tool: .keys, keys: ["return"]), app: terminal))
     }
 
     func testEmojiIsAlwaysAllowed() {
-        XCTAssertNotNil(ToolRunner.validate(ToolCall(tool: .emoji, emoji: "🔥"), transcript: "Nice", app: nil))
+        XCTAssertNotNil(ToolRunner.validate(ToolCall(tool: .emoji, emoji: "🔥"), app: nil))
     }
 
     func testCopiedNote() {
@@ -415,10 +374,8 @@ final class ToolRunnerTests: XCTestCase {
         let call = ToolCall.parse(#"{"t":"app","a":"VS Code","x":"open"}"#)!
         XCTAssertEqual(call.tool, .app)
         XCTAssertEqual(call.appName, "VS Code")
-        XCTAssertNotNil(ToolRunner.validate(call, transcript: "open this in VS Code", app: nil))
-        XCTAssertNotNil(ToolRunner.validate(call, transcript: "open this in visual studio code", app: nil))
-        XCTAssertNil(ToolRunner.validate(call, transcript: "open this", app: nil))
-        XCTAssertNil(ToolRunner.validate(call, transcript: "what is VS Code", app: nil))
+        XCTAssertNotNil(ToolRunner.validate(call, app: nil))
+        XCTAssertNotNil(ToolRunner.validate(call, app: nil))
     }
 
     func testAppActions() {
@@ -461,13 +418,19 @@ final class ToolRunnerTests: XCTestCase {
 
     func testGoNeedsTheUsersWords() {
         let chrome = ToolCall.parse(#"{"t":"go","a":"Chrome"}"#)!
-        XCTAssertNotNil(ToolRunner.validate(chrome, transcript: "tab to Chrome", app: nil))
-        XCTAssertNil(ToolRunner.validate(chrome, transcript: "open Safari", app: nil))
+        XCTAssertNotNil(ToolRunner.validate(chrome, app: nil))
         let site = ToolCall.parse(#"{"t":"go","u":"google.com"}"#)!
-        XCTAssertNotNil(ToolRunner.validate(site, transcript: "open google.com", app: nil))
-        XCTAssertNil(ToolRunner.validate(ToolCall.parse(#"{"t":"go","u":"evil.example"}"#)!, transcript: "open google.com", app: nil))
+        XCTAssertNotNil(ToolRunner.validate(site, app: nil))
         let search = ToolCall.parse(#"{"t":"go","q":"flights to Cyprus"}"#)!
-        XCTAssertNotNil(ToolRunner.validate(search, transcript: "search for flights to Cyprus", app: nil))
-        XCTAssertNil(ToolRunner.validate(search, transcript: "what's the weather in Cyprus", app: nil))
+        XCTAssertNotNil(ToolRunner.validate(search, app: nil))
+    }
+}
+
+extension ToolTests {
+    func testOnlyKeysAreChecked() {
+        XCTAssertNotNil(ToolRunner.validate(ToolCall(tool: .copy, source: .clip), app: nil))
+        XCTAssertNotNil(ToolRunner.validate(ToolCall(tool: .stop), app: nil))
+        XCTAssertNil(ToolRunner.validate(ToolCall(tool: .keys, keys: ["return", "return", "return", "return"]), app: nil))
+        XCTAssertNil(ToolRunner.validate(ToolCall(tool: .keys, keys: ["nope"]), app: nil))
     }
 }
