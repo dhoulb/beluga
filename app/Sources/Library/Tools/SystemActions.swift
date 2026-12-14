@@ -84,6 +84,15 @@ public struct FrontApp: Equatable {
     public let bundleID: String?
     public let name: String
 
+    /// The lock screen's app, in front while the screen is locked.
+    public static let lockScreen = "com.apple.loginwindow"
+
+    /// True while the screen is locked.
+    public static var screenIsLocked: Bool {
+        guard let session = CGSessionCopyCurrentDictionary() as? [String: Any] else { return false }
+        return session["CGSSessionScreenIsLocked"] as? Bool ?? false
+    }
+
     /// The front app now. Beluga itself only counts while `belugaIsTarget`
     /// says so (the Learn tab's "Try it here" box has focus).
     public static func current() -> FrontApp? {
@@ -118,6 +127,8 @@ public enum ActionBlock: Equatable {
     case secureInput
     /// There was no app in front when the turn started.
     case noApp
+    /// The screen is locked: keys would go to the lock screen.
+    case screenLocked
 
     /// A short note for the Brain, which writes the spoken line.
     public var note: String {
@@ -126,6 +137,7 @@ public enum ActionBlock: Equatable {
         case .appChanged: return "the app in front changed, so Beluga did not act"
         case .secureInput: return "a password field is active, so Beluga did not act"
         case .noApp: return "no app was in front"
+        case .screenLocked: return "the screen is locked, so Beluga did not type"
         }
     }
 }
@@ -152,6 +164,10 @@ public final class SystemKeyboard: KeyboardActions {
 
     public func check(_ app: FrontApp?) -> ActionBlock? {
         guard let app else { return .noApp }
+        // Typing while locked would go to the lock screen's password box
+        // (a test at night, 2026-12-14). Secure input is not on there
+        // until the password box shows.
+        if app.bundleID == FrontApp.lockScreen || FrontApp.screenIsLocked { return .screenLocked }
         let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
         guard AXIsProcessTrustedWithOptions(options) else { return .noAccessibility }
         guard FrontApp.current() == app else { return .appChanged }

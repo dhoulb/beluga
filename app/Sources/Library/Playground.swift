@@ -108,6 +108,7 @@ public final class PlaygroundKeyboard: KeyboardActions {
 
     public func check(_ app: FrontApp?) -> ActionBlock? {
         guard isBeluga(app) else { return base.check(app) }
+        if FrontApp.screenIsLocked { return .screenLocked }
         return playground.isFocused ? nil : .appChanged
     }
 
