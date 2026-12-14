@@ -319,8 +319,23 @@ final class BrainStreamTests: XCTestCase {
 
     func testBadToolLine() {
         let result = run(["{oops\n", "Sorry."])
-        XCTAssertEqual(result.events.first, .badTool)
+        XCTAssertEqual(result.events.first, .badTool("{oops"))
         XCTAssertEqual(spoken(result.events), "Sorry.")
+    }
+
+    func testToolLineIsNeverSpoken() {
+        // On the same line as the words.
+        var result = run([#"{"t":"history","q":"Tokyo"} The capital"#, " of Japan is Tokyo."])
+        XCTAssertEqual(result.events.first, .tool(ToolCall.parse(#"{"t":"history","q":"Tokyo"}"#)!))
+        XCTAssertEqual(spoken(result.events), "The capital of Japan is Tokyo.")
+        // After the words.
+        result = run(["Tokyo.\n", #"{"t":"go","q":"Japan"}"#, "\nDone."])
+        XCTAssertEqual(spoken(result.events), "Tokyo. Done.")
+        XCTAssertTrue(result.events.contains(.tool(ToolCall.parse(#"{"t":"go","q":"Japan"}"#)!)))
+        // A second line after a tool line.
+        result = run([#"{"t":"stop"}"#, "\n", #"{"t":"oops"}"#, "\nBye."])
+        XCTAssertEqual(spoken(result.events), "Bye.")
+        XCTAssertTrue(result.events.contains(.badTool(#"{"t":"oops"}"#)))
     }
 }
 

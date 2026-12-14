@@ -1106,7 +1106,7 @@ extension ConversationEngine {
             // Read only: code searches, the Brain answers from the hits.
             draft = nil
             await MainActor.run { self.onEmoji?(OverlayEmoji.lookup, .thinking) }
-            var find = ToolCall(tool: .find)
+            var find = ToolCall(tool: .history)
             find.query = query
             let found = await lookup(find)
             brainQuestion = question + "\n\n" + found
@@ -1147,7 +1147,8 @@ extension ConversationEngine {
         var lookups = 0
         var spokenBefore = ""
         var call: ToolCall?
-        var badTool = false
+        var badTool: String?
+        var retried = false
 
         func handle(_ events: [BrainEvent]) async {
             for event in events {
@@ -1171,8 +1172,10 @@ extension ConversationEngine {
                     if checked.tool != .emoji { call = checked }
                 case .text:
                     break
-                case .badTool:
-                    badTool = true
+                case .badTool(let line):
+                    latencyLog.log("Tool line could not be read")
+                    trace("⚠️ Brain tool line could not be read: \(line)")
+                    badTool = line
                 }
             }
         }
@@ -1185,6 +1188,19 @@ extension ConversationEngine {
                 }
                 await handle(parser.finish())
                 if Task.isCancelled { return }
+                // A tool line that could not be read, and nothing else: ask
+                // once more, saying so. Nothing of it was spoken.
+                if let bad = badTool, call == nil, !retried,
+                   (spokenBefore + parser.spokenText).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    retried = true
+                    badTool = nil
+                    trace("🔁 Asking the Brain again")
+                    messages.append(["role": "assistant", "content": bad])
+                    messages.append(["role": "user", "content": "(That tool line could not be read. Write it in one of the shapes given, or answer in words: " + question + ")"])
+                    pieces = stack.client.streamChat(model: stack.brain, messages: messages, system: system)
+                    parser = BrainStreamParser()
+                    continue
+                }
                 // A lookup: code runs it, then the Brain carries on with the
                 // results at the end of the same cached conversation.
                 guard let lookupCall = call, lookupCall.tool.isLookup else { break }
@@ -1200,7 +1216,7 @@ extension ConversationEngine {
                 messages.append(["role": "user", "content": found + "\n(Now answer from this, with no more lookups: " + question + ")"])
                 pieces = stack.client.streamChat(model: stack.brain, messages: messages, system: system)
                 parser = BrainStreamParser()
-                badTool = false
+                badTool = nil
             }
             if call?.tool.isLookup == true { call = nil }
 
@@ -1220,7 +1236,7 @@ extension ConversationEngine {
                 }
                 historyNote = outcome.note
                 trace("✅ Done: " + (outcome.note ?? outcome.line ?? call.tool.rawValue))
-            } else if badTool, spoken.isEmpty {
+            } else if badTool != nil, spoken.isEmpty {
                 trace("⚠️ The Brain's tool line could not be read")
                 let line = "Sorry, I couldn't do that."
                 await MainActor.run { self.speak([line], generation: turnGeneration) }
@@ -1277,7 +1293,7 @@ extension ConversationEngine {
     /// the results for the Brain, kept short.
     private func lookup(_ call: ToolCall) async -> String {
         switch call.tool {
-        case .find:
+        case .history:
             let entries = await MainActor.run { self.historyProvider?() ?? [] }
             let found = HistorySearch.results(for: call.query, in: entries)
             return found.isEmpty ? "(Nothing in past conversations about \"\(call.query)\".)" : "Past conversations:\n" + found
@@ -1373,7 +1389,7 @@ extension ConversationEngine {
                               stack: ModelStack) async -> (line: String?, note: String?) {
         let tools = self.tools
         switch call.tool {
-        case .emoji, .find, .read:
+        case .emoji, .history, .read:
             return (nil, nil)
         case .app:
             return await runAppTool(call, body: body, question: question, this: this)

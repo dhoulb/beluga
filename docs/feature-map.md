@@ -180,7 +180,7 @@ Beluga can act, not only talk. Only the Brain decides to act (Dave, 2026-12-14: 
 
 | Feature | Status | Notes |
 | --- | --- | --- |
-| History search: "What was I saying about blueberries?" | Built | Code searches History (500 turns) and the Brain answers from the hits; the Brain can also search with a `find` line. 🧠 shows while it looks. Not yet checked on a Mac |
+| History search: "What was I saying about blueberries?" | Built | Code searches History (500 turns) and the Brain answers from the hits; the Brain can also search with a `history` line (never for facts; a web search is the `go` tool). 🧠 shows while it looks. Not yet checked on a Mac |
 | Long text as cards (blobs): the Brain sees a one-line card and reads only slices (search words, start, end) | Built (clipboard) | A long clipboard becomes a card when you mention the clipboard; long "this" text (selection, box, files, terminal) does too |
 | "Read me all of it" straight to the voice | Built | The Brain writes `{"t":"say","b":1}` and code sends the card's words to the voice; they never pass through the Brain. Not yet checked on a Mac |
 | Chunked summary of very long text, kept for follow-ups | Planned | |

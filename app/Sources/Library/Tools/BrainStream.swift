@@ -17,9 +17,10 @@ public struct ToolCall: Equatable {
         /// to the voice, never through the Brain.
         case say
         /// Lookups: code runs them and the Brain carries on with the results.
-        case find, read
+        /// `history` searches past conversations (never the web: that is `go`).
+        case history, read
 
-        public var isLookup: Bool { self == .find || self == .read }
+        public var isLookup: Bool { self == .history || self == .read }
     }
 
     public var tool: Tool
@@ -148,7 +149,7 @@ public enum BrainEvent: Equatable {
     /// Text after a `---` line: for the clipboard or the cursor, never spoken.
     case text(String)
     /// The reply began like a tool line but it could not be read.
-    case badTool
+    case badTool(String)
 }
 
 /// Reads the Brain's streamed reply. A normal answer goes straight to the
@@ -198,29 +199,33 @@ public struct BrainStreamParser {
                 buffer += rest
                 rest = ""
                 var spoken = ""
+                // A JSON line later in a reply is a tool line, never speech.
                 while let newline = buffer.firstIndex(of: "\n") {
                     let line = String(buffer[...newline])
                     buffer = String(buffer[buffer.index(after: newline)...])
-                    if line.trimmingCharacters(in: .whitespacesAndNewlines) == "---" {
+                    let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if trimmed == "---" {
                         state = .text
                         rest = buffer
                         buffer = ""
                         break
                     }
+                    if Self.looksLikeToolLine(trimmed) {
+                        say(&spoken, into: &events)
+                        if let rest = splitter.flush() { events.append(.speak([rest])) }
+                        events += toolEvents(trimmed)
+                        continue
+                    }
                     spoken += line
                 }
                 if state == .answer {
                     let partial = buffer.trimmingCharacters(in: .whitespaces)
-                    if partial.isEmpty || !"---".hasPrefix(partial) {
+                    if partial.isEmpty || !("---".hasPrefix(partial) || partial.hasPrefix("{")) {
                         spoken += buffer
                         buffer = ""
                     }
                 }
-                if !spoken.isEmpty {
-                    spokenText += spoken
-                    let sentences = splitter.append(spoken)
-                    if !sentences.isEmpty { events.append(.speak(sentences)) }
-                }
+                say(&spoken, into: &events)
             case .toolLine:
                 buffer += rest
                 rest = ""
@@ -231,13 +236,13 @@ public struct BrainStreamParser {
                     let line = fence[1]
                     rest = fence.dropFirst(2).joined(separator: "```")
                     buffer = ""
-                    events.append(Self.toolEvent(line))
+                    events += toolEvents(line)
                     state = .spoken
                 } else if let newline = buffer.firstIndex(of: "\n") {
                     let line = String(buffer[..<newline])
                     rest = String(buffer[buffer.index(after: newline)...])
                     buffer = ""
-                    events.append(Self.toolEvent(line))
+                    events += toolEvents(line)
                     state = .spoken
                 }
             case .spoken:
@@ -253,7 +258,9 @@ public struct BrainStreamParser {
                         break
                     }
                     let spoken = line.trimmingCharacters(in: .whitespaces)
-                    if !spoken.isEmpty {
+                    if Self.looksLikeToolLine(spoken) {
+                        events += toolEvents(spoken)
+                    } else if !spoken.isEmpty {
                         spokenText += (spokenText.isEmpty ? "" : " ") + spoken
                         events.append(.speak([spoken]))
                     }
@@ -267,6 +274,15 @@ public struct BrainStreamParser {
         return events
     }
 
+    /// Sends answer words to the splitter.
+    private mutating func say(_ spoken: inout String, into events: inout [BrainEvent]) {
+        guard !spoken.isEmpty else { return }
+        spokenText += spoken
+        let sentences = splitter.append(spoken)
+        if !sentences.isEmpty { events.append(.speak(sentences)) }
+        spoken = ""
+    }
+
     /// The end of the reply: whatever is left.
     public mutating func finish() -> [BrainEvent] {
         var events: [BrainEvent] = []
@@ -275,17 +291,26 @@ public struct BrainStreamParser {
             let rest = buffer.trimmingCharacters(in: .whitespacesAndNewlines)
             if !rest.isEmpty { spokenText += rest; events.append(.speak([rest])) }
         case .answer:
-            if !buffer.isEmpty, buffer.trimmingCharacters(in: .whitespacesAndNewlines) != "---" {
+            let last = buffer.trimmingCharacters(in: .whitespacesAndNewlines)
+            if Self.looksLikeToolLine(last) {
+                if let rest = splitter.flush() { events.append(.speak([rest])) }
+                events += toolEvents(last)
+                buffer = ""
+                return events
+            }
+            if !buffer.isEmpty, last != "---" {
                 spokenText += buffer
                 _ = splitter.append(buffer)
             }
             if let rest = splitter.flush() { events.append(.speak([rest])) }
         case .toolLine:
             // A reply that is only a tool line, with no newline.
-            events.append(Self.toolEvent(buffer))
+            events += toolEvents(buffer)
         case .spoken:
             let rest = buffer.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !rest.isEmpty, rest != "---" {
+            if Self.looksLikeToolLine(rest) {
+                events += toolEvents(rest)
+            } else if !rest.isEmpty, rest != "---" {
                 spokenText += (spokenText.isEmpty ? "" : " ") + rest
                 events.append(.speak([rest]))
             }
@@ -296,8 +321,52 @@ public struct BrainStreamParser {
         return events
     }
 
+    /// A tool line's event. Words after the JSON on the same line
+    /// (`{"t":"go","a":"Chrome"} 🌍`) are spoken as the reply.
+    mutating func toolEvents(_ line: String) -> [BrainEvent] {
+        let (json, after) = Self.splitToolLine(line)
+        var events = [Self.toolEvent(json)]
+        let words = after.trimmingCharacters(in: .whitespaces)
+        if !words.isEmpty {
+            spokenText += (spokenText.isEmpty ? "" : " ") + words
+            events.append(.speak([words]))
+        }
+        return events
+    }
+
     static func toolEvent(_ line: String) -> BrainEvent {
         if let call = ToolCall.parse(line) { return .tool(call) }
-        return .badTool
+        return .badTool(line)
+    }
+
+    /// Splits `{…} words` after the JSON object's closing brace. Braces in
+    /// strings are skipped. A line with no closing brace is all JSON.
+    static func splitToolLine(_ line: String) -> (json: String, after: String) {
+        let text = line.trimmingCharacters(in: .whitespaces)
+        guard text.hasPrefix("{") else { return (text, "") }
+        var depth = 0
+        var inString = false
+        var escaped = false
+        for index in text.indices {
+            let char = text[index]
+            if inString {
+                if escaped { escaped = false } else if char == "\\" { escaped = true } else if char == "\"" { inString = false }
+                continue
+            }
+            if char == "\"" { inString = true } else if char == "{" { depth += 1 } else if char == "}" {
+                depth -= 1
+                if depth == 0 {
+                    let end = text.index(after: index)
+                    return (String(text[..<end]), String(text[end...]))
+                }
+            }
+        }
+        return (text, "")
+    }
+
+    /// A line that is JSON, not words: `{"t":"history","q":"tokyo"}`. It is
+    /// never spoken, wherever it is in the reply.
+    static func looksLikeToolLine(_ line: String) -> Bool {
+        line.hasPrefix("{") && line.contains("\"")
     }
 }

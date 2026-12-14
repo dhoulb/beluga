@@ -34,10 +34,10 @@ final class LookupTests: XCTestCase {
     }
 
     func testLookupToolLines() {
-        let find = ToolCall.parse(#"{"t":"find","q":"blueberries"}"#)
-        XCTAssertEqual(find?.tool, .find)
+        let find = ToolCall.parse(#"{"t":"history","q":"blueberries"}"#)
+        XCTAssertEqual(find?.tool, .history)
         XCTAssertEqual(find?.query, "blueberries")
-        XCTAssertEqual(find?.lookupLine, #"{"q":"blueberries","t":"find"}"#)
+        XCTAssertEqual(find?.lookupLine, #"{"q":"blueberries","t":"history"}"#)
         let read = ToolCall.parse(##"{"t":"read","b":"#2","p":"end","n":5}"##)
         XCTAssertEqual(read?.blob, 2)
         XCTAssertEqual(read?.part, "end")
