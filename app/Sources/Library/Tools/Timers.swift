@@ -60,15 +60,15 @@ public enum TimeParser {
                      "nine": 9, "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15,
                      "sixteen": 16, "seventeen": 17, "eighteen": 18, "nineteen": 19]
         let tens = ["twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "ninety": 90]
-        var words = text.lowercased().replacingOccurrences(of: "’", with: "'").replacingOccurrences(of: "-", with: " ")
+        var words = text.replacingOccurrences(of: "’", with: "'").replacingOccurrences(of: "-", with: " ")
             .split(separator: " ").map(String.init)
         var result: [String] = []
         var index = 0
         while index < words.count {
-            let word = words[index].trimmingCharacters(in: .punctuationCharacters)
+            let word = words[index].lowercased().trimmingCharacters(in: .punctuationCharacters)
             let tail = String(words[index].reversed().prefix { $0.isPunctuation && $0 != "'" }.reversed())
             if let ten = tens[word] {
-                let next = index + 1 < words.count ? words[index + 1].trimmingCharacters(in: .punctuationCharacters) : ""
+                let next = index + 1 < words.count ? words[index + 1].lowercased().trimmingCharacters(in: .punctuationCharacters) : ""
                 if let unit = units[next], unit > 0, unit < 10 {
                     result.append("\(ten + unit)")
                     index += 2
@@ -281,8 +281,10 @@ public enum TimerCommands {
         guard let time = TimeParser.parse(text, now: now, calendar: calendar) else { return nil }
         // Remove the time words, then the command words around the label.
         let timeWords = spokenWords(time.phrase)
-        var rest = spokenWords(TimeParser.digits(text))
-        if let index = CommandMatcher.find(timeWords, in: rest) {
+        // Keep the user's capitals for the label ("Call Sam").
+        var rest = TimeParser.digits(text).replacingOccurrences(of: "’", with: "'")
+            .split { !$0.isLetter && !$0.isNumber && $0 != "'" }.map(String.init)
+        if let index = CommandMatcher.find(timeWords, in: rest.map { $0.lowercased() }) {
             rest.removeSubrange(index..<(index + timeWords.count))
         }
         let label = labelWords(from: rest)
@@ -292,8 +294,8 @@ public enum TimerCommands {
     /// A tidy label from what is left: "my doctor's appointment" → "Doctor's appointment".
     static func labelWords(from words: [String]) -> String {
         var rest = words
-        while let first = rest.first, leadingFiller.contains(first) { rest.removeFirst() }
-        while let last = rest.last, trailingFiller.contains(last) { rest.removeLast() }
+        while let first = rest.first, leadingFiller.contains(first.lowercased()) { rest.removeFirst() }
+        while let last = rest.last, trailingFiller.contains(last.lowercased()) { rest.removeLast() }
         guard !rest.isEmpty else { return "" }
         let text = rest.joined(separator: " ")
         return text.prefix(1).uppercased() + text.dropFirst()
