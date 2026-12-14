@@ -43,6 +43,19 @@ Tested on a page with an input, a textarea, a plain `contenteditable`, a `conten
 | Change a page selection | `AXSelectedTextRange`, `AXSelectedTextMarkerRange` on the page | No. Returns success, does nothing. |
 | The page | `AXDocument` on the window | The page URL. |
 
+### Finding and focusing boxes
+
+- Find: `AXUIElementsForSearchPredicate` with `AXTextFieldSearchKey` on the page returned all 5 test boxes in under 1 ms, each with its label (`AXDescription`), placeholder, DOM class, text and `AXFrame`. A walk for elements that are their own `AXEditableAncestor` found the same 5 and no plain text.
+- Choose: code lists the boxes with their labels; the Brain picks one ("the search box", "the reply box"). Skip boxes whose `AXFrame` is off screen.
+- Focus: setting `AXFocused` moved the real focus 5 of 5 times. It does not bring the app to the front: activate the app first.
+- Limits: only the front tab of each Chrome window is in the tree, and only windows on the current Space. Not yet measured on heavy pages (Gmail, Notion).
+
+### Write, then check
+
+- Compare with the exact expected text, and poll for about 300 to 500 ms: a write shows after about 100 ms, and at 0 ms all 5 boxes still read unchanged. Beluga's current check reads at once.
+- "Unchanged" after the wait is reliable. Check once more before any other route, so a late write does not land twice.
+- "Changed" is reliable for input and textarea. A rich editor can show the new text but keep its own model, then put the old text back or send the old text. A second read after about 500 ms catches a revert, not a stale model.
+
 Claude app (read only, message box): an `AXTextArea` with DOM class `tiptap ProseMirror`. It shows the same as Chrome's boxes: `AXEditableAncestor` and `AXHighestEditableAncestor` are the box itself; `AXFocused`, `AXValue`, `AXSelectedText`, `AXSelectedTextRange` and `AXSelectedTextMarkerRange` all report settable (Chrome's boxes did too, and the `AXSelectedText` write did nothing); `AXTextOperation` is not offered; the window has `AXDocument`. Setting `AXManualAccessibility` succeeds; `AXEnhancedUserInterface` fails (-25208) and is not needed. Expect the 1-per-paragraph offset shift, as it uses `<p>` paragraphs. Writes to the real editor are not tested yet.
 
 Both Chrome and Claude also list `AXReplaceRangeWithText` and `AXSelectTextWithCriteria` on every element, but neither works. Tested on the Chrome test page (input, textarea, ProseMirror box, paragraph, page): `AXReplaceRangeWithText` gave -25212, -25201, or success with nothing changed; `AXSelectTextWithCriteria` gave -25212 every time. Chromium has no handler for either.
