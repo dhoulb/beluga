@@ -1,6 +1,7 @@
 import AppKit
 import ApplicationServices
 import PDFKit
+import os
 
 // MARK: - "This"
 
@@ -10,7 +11,7 @@ import PDFKit
 /// finds the text; the Brain decides what to do with it.
 public struct ThisContext: Equatable {
     public enum Kind: String, Equatable {
-        case selection, box, files, terminal, tab, lastAnswer
+        case selection, box, files, terminal, tab, window, lastAnswer
     }
 
     public var kind: Kind
@@ -32,7 +33,8 @@ public struct ThisContext: Equatable {
     /// email"). "I think that…" does not count.
     public static func mentioned(in text: String) -> Bool {
         let words = spokenWords(text)
-        if !Set(words).isDisjoint(with: ["this", "these", "selection", "selected", "highlighted"]) { return true }
+        if !Set(words).isDisjoint(with: ["this", "these", "selection", "selected", "highlighted",
+                                         "page", "article", "website", "webpage"]) { return true }
         let nouns: Set<String> = ["text", "page", "file", "files", "email", "message", "tab", "link", "paragraph",
                                   "sentence", "code", "error", "output", "document", "article", "bit", "part"]
         for (index, word) in words.enumerated() where word == "that" {
@@ -64,6 +66,7 @@ public struct ThisContext: Equatable {
         case .files: return "the selected files in Finder"
         case .terminal: return "the terminal's last output"
         case .tab: return "the front tab in \(app)"
+        case .window: return "the front window of \(app)"
         case .lastAnswer: return "your last answer"
         }
     }
@@ -72,7 +75,8 @@ public struct ThisContext: Equatable {
     public func hint(card: String?) -> String {
         var line = "\"this\" is probably \(label)"
         if let card {
-            line += ", kept as text card \(card). Read it only if you need to"
+            let number = card.split(separator: " ").first.map(String.init)?.dropFirst() ?? "1"
+            line += ", kept as text card \(card). To answer about it, first read the part you need: {\"t\":\"read\",\"b\":\(number),\"q\":\"search words\"}"
         } else {
             line += ": \"\(text)\""
         }
@@ -125,10 +129,92 @@ public final class SystemContextReader: ContextReader {
         if app.isTerminal, let output = terminalOutput(bundle: bundle) {
             return ThisContext(kind: .terminal, app: app.name, text: ThisContext.lastLines(output))
         }
-        if let tab = browserTab(bundle: bundle, name: app.name) { return tab }
+        if bundle == "com.apple.Safari" || SystemKeyboard.chromiumBrowsers.contains(bundle) {
+            // Title, link and words, all with Accessibility: no Automation
+            // prompt, which blocked for 2 minutes in a test (2026-12-14).
+            if let page = axPage(app: app) { return page }
+            if let tab = browserTab(bundle: bundle, name: app.name) { return tab }
+        }
         if AXIsProcessTrusted(), let field = SystemKeyboard.focusedElement(), Self.isTextBox(field),
            let value = Self.string(field, kAXValueAttribute), !value.trimmed.isEmpty {
             return ThisContext(kind: .box, app: app.name, text: String(value.prefix(Self.maxRead)))
+        }
+        // Mail, Notes, Slack, VS Code…: the words in the front window.
+        if app.name != "Beluga", let text = windowText(app: app), !text.trimmed.isEmpty {
+            return ThisContext(kind: .window, app: app.name, text: text)
+        }
+        return nil
+    }
+
+    /// A browser's front page with Accessibility: the window title, the web
+    /// area's link (`AXURL`) and its words. nil if it has no web area.
+    func axPage(app: FrontApp) -> ThisContext? {
+        guard AXIsProcessTrusted() else { return nil }
+        if let running = NSRunningApplication(processIdentifier: app.pid) { SystemKeyboard.switchOnAccessibility(running) }
+        let element = AXUIElementCreateApplication(app.pid)
+        guard let window = Self.element(element, kAXFocusedWindowAttribute) ?? Self.element(element, kAXMainWindowAttribute),
+              let area = Self.findWebArea(in: window) else { return nil }
+        var url: AnyObject?
+        AXUIElementCopyAttributeValue(area, kAXURLAttribute as CFString, &url)
+        let link = (url as? URL)?.absoluteString ?? (url as? String) ?? ""
+        let title = Self.string(window, kAXTitleAttribute) ?? ""
+        let words = WindowText.collect(root: area, children: Self.children, role: { Self.string($0, kAXRoleAttribute) ?? "" },
+                                       value: Self.visibleText)
+        guard !(title + link + words).trimmed.isEmpty else { return nil }
+        return ThisContext(kind: .tab, app: app.name, text: [title, link].filter { !$0.isEmpty }.joined(separator: "\n") + "\n\n" + words)
+    }
+
+    /// The words in the app's front window, read with Accessibility: its web
+    /// area if it has one (a browser page, a Mail message, an Electron app),
+    /// else the whole window. Never prompts. Capped (`WindowText.Limits`).
+    func windowText(app: FrontApp) -> String? {
+        guard AXIsProcessTrusted() else { return nil }
+        if let running = NSRunningApplication(processIdentifier: app.pid) { SystemKeyboard.switchOnAccessibility(running) }
+        let element = AXUIElementCreateApplication(app.pid)
+        guard let window = Self.element(element, kAXFocusedWindowAttribute) ?? Self.element(element, kAXMainWindowAttribute) else { return nil }
+        let started = Date()
+        let root = Self.findWebArea(in: window) ?? window
+        let text = WindowText.collect(root: root, children: Self.children, role: { Self.string($0, kAXRoleAttribute) ?? "" },
+                                      value: Self.visibleText)
+        latencyLog.log("Window text: \(text.count) characters in \(Date().timeIntervalSince(started) * 1000, format: .fixed(precision: 0)) ms")
+        return text
+    }
+
+    static func element(_ parent: AXUIElement, _ attribute: String) -> AXUIElement? {
+        var value: AnyObject?
+        guard AXUIElementCopyAttributeValue(parent, attribute as CFString, &value) == .success,
+              let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
+        return (value as! AXUIElement)
+    }
+
+    static func children(_ element: AXUIElement) -> [AXUIElement] {
+        var value: AnyObject?
+        guard AXUIElementCopyAttributeValue(element, kAXChildrenAttribute as CFString, &value) == .success,
+              let list = value as? [AXUIElement] else { return [] }
+        return list
+    }
+
+    /// Text a person sees: static text, and the value of text areas.
+    static func visibleText(_ element: AXUIElement, role: String) -> String? {
+        switch role {
+        case kAXStaticTextRole, kAXTextAreaRole, kAXTextFieldRole, "AXHeading":
+            return string(element, kAXValueAttribute) ?? (role == "AXHeading" ? string(element, kAXTitleAttribute) : nil)
+        default:
+            return nil
+        }
+    }
+
+    /// The first AXWebArea, breadth first, a few levels down.
+    static func findWebArea(in window: AXUIElement) -> AXUIElement? {
+        var level = [window]
+        for _ in 0..<12 {
+            var next: [AXUIElement] = []
+            for element in level {
+                if string(element, kAXRoleAttribute) == "AXWebArea" { return element }
+                next += children(element)
+            }
+            if next.isEmpty || next.count > 400 { return nil }
+            level = next
         }
         return nil
     }
@@ -232,6 +318,54 @@ public final class SystemContextReader: ContextReader {
         }
         guard let output = Self.run(script), !output.trimmed.isEmpty else { return nil }
         return ThisContext(kind: .tab, app: name, text: output)
+    }
+}
+
+// MARK: - Window text
+
+/// Collects the words of an Accessibility tree, depth first, within limits
+/// (Dave, 2026-12-14: about 200,000 characters, 20,000 elements, 300 ms).
+/// Generic over the element, so tests use a fake tree.
+public enum WindowText {
+    public struct Limits {
+        public var characters = 200_000
+        public var elements = 20_000
+        public var seconds: TimeInterval = 0.3
+        public init() {}
+    }
+
+    /// Roles after which a new line starts.
+    static let blockRoles: Set<String> = ["AXGroup", "AXHeading", "AXParagraph", "AXRow", "AXCell", "AXList",
+                                          "AXListItem", "AXTextArea", "AXScrollArea", "AXSplitGroup", "AXLayoutArea"]
+
+    public static func collect<Node>(root: Node, children: (Node) -> [Node], role: (Node) -> String,
+                                     value: (Node, String) -> String?, limits: Limits = Limits(),
+                                     clock: () -> Date = Date.init) -> String {
+        let started = clock()
+        var out = ""
+        var visited = 0
+        // A stack of (node, leaving): leaving marks the end of a block.
+        var stack: [(Node, Bool, String)] = [(root, false, "")]
+        while let (node, leaving, nodeRole) = stack.popLast() {
+            if leaving {
+                if blockRoles.contains(nodeRole), !out.hasSuffix("\n") { out += "\n" }
+                continue
+            }
+            visited += 1
+            if visited > limits.elements || out.count > limits.characters { break }
+            if visited % 200 == 0, clock().timeIntervalSince(started) > limits.seconds { break }
+            let kind = role(node)
+            if let text = value(node, kind)?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty {
+                if !out.isEmpty, !out.hasSuffix("\n") { out += " " }
+                out += text
+                // A text area's value is its whole text: no need to look inside.
+                if kind == "AXTextArea" || kind == "AXTextField" { out += "\n"; continue }
+            }
+            stack.append((node, true, kind))
+            for child in children(node).reversed() { stack.append((child, false, "")) }
+        }
+        let lines = out.components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        return String(lines.joined(separator: "\n").prefix(limits.characters))
     }
 }
 

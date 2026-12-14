@@ -147,7 +147,7 @@ public struct ToolCall: Equatable {
         if let blob { object["b"] = blob }
         if !part.isEmpty { object["p"] = part }
         if let count { object["n"] = count }
-        if tool == .read, source == .clip { object["s"] = "clip" }
+        if tool == .read, source == .clip || source == .this { object["s"] = source.rawValue }
         guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]),
               let line = String(data: data, encoding: .utf8) else { return "{\"t\":\"\(tool.rawValue)\"}" }
         return line

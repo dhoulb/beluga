@@ -114,3 +114,59 @@ final class LookupTests: XCTestCase {
         XCTAssertEqual(ToolCall.parse(#"{"t":"copy","s":"none"}"#)?.text, "")
     }
 }
+
+// MARK: - Window text
+
+final class WindowTextTests: XCTestCase {
+    final class Node {
+        let role: String
+        let value: String?
+        let children: [Node]
+        init(_ role: String, _ value: String? = nil, _ children: [Node] = []) {
+            self.role = role
+            self.value = value
+            self.children = children
+        }
+    }
+
+    private func collect(_ root: Node, limits: WindowText.Limits = WindowText.Limits()) -> String {
+        WindowText.collect(root: root, children: { $0.children }, role: { $0.role },
+                           value: { node, role in role == "AXStaticText" ? node.value : nil }, limits: limits)
+    }
+
+    func testCollectsTextInOrderWithBlocksOnTheirOwnLines() {
+        let page = Node("AXWebArea", nil, [
+            Node("AXHeading", nil, [Node("AXStaticText", "Beluga whale")]),
+            Node("AXGroup", nil, [Node("AXStaticText", "The beluga is an"), Node("AXLink", nil, [Node("AXStaticText", "Arctic")]),
+                                  Node("AXStaticText", "toothed whale.")]),
+            Node("AXButton", "Edit")
+        ])
+        XCTAssertEqual(collect(page), "Beluga whale\nThe beluga is an Arctic toothed whale.")
+    }
+
+    func testStopsAtTheLimits() {
+        let many = Node("AXGroup", nil, (0..<100).map { Node("AXGroup", nil, [Node("AXStaticText", "line \($0)")]) })
+        var limits = WindowText.Limits()
+        limits.elements = 20
+        let text = collect(many, limits: limits)
+        XCTAssertTrue(text.hasPrefix("line 0\nline 1"))
+        XCTAssertFalse(text.contains("line 50"))
+        limits = WindowText.Limits()
+        limits.characters = 30
+        XCTAssertLessThanOrEqual(collect(many, limits: limits).count, 30)
+    }
+
+    func testPageWordsPointAtTheScreen() {
+        XCTAssertTrue(ThisContext.mentioned(in: "Summarise the page"))
+        XCTAssertTrue(ThisContext.mentioned(in: "What's this article about?"))
+        XCTAssertTrue(ThisContext.mentioned(in: "Find the price on the website"))
+        XCTAssertFalse(ThisContext.mentioned(in: "What's the capital of Japan?"))
+    }
+
+    func testReadThisLookup() {
+        let call = ToolCall.parse(#"{"t":"read","s":"this"}"#)
+        XCTAssertEqual(call?.tool, .read)
+        XCTAssertEqual(call?.source, .this)
+        XCTAssertEqual(call?.lookupLine, #"{"s":"this","t":"read"}"#)
+    }
+}

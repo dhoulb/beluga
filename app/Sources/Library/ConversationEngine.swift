@@ -1432,6 +1432,17 @@ extension ConversationEngine {
             case .concealed: return "(That clipboard item is private.)"
             case .tooLarge: return "(The clipboard is too long to read.)"
             }
+        case .read where call.source == .this:
+            // What is on screen: the selection, the page, the window.
+            return await MainActor.run { () -> String in
+                guard let found = self.context.read(app: self.frontApp) else { return "(Nothing on screen to read.)" }
+                self.trace("👉 \"This\" is \(found.label)")
+                guard found.text.count > BlobStore.threshold else { return "\(found.label.prefix(1).uppercased() + found.label.dropFirst()):\n" + found.text }
+                let number = self.blobs.add(found.text, source: found.label)
+                if found.paths.isEmpty, !self.isScripted { self.onAttachment?(false, found.label, found.text) }
+                let card = self.blobs.blob(number).map(BlobStore.card) ?? "#\(number)"
+                return "(Text card \(card).) Its start:\n" + BlobStore.slice(found.text, query: "", part: "start", count: nil)
+            }
         case .read:
             let blob = await MainActor.run { () -> BlobStore.Blob? in
                 if let number = call.blob { return self.blobs.blob(number) }
