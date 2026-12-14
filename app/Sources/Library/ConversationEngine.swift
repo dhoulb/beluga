@@ -1217,6 +1217,16 @@ extension ConversationEngine {
                 trace("🔧 Tool inferred from the Brain's text block: \(inferred.summary)")
                 call = checked
             }
+            // Code read a note or a copy ("write this…") and the Brain wrote
+            // the text after "---" but left out the tool line (seen
+            // 2026-12-14: "Typing note. --- See you at six."): do what code
+            // read with the Brain's text, so the confirmation is true.
+            if call == nil, let tool = expected.first(where: { $0 == .copy || $0 == .type }),
+               !parser.bodyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                latencyLog.log("Tool taken from code's reading; the Brain left out the tool line")
+                trace("🔧 The Brain left out the tool line; using code's reading: \(tool.rawValue)")
+                call = ToolCall(tool: tool, source: .none)
+            }
             if let call {
                 var body = parser.bodyText.isEmpty ? ToolRunner.textFromSpoken(parser.writtenAfterTool) : parser.bodyText
                 // A note the Brain confirmed but did not write out: the user's
