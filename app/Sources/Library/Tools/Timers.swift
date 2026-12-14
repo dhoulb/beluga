@@ -275,6 +275,7 @@ public enum TimerCommands {
     public static func parse(_ text: String, now: Date = Date(), calendar: Calendar = .current) -> TimerCommand? {
         guard mentionsTimer(text) else { return nil }
         let words = spokenWords(text)
+        let lower = " " + words.joined(separator: " ") + " "
         let kind = kind(of: text)
 
         if !cancelWords.isDisjoint(with: words), TimeParser.parse(text, now: now, calendar: calendar) == nil {
