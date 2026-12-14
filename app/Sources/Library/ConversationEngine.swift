@@ -1095,7 +1095,7 @@ extension ConversationEngine {
         case .dismissTimers:
             draft = nil
             expected = [.timer]
-            brainQuestion = question + "\n" + ToolPrompts.hint("a timer is ringing now. To stop it, use {\"t\":\"timer\",\"x\":\"dismiss\"} and say only "Stopped.".")
+            brainQuestion = question + "\n" + ToolPrompts.hint("a timer is ringing now. To stop it, use {\"t\":\"timer\",\"x\":\"dismiss\"} and say only \"Stopped.\".")
         case .recall(let query):
             // Read only: code searches, the Brain answers from the hits.
             draft = nil
@@ -1120,7 +1120,7 @@ extension ConversationEngine {
         case .stop:
             draft = nil
             expected = [.stop]
-            brainQuestion = question + "\n" + ToolPrompts.hint("this sounds like the user wants Beluga to stop listening. If so, use {\"t\":\"stop\"} and say only "Bye.".")
+            brainQuestion = question + "\n" + ToolPrompts.hint("this sounds like the user wants Beluga to stop listening. If so, use {\"t\":\"stop\"} and say only \"Bye.\".")
         case .keys(let chords):
             draft = nil
             expected = [.keys]
