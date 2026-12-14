@@ -529,7 +529,11 @@ final class ClipHintTests: XCTestCase {
         XCTAssertEqual(ToolPrompts.clipVerb(["type", "my", "clipboard"]), "type")
         XCTAssertEqual(ToolPrompts.clipVerb(["copy", "what", "i", "copied"]), "copy")
         XCTAssertNil(ToolPrompts.clipVerb(["what", "did", "i", "copy?"]))
-        XCTAssertTrue(ToolPrompts.clipHint(words: 6, verb: "type").contains(#"{"t":"type","s":"clip"}"#))
+        XCTAssertTrue(ToolPrompts.clipHint(words: 6, verb: "type").contains(#"{"do":{"t":"type","s":"clip","c":"…"},"say":"✍️"}"#))
+    }
+
+    func testCardHintShowsTheReadLine() {
+        XCTAssertTrue(ToolPrompts.cardHint("#2 clipboard", number: 2).contains(#"{"do":{"t":"read","b":2,"q":"search words"},"say":""}"#))
     }
 }
 

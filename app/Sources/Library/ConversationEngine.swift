@@ -1567,7 +1567,7 @@ extension ConversationEngine {
         return await MainActor.run { () -> String? in
             let number = self.blobs.add(text, source: "clipboard")
             if !self.isScripted { self.onAttachment?(false, "clipboard", text) }
-            return self.blobs.blob(number).map { "(Text card: " + BlobStore.card($0) + ")" }
+            return self.blobs.blob(number).map { ToolPrompts.cardHint(BlobStore.card($0), number: number) }
         }
     }
 

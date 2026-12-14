@@ -175,7 +175,10 @@ public enum ToolPrompts {
         guard let verb else {
             return hint("\"what they copied\" is the clipboard (\(words) words): use \"s\":\"clip\", with \"c\" for any change they asked for.")
         }
-        return hint("\"what they copied\" is the clipboard (\(words) words). They said \(verb): {\"t\":\"\(verb)\",\"s\":\"clip\"}, with \"c\" for any change they asked for.")
+        // The whole reply with "c": with "c" only described, "translate what
+        // I copied to English and copy it" left it out (2026-12-14).
+        let say = verb == "copy" ? "Copied." : "✍️"
+        return hint("\"what they copied\" is the clipboard (\(words) words). They said \(verb): {\"do\":{\"t\":\"\(verb)\",\"s\":\"clip\",\"c\":\"…\"},\"say\":\"\(say)\"}, \"c\" being the change they asked for (\"in English\", \"in capitals\"), left out if none.")
     }
 
     /// "Write a birthday message for Grandma and copy it": the Brain typed
@@ -183,6 +186,12 @@ public enum ToolPrompts {
     public static func copyHint(_ words: Set<String>) -> String? {
         guard words.contains("copy") else { return nil }
         return hint(#"they said "copy": text you write goes on the clipboard, {"do":{"t":"copy","s":"none","w":"…"},"say":"Copied."}, not typed."#)
+    }
+
+    /// A long text kept as a card, with the read line to use: with the card
+    /// alone the Brain answered "I don't see that" without reading.
+    public static func cardHint(_ card: String, number: Int) -> String {
+        "(Text card \(card).) To answer about it, first read the part you need: {\"do\":{\"t\":\"read\",\"b\":\(number),\"q\":\"search words\"},\"say\":\"\"}"
     }
 
     /// "type" or "copy" if the words ask for one, for `clipHint`.
