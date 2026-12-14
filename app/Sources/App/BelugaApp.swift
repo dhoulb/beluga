@@ -42,7 +42,9 @@ struct MenuBarIcon: View {
 // Application delegate for handling app lifecycle. Owns the model, so the
 // menu, the windows and the notch overlay share it for the whole app run.
 class AppDelegate: NSObject, NSApplicationDelegate {
-    let model = VoiceAssistantModel()
+    /// `--snapshot` works on a copy of the settings, so switching runner for
+    /// its screenshots never touches the user's choice.
+    let model = VoiceAssistantModel(defaults: Snapshot.directory() != nil ? Snapshot.scratchDefaults() : .standard)
     private var notchOverlay: NotchOverlayController?
     private var hotKey: GlobalHotKey?
 

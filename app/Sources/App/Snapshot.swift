@@ -18,11 +18,25 @@ enum Snapshot {
         return URL(fileURLWithPath: path, isDirectory: true)
     }
 
+    /// A copy of the user's settings in a separate domain. The snapshot run
+    /// switches runner for its second Models shot; doing that in the real
+    /// settings briefly changed the running Beluga's runner, and showed the
+    /// Ollama window on screen (2026-12-14).
+    static func scratchDefaults() -> UserDefaults {
+        let suite = "ai.beluga.app.snapshot"
+        let scratch = UserDefaults(suiteName: suite) ?? .standard
+        scratch.removePersistentDomain(forName: suite)
+        let real = UserDefaults.standard.persistentDomain(forName: Bundle.main.bundleIdentifier ?? "ai.beluga.app") ?? [:]
+        for (key, value) in real { scratch.set(value, forKey: key) }
+        return scratch
+    }
+
     static func run(model: VoiceAssistantModel, into directory: URL) {
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
 
         BelugaWindows.showSettings(for: model)
         BelugaWindows.showModels(for: model)
+        hideBelugaWindows()
         let setup = model.modelSetup
         let originalRunner = setup.runnerKind
         // Give the Models window time to find the runner and list models.
@@ -40,6 +54,7 @@ enum Snapshot {
                     message: "The llama.cpp server isn't responding. Open Models… to check it.",
                     heard: "What fruit has its seeds on the outside"
                 )
+                hideBelugaWindows()
                 capture("Beluga Error", "error.png", height: 190, into: directory)
                 NSApp.windows.filter { $0.title == "Beluga Error" }.forEach { $0.close() }
                 snapshotNotch(model: model, into: directory) {
@@ -48,6 +63,15 @@ enum Snapshot {
                     NSApp.terminate(nil)
                 }
             }
+        }
+    }
+
+    /// Draws the windows without showing them: a snapshot run must not pop
+    /// up windows on the user's screen. `cacheDisplay` still renders them.
+    private static func hideBelugaWindows() {
+        for window in NSApp.windows where window.title.hasPrefix("Beluga ") {
+            window.alphaValue = 0
+            window.ignoresMouseEvents = true
         }
     }
 
@@ -79,6 +103,7 @@ enum Snapshot {
         panel.setFrame(presentation.geometry.panelFrame(on: screen), display: true)
         // Draw on grey so the black shape's edges show in the PNG.
         panel.backgroundColor = .systemGray
+        panel.alphaValue = 0
         panel.orderFrontRegardless()
 
         func step(_ index: Int) {
