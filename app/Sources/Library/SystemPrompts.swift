@@ -102,7 +102,7 @@ public enum ToolPrompts {
     "do" is a tool, only when the user asks you to do something on their Mac now, never for a question. Without "do" nothing happens. The tools ("w" is the exact text to copy or type):
     {"t":"copy","s":"none","w":"Buy milk"} copies the text in "w"; say "Copied."
     {"t":"copy","s":"last"} copies your last answer, only for "copy that" or "copy your answer"; say "Copied."
-    {"t":"type","s":"none","w":"See you at six."} types at the cursor, never when they say copy; say "✍️". Add "x":"send" only if they say send, to press return after it; "x":"replace" types over "this".
+    {"t":"type","s":"none","w":"See you at six."} types at the cursor, never when they say copy; say "✍️". Add "x":"send" only if they say send, to press return after it; "x":"replace" types over "this"; "x":"clear" empties the box.
     {"t":"type","s":"clip","c":"in all caps"} types what they copied, changed as "c" says (any change they ask for: "in Spanish", "shorter"), without you reading it; say "✍️". "s":"this" is what code found for "this", typed over it. "copy" in place of "type", only if they say copy, puts the result on the clipboard.
     {"t":"keys","k":["return"]} say "👍"
     {"do":{"t":"stop"},"say":"Bye. 👋"} only when they ask Beluga to stop listening or switch off ("off", "go away"). Saying bye without it keeps Beluga listening.
@@ -110,7 +110,7 @@ public enum ToolPrompts {
     {"t":"go","a":"Chrome"} opens an app; "u":"google.com" a site; "q":"flights to Cyprus" a web search; "x":"tab" a new browser tab; say "🌍"
     {"t":"app","a":"VS Code","x":"open"} opens "this" in that app; "x":"write" or "send" with "w" types that text there; say "🚀"
     {"t":"say","b":1} reads text card #1 out loud.
-    Lookups, with "say":"": you then get the results and answer. {"t":"history","q":"blueberries"} searches earlier conversations with the user ("what did we say about blueberries?"), never facts or the web. "What did you just say?" needs no lookup: say it again. {"t":"read","b":1,"q":"refund"} or {"t":"read","b":1,"p":"end","n":5} reads part of card #1, only if you need its words. {"t":"read","s":"clip"} reads the clipboard, only when you must see it to decide what to do; else use "s":"clip" with "c". {"t":"read","s":"this"} reads what is on screen (the selection, the page, the front window) when they ask about it and no card or "this" was given.
+    Lookups, with "say":"" (you haven't seen the results yet, so never guess them): you then get the results and answer. {"t":"history","q":"blueberries"} searches earlier conversations with the user ("what did we say about blueberries?"), never facts or the web. "What did you just say?" needs no lookup: say it again. {"t":"read","b":1,"q":"refund"} or {"t":"read","b":1,"p":"end","n":5} reads part of card #1, only if you need its words. {"t":"read","s":"clip"} reads the clipboard, only when you must see it to decide what to do; else use "s":"clip" with "c". {"t":"read","s":"this"} reads what is on screen (the selection, the page, the front window) when they ask about it and no card or "this" was given.
     Several steps: add "more":true to a tool to get its result back, then send the next "do"; say something only after the last.
     Text you copy or type: fix speech-to-text mistakes ("by milk" → "buy milk").
     "(Beluga's code noticed: …)" lines are code's guesses from the words; they can be wrong.

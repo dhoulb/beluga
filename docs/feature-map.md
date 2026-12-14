@@ -168,6 +168,8 @@ Beluga can act, not only talk. Only the Brain decides to act (Dave, 2026-12-14: 
 | App targets: "open this in VS Code", "write this in Claude Code", "send this to Slack" | Built | The Brain names the app; code opens it and brings it to the front, then opens the files or text, or types (and sends). If no text box takes the text, it is copied. "Claude Code" means the Claude app. Not yet checked on a Mac |
 | Go: "open Chrome", "go to google.com", "search for flights to Cyprus", "open a new tab" | Built | Through the Brain's `go` tool. Links and searches use the default browser. A new tab needs Accessibility (⌘T). Learn demo: search. Not yet checked on a Mac |
 | "A bit more": add to or change a recent note or typed text | Built | Code logs every copy and typing for 10 minutes and gives the Brain only the last one. A copy counts while the clipboard still holds it; typed text is selected back (same app) and replaced. Not yet checked on a Mac |
+| Return only when the user says send / post / submit / enter | Built | Code check on the user's words, whatever the Brain wrote (2026-12-14 live bug: "Yeah, do it." sent a message). Unit-tested |
+| "Clear it" empties the focused box; "edit that" means the box, not the clipboard | Built | Probe on this Mac: 10/10 each; not yet tried live (Dave was at the Mac) |
 | Edit the focused text box | Built | Part of "this": "make this nicer" in a box with no selection selects all (Accessibility, else ⌘A) and types the new text. Not yet checked on a Mac |
 
 ## Beluga window and Learn

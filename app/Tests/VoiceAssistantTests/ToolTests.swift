@@ -559,3 +559,22 @@ final class CopyHintTests: XCTestCase {
         XCTAssertTrue(ToolPrompts.noteHint("buy milk", type: false, send: false, cleanUp: true).contains(#"{"do":{"t":"copy""#))
     }
 }
+
+final class SafetyFixTests: XCTestCase {
+    func testReturnOnlyWhenTheUserAsks() {
+        XCTAssertFalse(KeyChord.userAsksToSend("Yeah, do it."))
+        XCTAssertFalse(KeyChord.userAsksToSend("Can you write a message that would be a prompt to fix that?"))
+        XCTAssertTrue(KeyChord.userAsksToSend("Write hi to Sam and send it."))
+        XCTAssertTrue(KeyChord.userAsksToSend("Post that."))
+        XCTAssertTrue(KeyChord.userAsksToSend("Type hello and press enter."))
+    }
+
+    func testThatAfterAnEditWordMeansTheThingOnScreen() {
+        XCTAssertTrue(ThisContext.mentioned(in: "Beluga, edit that to be more professional."))
+        XCTAssertTrue(ThisContext.mentioned(in: "Look at the current text box, can you select all of that and clear it?"))
+        XCTAssertTrue(ThisContext.mentioned(in: "Clear it."))
+        XCTAssertFalse(ThisContext.mentioned(in: "What's the capital of Australia?"))
+        XCTAssertFalse(ThisContext.mentioned(in: "I think that we should go."))
+        XCTAssertTrue(ThisContext.asksToEdit("Clear the box."))
+    }
+}

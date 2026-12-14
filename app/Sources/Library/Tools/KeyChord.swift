@@ -42,8 +42,16 @@ public struct KeyChord: Equatable, Hashable {
     /// True if the user's words name this key ("press enter", "send it"
     /// for return), so the Brain can only press keys the user asked for.
     public func isNamed(in words: Set<String>) -> Bool {
-        if name == "return", !words.isDisjoint(with: ["send", "submit"]) { return true }
+        if name == "return", !words.isDisjoint(with: ["send", "submit", "post"]) { return true }
         return spoken.contains { Set(spokenWords($0)).isSubset(of: words) }
+    }
+
+    /// True if the user's own words ask to press return after typing
+    /// ("send it", "post that", "press enter"). Sending can't be undone, so
+    /// code checks this whatever the Brain wrote (2026-12-14: "Yeah, do it."
+    /// got `"x":"send"` and a message went out in the Claude app).
+    public static func userAsksToSend(_ words: String) -> Bool {
+        named("return")?.isNamed(in: Set(spokenWords(words))) ?? false
     }
 
     /// Most keys in one turn.

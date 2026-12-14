@@ -34,7 +34,14 @@ public struct ThisContext: Equatable {
     public static func mentioned(in text: String) -> Bool {
         let words = spokenWords(text)
         if !Set(words).isDisjoint(with: ["this", "these", "selection", "selected", "highlighted",
-                                         "page", "article", "website", "webpage"]) { return true }
+                                         "page", "article", "website", "webpage", "box", "field"]) { return true }
+        // "Edit that to be…", "clear it": the thing on screen (2026-12-14:
+        // "edit that to be more professional" read the clipboard instead).
+        let verbs: Set<String> = ["edit", "rewrite", "fix", "clear", "erase", "empty", "translate", "rephrase", "reword",
+                                  "shorten", "polish", "tidy", "correct", "improve", "select", "change"]
+        for (index, word) in words.enumerated().dropLast() where verbs.contains(word) && ["that", "it"].contains(words[index + 1]) {
+            return true
+        }
         let nouns: Set<String> = ["text", "page", "file", "files", "email", "message", "tab", "link", "paragraph",
                                   "sentence", "code", "error", "output", "document", "article", "bit", "part"]
         for (index, word) in words.enumerated() where word == "that" {
@@ -48,7 +55,8 @@ public struct ThisContext: Equatable {
     /// over the selection or the box ("make this nicer").
     public static let editWords: Set<String> = [
         "edit", "rewrite", "change", "fix", "make", "improve", "shorten", "lengthen", "translate", "replace", "rephrase",
-        "reword", "correct", "format", "tidy", "clean", "polish", "simplify", "expand", "summarise", "summarize"
+        "reword", "correct", "format", "tidy", "clean", "polish", "simplify", "expand", "summarise", "summarize",
+        "clear", "erase", "empty"
     ]
 
     public static func asksToEdit(_ text: String) -> Bool {
@@ -78,10 +86,10 @@ public struct ThisContext: Equatable {
             let number = card.split(separator: " ").first.map(String.init)?.dropFirst() ?? "1"
             line += ", kept as text card \(card). To answer about it, first read the part you need: {\"t\":\"read\",\"b\":\(number),\"q\":\"search words\"}"
         } else {
-            line += ": \"\(text)\""
+            line += ": \"\(text)\"" + (isEditable ? ", not the clipboard" : "")
         }
         if isEditable {
-            line += ". To change it in place: {\"t\":\"type\",\"s\":\"this\",\"c\":\"the change\"}"
+            line += ". To change it in place: {\"t\":\"type\",\"s\":\"this\",\"c\":\"…\"} with their change in \"c\"; to clear it: {\"t\":\"type\",\"s\":\"none\",\"x\":\"clear\"}"
         }
         return ToolPrompts.hint(line + ".")
     }

@@ -1687,13 +1687,25 @@ extension ConversationEngine {
             // "send" (then return), "replace" (over "this"), "again". An
             // older reply put the change in "x".
             let mode = call.change.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
-            let modes = ["send", "replace", "again"]
+            let modes = ["send", "replace", "again", "clear"]
             let change = !call.edit.isEmpty ? call.edit.trimmingCharacters(in: .whitespacesAndNewlines)
                 : modes.contains(mode) ? "" : call.change.trimmingCharacters(in: .whitespacesAndNewlines)
             if call.source != .none, !change.isEmpty, !text.isEmpty {
                 // Clipboard text is untrusted: it goes to a call with no
                 // tools, and its reply is never parsed or spoken.
                 text = await Self.change(text, instruction: change, stack: stack) ?? text
+            }
+            // "Clear it": select the box (or the selection stays), then delete.
+            if call.tool == .type, mode == "clear" {
+                if let block = tools.keyboard.check(app) { return (Self.sentence(block.note), nil) }
+                if this?.kind != .selection {
+                    let context = self.context
+                    let selected = await MainActor.run { context.selectAllInFocus() }
+                    if !selected, let all = KeyChord.named("cmd+a") { await tools.keyboard.press([all]) }
+                }
+                if let delete = KeyChord.named("delete") { await tools.keyboard.press([delete]) }
+                await MainActor.run { self.onEmoji?(Self.doneEmoji(call), .reaction) }
+                return (nil, "(cleared)")
             }
             guard !text.isEmpty else {
                 switch call.source {
@@ -1723,7 +1735,7 @@ extension ConversationEngine {
                 await MainActor.run {
                     self.actions.add(ActionLog.Entry(kind: .typed, text: result, date: Date(), appBundle: app?.bundleID))
                 }
-                let send = mode == "send" && app?.isTerminal != true && tools.keyboard.check(app) == nil
+                let send = mode == "send" && KeyChord.userAsksToSend(question) && app?.isTerminal != true && tools.keyboard.check(app) == nil
                 if send, let enter = KeyChord.named("return") { await tools.keyboard.press([enter]) }
                 await MainActor.run { self.onEmoji?(Self.doneEmoji(call), .reaction) }
                 return (nil, "(\(send ? "typed and sent" : "typed") \(ToolRunner.wordCount(result)) words)")
@@ -1788,7 +1800,7 @@ extension ConversationEngine {
         let front = await MainActor.run { FrontApp.current() }
         if tools.keyboard.check(front) == nil, tools.keyboard.focusTakesText() {
             _ = await tools.keyboard.insert(text)
-            let send = action == .send && front?.isTerminal != true && tools.keyboard.check(front) == nil
+            let send = action == .send && KeyChord.userAsksToSend(question) && front?.isTerminal != true && tools.keyboard.check(front) == nil
             if send, let enter = KeyChord.named("return") { await tools.keyboard.press([enter]) }
             await MainActor.run { self.onEmoji?(Self.doneEmoji(call), .reaction) }
             return (nil, "(\(send ? "typed and sent" : "typed") \(ToolRunner.wordCount(text)) words in \(name))")
