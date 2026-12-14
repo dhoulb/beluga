@@ -191,6 +191,8 @@ public final class ConversationEngine {
 
     private var turnStartTime: TimeInterval = 0
     private var loudSince: TimeInterval?
+    /// What Beluga says in this answer: its own words heard back never cut in.
+    private var spokenThisAnswer = ""
     /// Increases whenever a pending pause check or answer result must be ignored.
     private var generation = 0
     /// The next pause check while the silence goes on (`scheduleNextCheck`).
@@ -498,6 +500,8 @@ public final class ConversationEngine {
         transcript = ""
         firstSpeechAt = nil
         loudSince = nil
+        quietSince = nil
+        spokenThisAnswer = ""
         turnStartTime = ProcessInfo.processInfo.systemUptime
         takeSituation()
         if let preRoll, !preRoll.samples.isEmpty {
@@ -862,6 +866,7 @@ public final class ConversationEngine {
         }
         sentences.removeAll { PauseWords.isSilent($0) }
         guard !sentences.isEmpty else { return }
+        spokenThisAnswer += " " + sentences.joined(separator: " ")
         if phase != .speaking {
             if let turnEndedAt {
                 latencyLog.log("First words to the voice after \(Date().timeIntervalSince(turnEndedAt), format: .fixed(precision: 2)) s")
@@ -873,13 +878,14 @@ public final class ConversationEngine {
         sentences.forEach { speaker.enqueue($0) }
     }
 
-    /// The user talked over Beluga: stop speaking and start a new turn.
-    private func bargeIn() {
+    /// The user cut in (the hotkey, or words while Beluga speaks): stop
+    /// speaking and start a new turn, with any words already heard.
+    private func bargeIn(preRoll: (samples: [Float], sampleRate: Double)? = nil) {
         generation += 1
         answerTask?.cancel()
         answerTask = nil
         speaker.stopNow()
-        beginTurn()
+        beginTurn(preRoll: preRoll)
     }
 
     // MARK: - Audio input
@@ -941,20 +947,62 @@ public final class ConversationEngine {
                 }
             }
         case .thinking, .speaking:
-            // Talking over Beluga only interrupts a hands-free conversation.
-            // In other cases the hotkey interrupts. Without echo cancellation
-            // the microphone hears Beluga's own voice, so only the hotkey can.
-            guard config.continuesAfterAnswer, transcriber.voiceProcessing else { return }
+            // Talking over Beluga only interrupts a hands-free conversation,
+            // and only with echo cancellation: without it the microphone
+            // hears Beluga's own voice, so only the hotkey can. Loudness
+            // alone never cuts in: a short burst is transcribed and only
+            // "stop", the wake word or a dictation start count (`BargeIn`).
+            guard config.continuesAfterAnswer, transcriber.voiceProcessing,
+                  case .builtIn(let model)? = stack?.listening else { return }
             if level >= bargeInThreshold {
-                if let loudSince {
-                    if now - loudSince >= bargeInDuration {
-                        bargeIn()
-                    }
-                } else {
+                quietSince = nil
+                if loudSince == nil {
                     loudSince = now
+                    transcriber.beginTurnRecording()
                 }
-            } else {
-                loudSince = nil
+            } else if let started = loudSince {
+                if quietSince == nil { quietSince = now }
+                if let quietSince, now - quietSince >= 0.5 {
+                    loudSince = nil
+                    self.quietSince = nil
+                    checkBargeIn(seconds: quietSince - started, model: model)
+                }
+            }
+        }
+    }
+
+    /// When the user stopped talking over Beluga or quiet followed, since when.
+    private var quietSince: TimeInterval?
+
+    /// Transcribes a burst heard while Beluga thinks or speaks and cuts in
+    /// only if it asks to (`BargeIn.decide`).
+    private func checkBargeIn(seconds: TimeInterval, model: BuiltInModel) {
+        guard seconds >= bargeInDuration, seconds <= 6 else {
+            _ = transcriber.endTurnRecording().map { try? FileManager.default.removeItem(at: $0) }
+            return
+        }
+        let preRoll = transcriber.turnSamplesSoFar()
+        guard let audio = transcriber.endTurnRecording() else { return }
+        let speaking = spokenThisAnswer
+        let wakeWord = config.wakeWord
+        let turnGeneration = generation
+        Task { [weak self] in
+            let heard = (try? await WhisperCpp.transcribe(audio, with: model)) ?? ""
+            try? FileManager.default.removeItem(at: audio)
+            await MainActor.run {
+                guard let self, self.generation == turnGeneration, self.phase == .thinking || self.phase == .speaking,
+                      let cut = BargeIn.decide(heard: heard, speaking: speaking, wakeWord: wakeWord, seconds: seconds) else { return }
+                latencyLog.log("Barge-in: \(cut == .stop ? "stop" : "listen", privacy: .public)")
+                self.trace("✋ Cut in: \"\(heard)\"")
+                if cut == .stop {
+                    self.generation += 1
+                    self.answerTask?.cancel()
+                    self.answerTask = nil
+                    self.speaker.stopNow()
+                    self.beginTurn()
+                } else {
+                    self.bargeIn(preRoll: preRoll)
+                }
             }
         }
     }

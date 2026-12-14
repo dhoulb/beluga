@@ -69,7 +69,7 @@ Last checked: 2026-12-14. The app builds and all 162 unit tests pass. The Models
 | Latency log per turn | Built | `os.Logger` category `latency` |
 | Answer spoken sentence by sentence | Built | Mac voice or a voice model |
 | Follow-up turns | Built | Toggle with detection only: listens again after each answer; 10 s of no speech ends the conversation |
-| Barge-in: talk over Beluga to stop it | Off for now | Needs echo cancellation, which on a Mac gives 9-channel input that speech recognition cannot read (nothing was heard). The hotkey interrupts |
+| Barge-in: talk over Beluga to stop it | Off for now | The hotkey cuts in at once in every mode. Voice barge-in needs echo cancellation, which on a Mac gives 9-channel input that speech recognition cannot read, so it stays off. The logic is built for when it is on (with Parakeet or Whisper): only "stop"/"enough" alone in a short burst, the wake word, or "copy this…" cut in, never a word Beluga is saying. Not yet checked with echo cancellation on |
 | Microphone heard and transcribed | Working | Checked on a Mac with `--listen-test`: echo cancellation off hears and transcribes; on hears nothing |
 | Beluga's own voice heard back ("Yeah." right after an answer) is ignored | Built | A one-word filler within 1.5 s of the answer ending, unless Beluga asked a question. Found in the live test on 2026-12-14 |
 | Error window on any conversation error: the plain error, what Beluga heard, "Copy input to clipboard" | Built | Checked with `--snapshot` (`error.png`); speech recognition errors included |

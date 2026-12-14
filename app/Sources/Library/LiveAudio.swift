@@ -160,6 +160,13 @@ final class LiveTranscriber {
         return Self.writeWAV(samples: samples, sampleRate: rate)
     }
 
+    /// The samples recorded so far, for a barge-in turn's pre-roll.
+    func turnSamplesSoFar() -> (samples: [Float], sampleRate: Double) {
+        requestLock.lock()
+        defer { requestLock.unlock() }
+        return (turnSamples, turnSampleRate)
+    }
+
     /// Stops recording and returns the turn's WAV file, if any. The caller
     /// deletes it.
     func endTurnRecording() -> URL? {

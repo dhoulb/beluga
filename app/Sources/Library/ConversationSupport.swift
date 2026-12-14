@@ -381,3 +381,49 @@ public enum PauseWords {
         return isEmoji ? trimmed : fallbackEmoji
     }
 }
+
+// MARK: - Barge-in
+
+/// What a short burst of speech heard while Beluga speaks means (Dave,
+/// 2026-12-14). Only with echo cancellation on: without it the microphone
+/// hears Beluga's own voice, so only the hotkey cuts in. Never a false cut:
+/// a word Beluga is saying in this answer never counts, and a stop word
+/// counts only as a short utterance on its own.
+public enum BargeIn: Equatable {
+    /// "Stop", "enough": stop speaking.
+    case stop
+    /// The wake word, or a dictation start ("copy this…"): stop speaking
+    /// and listen, keeping the words heard.
+    case listen
+
+    /// Stop phrases, the whole utterance after the wake word and fillers.
+    static let stopPhrases: [[String]] = [
+        ["stop"], ["enough"], ["shush"], ["quiet"], ["be", "quiet"], ["stop", "talking"], ["stop", "it"],
+        ["ok", "stop"], ["okay", "stop"], ["that's", "enough"], ["thats", "enough"], ["stop", "stop"]
+    ]
+
+    /// Longest burst (seconds) that is checked for a stop word.
+    public static let maxStopSeconds: TimeInterval = 2
+
+    /// nil unless `heard` clearly asks to cut in. `speaking`: what Beluga
+    /// says in this answer, so its own words heard back never count.
+    public static func decide(heard: String, speaking: String, wakeWord: String, seconds: TimeInterval) -> BargeIn? {
+        let words = spokenWords(heard)
+        guard !words.isEmpty else { return nil }
+        let own = Set(spokenWords(speaking))
+        let names = WakeWord.words(in: wakeWord)
+        // The wake word as a call ("Beluga, …"), when Beluga is not saying it.
+        if own.isDisjoint(with: names), WakeWord.matchesAnywhere(heard, wakeWord: wakeWord) {
+            return .listen
+        }
+        // "Copy this…", "take a note…" at the start.
+        if let start = CommandMatcher.dictationStart(in: heard, names: [wakeWord]),
+           own.isDisjoint(with: spokenWords(start.command)) {
+            return .listen
+        }
+        guard seconds <= maxStopSeconds else { return nil }
+        let rest = Array(words.dropFirst(CommandMatcher.leadingSkip(words, names: [wakeWord])))
+        guard stopPhrases.contains(rest), own.isDisjoint(with: rest) else { return nil }
+        return .stop
+    }
+}
