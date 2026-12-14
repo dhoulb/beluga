@@ -171,6 +171,9 @@ public final class ConversationEngine {
     /// A demo turn runs (see `runScripted`): no microphone, no History
     /// entry, and no listening after the answer.
     private var isScripted = false
+    /// This turn's situation line and when it was read (`takeSituation`).
+    private var turnSituation = ""
+    private var situationAt: Date?
     /// When words were last heard. Turns of room noise with no words do not
     /// count, so a noisy room cannot keep Beluga listening forever.
     private var lastWordsAt = Date()
@@ -476,6 +479,7 @@ public final class ConversationEngine {
         firstSpeechAt = nil
         loudSince = nil
         turnStartTime = ProcessInfo.processInfo.systemUptime
+        takeSituation()
         if let preRoll, !preRoll.samples.isEmpty {
             // The wake word burst is speech already heard: if the user has
             // finished, the short pause comes 0.4 s from now.
@@ -656,18 +660,34 @@ public final class ConversationEngine {
 
     // MARK: - Early answer
 
-    /// The Brain's messages: the earlier exchanges, then the question.
-    /// The situation line (`Situation`), with a new line before it, or ""
-    /// when turned off. Main thread.
-    func situationLine(app: FrontApp?) -> String {
-        guard UserDefaults.standard.object(forKey: Situation.enabledKey) as? Bool ?? true, !isScripted else { return "" }
+    /// The situation line for this turn (`Situation`), with a new line
+    /// after it, or "". Taken once when the turn starts (again on the first
+    /// words if the turn waited over 20 s), never per pause, and put before
+    /// the words: `takeSituation` pre-warms history plus the line, so the
+    /// line is already cached when the words arrive (Dave, 2026-12-14).
+    var situationPrefix: String { turnSituation.isEmpty ? "" : turnSituation + "\n" }
+
+    /// Reads the facts for this turn and pre-warms them. Main thread.
+    func takeSituation() {
+        guard UserDefaults.standard.object(forKey: Situation.enabledKey) as? Bool ?? true, !isScripted else {
+            turnSituation = ""
+            return
+        }
         let started = Date()
-        let line = Situation.text(now: Date(), appName: app?.name, window: Situation.windowTitle(of: app),
-                                  selected: Situation.hasSelection(), timers: timers?.summary() ?? "")
+        let app = FrontApp.current()
+        turnSituation = Situation.text(now: Date(), appName: app?.name, window: Situation.windowTitle(of: app),
+                                       selected: Situation.hasSelection(), timers: timers?.summary() ?? "")
+        situationAt = Date()
         latencyLog.log("Situation read in \(Date().timeIntervalSince(started) * 1000, format: .fixed(precision: 0)) ms")
-        return "\n" + line
+        guard let stack else { return }
+        let messages = Self.brainMessages(question: turnSituation, history: memory.exchanges)
+        let system = config.mainPrompt
+        Task.detached(priority: .utility) {
+            _ = try? await stack.client.warm(model: stack.brain, messages: messages, system: system)
+        }
     }
 
+    /// The Brain's messages: the earlier exchanges, then the question.
     static func brainMessages(question: String, history: [ConversationMemory.Exchange]) -> [[String: String]] {
         var messages: [[String: String]] = []
         for exchange in history {
@@ -694,7 +714,7 @@ public final class ConversationEngine {
         let words = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty else { return }
         let marker = Array(repeating: "<pause>", count: 1 + seconds / Self.pauseCheckEvery).joined(separator: " ")
-        let messages = Self.brainMessages(question: words + " " + marker + situationLine(app: FrontApp.current()), history: memory.exchanges)
+        let messages = Self.brainMessages(question: situationPrefix + words + " " + marker, history: memory.exchanges)
         let turnGeneration = generation
         let asked = Date()
         var made: AnswerDraft?
@@ -870,7 +890,11 @@ public final class ConversationEngine {
             if let event {
                 switch event {
                 case .speechStarted:
-                    if firstSpeechAt == nil { firstSpeechAt = Date() }
+                    if firstSpeechAt == nil {
+                        firstSpeechAt = Date()
+                        // A turn that waited a while: the facts may be old.
+                        if let situationAt, Date().timeIntervalSince(situationAt) > 20 { takeSituation() }
+                    }
                     isPaused = false
                     dropDraft()
                     transcriptIsCurrent = false
@@ -1164,7 +1188,7 @@ extension ConversationEngine {
             trace("🧩 Code's plan: \(plan.traceName)")
         }
 
-        brainQuestion += await MainActor.run { self.situationLine(app: app) }
+        brainQuestion = await MainActor.run { self.situationPrefix } + brainQuestion
         var messages = Self.brainMessages(question: brainQuestion, history: history)
         var pieces = draft?.stream ?? stack.client.streamChat(model: stack.brain, messages: messages, system: system, grammar: ToolPrompts.grammar)
         var parser = BrainStreamParser()
