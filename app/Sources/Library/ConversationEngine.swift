@@ -696,7 +696,7 @@ public final class ConversationEngine {
                       let made, self.draft === made else { return }
                 switch start {
                 case .wait(let emoji):
-                    self.trace("\(emoji.isEmpty ? "👂" : emoji) Brain waits \(marker) in \(Self.seconds(since: asked))")
+                    self.trace("\(emoji.isEmpty ? OverlayEmoji.listening : emoji) Brain waits \(marker) in \(Self.seconds(since: asked))")
                     latencyLog.log("Brain waits \(marker, privacy: .public) in \(Date().timeIntervalSince(asked), format: .fixed(precision: 2)) s")
                     if !emoji.isEmpty { self.onEmoji?(emoji, .reaction) }
                     self.dropDraft()
