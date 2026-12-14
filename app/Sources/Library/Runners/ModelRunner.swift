@@ -37,7 +37,7 @@ public enum RunnerKind: String, CaseIterable, Identifiable {
 
 /// What a model can do.
 public enum ModelCapability: String, Hashable {
-    /// Text chat (emotion and brain).
+    /// Text chat (the Brain).
     case chat
     /// Takes audio and gives text (listening).
     case transcription

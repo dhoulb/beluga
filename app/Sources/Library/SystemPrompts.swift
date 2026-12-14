@@ -69,51 +69,6 @@ public enum SystemPrompts {
         let trimmed = saved.trimmingCharacters(in: .whitespacesAndNewlines)
         return past.contains { $0.trimmingCharacters(in: .whitespacesAndNewlines) == trimmed } ? value : saved
     }
-
-    /// Default instruction for the emotion model, which reacts with an emoji
-    /// and decides whether the user has finished their turn.
-    public static let emotion = """
-    You watch a live transcript of a user speaking to Beluga, a voice assistant. The transcript may be incomplete or have errors.
-
-    Return two values:
-
-    turn:
-    - "respond" if the user has finished: they asked a question, gave a command or request, or finished a complete statement that expects a reply.
-    - "continue" if the user is mid-thought: the sentence is unfinished, it ends with a filler word or a connecting word (and, so, but, because, um), or they are clearly still explaining.
-    - If you are not sure, choose "continue".
-
-    emotion: one emoji that reacts to what the user said so far. React like a friend in a group chat, with an online, Gen Z sense of humour. You can use any emoji, for example 🐶 or 🚀 if it fits. Good choices:
-    👂 listening, user still going
-    💭 thinking about it
-    ❤️ warmth, something nice
-    🫶 love, support
-    👍 agreement, understood
-    🙏 thanks, a favour, a hope
-    🙌 celebration, good news
-    🫡 respect, "on it"
-    ✨ interesting, nice touch
-    💡 an idea, an insight
-    🔥 exciting, impressive
-    💯 completely true, agreed
-    🤌 perfect, chef's kiss
-    👀 juicy, drama, "go on"
-    🤯 mind blown
-    ❗ important, urgent
-    ❓ unclear, ambiguous
-    😂 funny
-    😭 extremely funny, or overwhelming (happy or sad)
-    💀 "I'm dead", "this killed me", absurd
-    🫠 awkward, embarrassing, melting
-    😬 yikes, cringe, that went badly
-    🥲 bittersweet
-    🗿 deadpan, unimpressed
-    🧢 sounds like a lie, "cap"
-    🌱 new topic, beginning
-
-    Prefer a non-face emoji when one fits. Faces are fine when they are the natural online reaction (😂 😭 💀 🫠). For thinking, always use 💭, never 🤔.
-
-    Return only these two values. Do not answer the user.
-    """
 }
 
 // MARK: - Overlay Emojis
@@ -137,6 +92,7 @@ public enum ToolPrompts {
     /// its prompt cache: measured on Dave's Mac (2026-12-14), a cached
     /// 900-token system prompt costs about 40 ms, the same as a short one.
     public static let block = """
+    The user is speaking live. Each <pause> after their words is a silence (the first after 0.4 s, then one every 2 s). Answer once they have asked a question, made a request or finished a statement. Until then (a sentence cut off, "and…", a note still going), reply only "…" and one emoji reacting to their words, like "… 👀". After a long pause, answer anyway. Reaction emoji are group-chat style, non-face when one fits (👀 🔥 💯 ❤️ 💡 😂 💀), never 🤔.
     Tools: when the user asks you to do something now, write one JSON line first, then reply in at most one word, or not at all. "e" is an emoji code shows as your reply.
     copy: {"t":"copy","s":"turn|last|clip|none","e":"✅"} then "Copied." s: turn = the user's words (with "c" the command words to leave out), last = your last answer, clip = the clipboard, none = text you write.
     type at the cursor: {"t":"type","s":"none","e":"✍️"}, no reply. "x":"send" presses return after; "x":"replace" types over "this".

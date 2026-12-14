@@ -6,7 +6,7 @@ final class ModelCatalogTests: XCTestCase {
 
     func testCatalogModelsAreAlwaysListed() {
         for runner in RunnerKind.allCases {
-            for role in [ModelRole.emotion, .brain, .listening] {
+            for role in [ModelRole.brain, .listening] {
                 let options = ModelCatalog.options(for: role, runner: runner)
                 XCTAssertEqual(ModelCatalog.recommended(for: role, runner: runner), options.first)
                 let choices = ModelCatalog.choices(for: role, runner: runner, installed: [])
@@ -19,9 +19,8 @@ final class ModelCatalogTests: XCTestCase {
                 XCTAssertFalse(choices.contains { $0.label.contains("recommended") })
             }
         }
-        // Emotion and Brain offer a few models, not just one.
+        // The Brain offers a few models, not just one.
         for runner in RunnerKind.allCases {
-            XCTAssertGreaterThanOrEqual(ModelCatalog.options(for: .emotion, runner: runner).count, 4)
             XCTAssertGreaterThanOrEqual(ModelCatalog.options(for: .brain, runner: runner).count, 6)
         }
         XCTAssertNotNil(ModelCatalog.recommended(for: .voice, runner: .ollama))
@@ -31,7 +30,6 @@ final class ModelCatalogTests: XCTestCase {
     func testFixedChoicesComeFirst() {
         XCTAssertEqual(ModelCatalog.choices(for: .listening, runner: .ollama, installed: []).first?.label, "Automatic: Mac speech (local)")
         XCTAssertEqual(ModelCatalog.choices(for: .voice, runner: .ollama, installed: []).first?.label, "Mac voice (local)")
-        XCTAssertEqual(ModelCatalog.choices(for: .emotion, runner: .ollama, installed: []).first?.id, ModelCatalog.noneID)
         XCTAssertNotEqual(ModelCatalog.choices(for: .brain, runner: .ollama, installed: []).first?.id, ModelCatalog.noneID)
     }
 
@@ -61,8 +59,7 @@ final class ModelCatalogTests: XCTestCase {
         XCTAssertTrue(brain.matches("gemma4"))
         XCTAssertTrue(brain.matches("gemma4:latest"))
         XCTAssertFalse(brain.matches("gemma4:e2b"))
-        let emotion = ModelCatalog.recommended(for: .emotion, runner: .ollama)!
-        XCTAssertFalse(emotion.matches("gemma3:1b:latest"))
+        XCTAssertFalse(brain.matches("gemma4:latest:latest"))
     }
 
     func testHuggingFaceURLs() {
@@ -76,7 +73,6 @@ final class ModelCatalogTests: XCTestCase {
     func testDefaults() {
         XCTAssertEqual(ModelCatalog.defaultChoiceID(for: .listening, runner: .llamaCpp), ModelCatalog.autoID)
         XCTAssertEqual(ModelCatalog.defaultChoiceID(for: .voice, runner: .ollama), ModelCatalog.macID)
-        XCTAssertEqual(ModelCatalog.defaultChoiceID(for: .emotion, runner: .ollama), "gemma3:1b")
         XCTAssertEqual(ModelCatalog.defaultChoiceID(for: .brain, runner: .ollama), "gemma4")
         XCTAssertEqual(ModelCatalog.defaultChoiceID(for: .brain, runner: .llamaCpp), "gemma-4-E4B-it")
     }
@@ -86,9 +82,9 @@ final class ModelSetupTests: XCTestCase {
     func testResolveSelection() {
         let installed = [RunnerModel(id: "gemma4:latest", capabilities: [.chat]), RunnerModel(id: "phonon:latest", capabilities: [.speech])]
         XCTAssertEqual(ModelSetup.resolve(selection: "gemma4", role: .brain, installed: installed), "gemma4:latest")
-        XCTAssertNil(ModelSetup.resolve(selection: "gemma3:1b", role: .emotion, installed: installed))
+        XCTAssertNil(ModelSetup.resolve(selection: "gemma3:1b", role: .brain, installed: installed))
         XCTAssertNil(ModelSetup.resolve(selection: ModelCatalog.macID, role: .voice, installed: installed))
-        XCTAssertNil(ModelSetup.resolve(selection: ModelCatalog.noneID, role: .emotion, installed: installed))
+        XCTAssertNil(ModelSetup.resolve(selection: ModelCatalog.noneID, role: .brain, installed: installed))
         // A speech model cannot be the Brain.
         XCTAssertNil(ModelSetup.resolve(selection: "phonon:latest", role: .brain, installed: installed))
     }
@@ -121,7 +117,6 @@ final class ModelSetupTests: XCTestCase {
         setup.select("gemma4:latest", for: .listening)
         let stack = try await setup.makeStack()
         XCTAssertEqual(stack.brain, "gemma4:latest")
-        XCTAssertEqual(stack.emotion, "gemma3:1b")
         XCTAssertEqual(stack.listening, .runner(model: "gemma4:latest"))
         guard case .model(_, let voice, let name) = stack.voice else { return XCTFail("Expected a model voice") }
         XCTAssertEqual(voice, "phonon:latest")
@@ -156,7 +151,7 @@ final class ModelSetupTests: XCTestCase {
         await setup.refresh()
         let choice = try XCTUnwrap(setup.choices(for: .brain).first { $0.id == "gemma4:latest" })
         XCTAssertTrue(setup.canDelete(choice))
-        XCTAssertFalse(setup.canDelete(setup.choices(for: .emotion).first { $0.id == ModelCatalog.noneID }!))
+        XCTAssertFalse(setup.canDelete(setup.choices(for: .voice).first { $0.id == ModelCatalog.macID }!))
         setup.delete(choice)
         for _ in 0..<100 where setup.installedModels.contains(where: { $0.id == "gemma4:latest" }) {
             try await Task.sleep(nanoseconds: 10_000_000)

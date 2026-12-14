@@ -4,7 +4,7 @@ import AppKit
 // MARK: - Model stack
 
 /// How the end of a turn is transcribed. Apple's live speech always runs
-/// for partial results, pauses and the emotion model.
+/// for partial results and pauses.
 public enum ListeningEngine: Equatable {
     /// The live Apple transcript is the final transcript.
     case mac
@@ -27,30 +27,23 @@ public enum VoiceEngine {
 public struct ModelStack {
     public let client: OpenAICompatibleClient
     public let brain: String
-    /// nil: no emotion model (no reactions, no detection).
-    public let emotion: String?
     public let listening: ListeningEngine
     public let voice: VoiceEngine
     /// 0.75…1.5, 1 is normal.
     public let speed: Double
 
-    /// Loads the Brain, the emotion model and a voice model, so the first
+    /// Loads the Brain and a voice model, so the first
     /// answer does not wait for them. A cold load takes 4 to 5 seconds per
     /// model; a loaded model answers in a fraction of a second. Sends the
     /// real system prompts so the runner also caches them. Errors are
     /// ignored: this only saves time.
-    public func warmUp(mainPrompt: String, emotionPrompt: String) async {
+    public func warmUp(mainPrompt: String) async {
         let hello = [["role": "user", "content": "Hi"]]
         await withTaskGroup(of: Void.self) { group in
             group.addTask {
                 // The system prompt is about 400 tokens: enough to learn this Mac's speed.
                 if let timing = try? await client.warm(model: brain, messages: hello, system: mainPrompt) {
                     PromptSpeed.shared.record(timing)
-                }
-            }
-            if let emotion {
-                group.addTask {
-                    _ = try? await client.chat(model: emotion, messages: hello, system: emotionPrompt, maxTokens: 1)
                 }
             }
             if case .model(let voiceClient, let model, let voiceName) = voice {
@@ -264,14 +257,6 @@ public final class ModelSetup: ObservableObject {
         isRunnerInstalled && Self.resolve(selection: selection(for: .brain), role: .brain, installed: installedModels) != nil
     }
 
-    /// True when an emotion model is selected and installed.
-    public var hasEmotionModel: Bool {
-        Self.resolve(selection: selection(for: .emotion), role: .emotion, installed: installedModels) != nil
-    }
-
-    /// True when Emotion is set to something other than None.
-    public var emotionSelected: Bool { selection(for: .emotion) != ModelCatalog.noneID }
-
     /// Maps a selection to an installed model id. nil for Mac, None or a
     /// model that is not installed.
     public static func resolve(selection: String, role: ModelRole, installed: [RunnerModel]) -> String? {
@@ -482,7 +467,6 @@ public final class ModelSetup: ObservableObject {
         return ModelStack(
             client: runner.client,
             brain: brain,
-            emotion: pick(.emotion),
             listening: listening,
             voice: voice,
             speed: speed

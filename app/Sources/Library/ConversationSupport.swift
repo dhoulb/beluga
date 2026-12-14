@@ -2,7 +2,7 @@ import Foundation
 
 // MARK: - Pause Timings
 
-/// How long a silence counts as a short pause (ask the emotion model) or a
+/// How long a silence counts as a short pause (the Brain checks if the turn is over) or a
 /// long silence (end the turn as a backup). `longSilence` nil: pauses never
 /// end the turn ("Respond after pauses" is Off).
 public struct PauseTimings: Equatable {
@@ -317,5 +317,38 @@ public final class PromptSpeed {
         let sample = timing.milliseconds / Double(timing.tokens)
         lock.lock(); defer { lock.unlock() }
         value = value.map { $0 * 0.5 + sample * 0.5 } ?? sample
+    }
+}
+
+// MARK: - Pause words and emoji
+
+/// Small word and emoji helpers for pauses and reactions.
+public enum PauseWords {
+    /// Shown when a reaction is not one emoji.
+    public static let fallbackEmoji = OverlayEmoji.listening
+
+    /// Words that leave a sentence hanging ("So I was thinking about").
+    /// Only used to time a note's pause, never to change a model's decision.
+    static let hangingWords: Set<String> = [
+        "about", "its", "it's", "to", "and", "so", "but", "or", "because", "the", "a", "an", "of",
+        "um", "uh", "erm", "like", "with", "for", "my", "your", "our", "their", "is", "was", "are",
+        "that", "if", "when", "then", "i", "in", "on", "at", "from", "by", "into", "than", "as"
+    ]
+
+    /// Returns the value if it is exactly one emoji, else the fallback.
+    /// 🤔 is never shown: thinking is always 💭.
+    public static func sanitizeEmoji(_ value: String) -> String {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.count == 1, let first = trimmed.unicodeScalars.first else {
+            return fallbackEmoji
+        }
+        if trimmed == "🤔" {
+            return OverlayEmoji.thinking
+        }
+        // Digits, '#' and '*' have the emoji property too; exclude plain
+        // ASCII and other low code points.
+        let isEmoji = first.properties.isEmojiPresentation
+            || (first.properties.isEmoji && first.value > 0x238C)
+        return isEmoji ? trimmed : fallbackEmoji
     }
 }

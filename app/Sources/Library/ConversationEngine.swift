@@ -22,12 +22,11 @@ public enum ListeningMode: String, CaseIterable, Identifiable {
 /// Settings the conversation reads at the start of each turn.
 public struct ConversationConfig {
     public var mode: ListeningMode
-    /// "Respond automatically": on each short pause the emotion model reacts
-    /// and can end the turn when it hears a question or request. Off: the
-    /// emotion model is not used at all.
+    /// "Respond automatically": on each short pause the Brain gets the words
+    /// so far and "<pause>", and either waits (with an emoji) or answers,
+    /// which ends the turn (`checkPause`). Off: no pause checks.
     public var detectEndOfTurn: Bool
     public var mainPrompt: String
-    public var emotionPrompt: String
     public var timings: PauseTimings
     /// "Keep listening": after an answer, listen for the next question.
     public var keepListening: Bool
@@ -43,17 +42,16 @@ public struct ConversationConfig {
 
     /// With the wake word and "Respond after pauses" Off, this much silence
     /// ends a turn, so a wake word conversation always ends turns by itself:
-    /// 2 s alone, 4 s as a backup to the emotion model.
+    /// 2 s alone, 4 s as a backup to the Brain's pause checks.
     public static let wakeWordSilence: TimeInterval = 2
     public static let wakeWordBackupSilence: TimeInterval = 4
 
-    public init(mode: ListeningMode, detectEndOfTurn: Bool, mainPrompt: String, emotionPrompt: String,
+    public init(mode: ListeningMode, detectEndOfTurn: Bool, mainPrompt: String,
                 timings: PauseTimings, keepListening: Bool = true, wakeWord: String = WakeWord.defaultWord,
                 memoryMinutes: Int = 2) {
         self.mode = mode
         self.detectEndOfTurn = detectEndOfTurn
         self.mainPrompt = mainPrompt
-        self.emotionPrompt = emotionPrompt
         self.timings = timings
         self.keepListening = keepListening
         self.wakeWord = wakeWord
@@ -61,7 +59,7 @@ public struct ConversationConfig {
     }
 
     /// The pause timings in use: a wake word conversation with "Respond
-    /// after pauses" Off and no emotion model ends turns after
+    /// after pauses" Off and no pause checks ends turns after
     /// `wakeWordSilence`.
     public var effectiveTimings: PauseTimings {
         if startedByWakeWord || answeringQuestion, timings.longSilence == nil {
@@ -72,7 +70,7 @@ public struct ConversationConfig {
     }
 
     /// True when something other than the hotkey can end a turn: the
-    /// emotion model or a long pause.
+    /// Brain's pause checks or a long pause.
     public var endsTurnsAutomatically: Bool {
         detectEndOfTurn || effectiveTimings.longSilence != nil
     }
@@ -88,7 +86,7 @@ public struct ConversationConfig {
 // MARK: - Conversation Engine
 
 /// Runs a conversation: live speech to text and pause detection, the
-/// emotion model on each short pause (when detection is on), the Brain at
+/// Brain's pause checks (when detection is on), the Brain's answer at
 /// the end of a turn (streamed and spoken sentence by sentence), and
 /// barge-in.
 ///
@@ -149,7 +147,7 @@ public final class ConversationEngine {
     /// True between a short pause and the next speech.
     private var isPaused = false
     private var pauseTranscribeTask: Task<Void, Never>?
-    /// A Brain answer started on the last short pause (see `startDraft`).
+    /// A Brain answer started on the last short pause (see `checkPause`).
     private var draft: AnswerDraft?
     private var turnEndedAt: Date?
     private var stack: ModelStack?
@@ -183,9 +181,10 @@ public final class ConversationEngine {
 
     private var turnStartTime: TimeInterval = 0
     private var loudSince: TimeInterval?
-    /// Increases whenever a pending emotion or answer result must be ignored.
+    /// Increases whenever a pending pause check or answer result must be ignored.
     private var generation = 0
-    private var emotionTask: Task<Void, Never>?
+    /// The next pause check while the silence goes on (`scheduleNextCheck`).
+    private var nextPauseCheck: DispatchWorkItem?
     private var answerTask: Task<Void, Never>?
 
     /// The current turn is a note (dictation mode), with its start command.
@@ -194,8 +193,8 @@ public final class ConversationEngine {
     private var frontApp: FrontApp?
     /// Runs tools: clipboard, typing, keys. Only code acts.
     public var tools: ToolRunner = .system()
-    /// A step of the turn for the live log in History ("Emotion: 🔥
-    /// respond, 0.41 s"). Called on the main queue.
+    /// A step of the turn for the live log in History ("👀 Brain waits
+    /// <pause> in 0.23 s"). Called on the main queue.
     /// `listening`: the turn's words are not final yet.
     public var onTrace: ((_ step: String, _ listening: Bool) -> Void)?
     /// A file or long text this turn used, for History: (file?, title, text or path).
@@ -263,9 +262,9 @@ public final class ConversationEngine {
             // Speech recognition permission only when Apple's recogniser is used.
             try await LiveTranscriber.requestPermissions(speech: stack.listening == .mac)
             // Load the models while the user talks (cheap when already loaded).
-            let prompts = await MainActor.run { () -> (String, String) in let config = self.configProvider(); return (config.mainPrompt, config.emotionPrompt) }
+            let prompt = await MainActor.run { self.configProvider().mainPrompt }
             Task.detached(priority: .userInitiated) {
-                await stack.warmUp(mainPrompt: prompts.0, emotionPrompt: prompts.1)
+                await stack.warmUp(mainPrompt: prompt)
             }
             try await MainActor.run {
                 guard self.phase == .starting else { return }
@@ -294,7 +293,7 @@ public final class ConversationEngine {
     }
 
     /// The user ended the turn (toggle off, push-to-talk release, "Stop
-    /// listening"). Skips the emotion model and sends the transcript to the
+    /// listening"). Skips the pause checks and sends the transcript to the
     /// Brain. `stopAfterAnswer`: no more turns after this answer.
     public func finishTurn(stopAfterAnswer: Bool = false) {
         if stopAfterAnswer { self.stopAfterAnswer = true }
@@ -319,9 +318,9 @@ public final class ConversationEngine {
     public func stop() {
         if phase != .idle { memory.stoppedListening() }
         generation += 1
-        emotionTask?.cancel()
+        nextPauseCheck?.cancel()
         answerTask?.cancel()
-        emotionTask = nil
+        nextPauseCheck = nil
         answerTask = nil
         dropDraft()
         speaker.stopNow()
@@ -501,8 +500,8 @@ public final class ConversationEngine {
             latencyLog.log("Turn ended automatically, \(endedAt.timeIntervalSince(pauseAt), format: .fixed(precision: 2)) s after the pause")
         }
         generation += 1
-        emotionTask?.cancel()
-        emotionTask = nil
+        nextPauseCheck?.cancel()
+        nextPauseCheck = nil
 
         let liveText = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
         // Use the answer started on the pause if it was for these same words.
@@ -659,31 +658,73 @@ public final class ConversationEngine {
         return messages
     }
 
-    /// On a short pause, starts the Brain on the words so far while the
-    /// emotion model decides whether the turn is over. If it is, the answer
-    /// is already on its way (about 0.25 s sooner); if not, it is dropped.
-    /// Only with Mac speech, whose live transcript is the final question.
-    private func startDraft() {
+    /// On a pause, the Brain gets the words so far and "<pause>": one on the
+    /// first short pause and, with "Respond after pauses" on, one more every
+    /// 2 s while the silence goes on (Dave, 2026-12-14). Each check adds only
+    /// a few tokens to cached text. It either waits (a line "… 👀": the emoji
+    /// shows as a reaction and the turn goes on) or starts its answer, which
+    /// ends the turn and is used as the answer if the words are the same.
+    /// The history and the words are cached, so each check costs only the
+    /// new tokens (measured 2026-12-14: decision in about 230 ms, better
+    /// than the emotion model it replaced: 9 of 10 against 4 of 10).
+    private func checkPause(after seconds: Int = 0) {
         dropDraft()
-        guard config.detectEndOfTurn, let stack, stack.emotion != nil,
+        guard config.detectEndOfTurn, let stack, dictation == nil,
               stack.listening == .mac || transcriptIsCurrent else { return }
-        let question = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !question.isEmpty, dictation == nil else { return }
-        // A pause after "and", "so" or "the" never ends the turn, so its
-        // answer would always be thrown away.
-        if let last = spokenWords(question).last, EmotionModel.hangingWords.contains(last) { return }
-        // Code runs this command itself, so a Brain answer would be thrown away.
-        if CommandMatcher.match(question) != .none { return }
-        let messages = Self.brainMessages(question: question, history: memory.exchanges)
-        draft = AnswerDraft(
-            question: question,
+        let words = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !words.isEmpty else { return }
+        let marker = Array(repeating: "<pause>", count: 1 + seconds / Self.pauseCheckEvery).joined(separator: " ")
+        let messages = Self.brainMessages(question: words + " " + marker, history: memory.exchanges)
+        let turnGeneration = generation
+        let asked = Date()
+        var made: AnswerDraft?
+        let check = AnswerDraft(
+            question: words,
             source: stack.client.streamChat(model: stack.brain, messages: messages, system: config.mainPrompt)
-        )
+        ) { [weak self] start in
+            DispatchQueue.main.async {
+                guard let self, self.generation == turnGeneration, self.phase == .listening,
+                      let made, self.draft === made else { return }
+                switch start {
+                case .wait(let emoji):
+                    self.trace("\(emoji.isEmpty ? "👂" : emoji) Brain waits \(marker) in \(Self.seconds(since: asked))")
+                    latencyLog.log("Brain waits \(marker, privacy: .public) in \(Date().timeIntervalSince(asked), format: .fixed(precision: 2)) s")
+                    if !emoji.isEmpty { self.onEmoji?(emoji, .reaction) }
+                    self.dropDraft()
+                    self.scheduleNextCheck(after: seconds)
+                case .answer:
+                    self.trace("💭 Brain answers \(marker) in \(Self.seconds(since: asked))")
+                    latencyLog.log("Brain answers \(marker, privacy: .public) in \(Date().timeIntervalSince(asked), format: .fixed(precision: 2)) s")
+                    self.endTurn(byUser: false)
+                }
+            }
+        }
+        made = check
+        draft = check
     }
 
+    /// With "Respond after pauses" on, asks again every 2 s while the silence
+    /// goes on, until its seconds end the turn anyway.
+    private func scheduleNextCheck(after seconds: Int) {
+        nextPauseCheck?.cancel()
+        let next = seconds + Self.pauseCheckEvery
+        guard let limit = config.timings.longSilence, TimeInterval(next) < limit, let pauseAt else { return }
+        let delay = max(0, pauseAt.addingTimeInterval(TimeInterval(next)).timeIntervalSinceNow)
+        let turnGeneration = generation
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.generation == turnGeneration, self.phase == .listening, self.isPaused else { return }
+            self.checkPause(after: next)
+        }
+        nextPauseCheck = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    /// Seconds between pause checks while the silence goes on.
+    static let pauseCheckEvery = 2
+
     /// With a listening model (no live transcript): on a short pause,
-    /// transcribe the turn so far, then ask the emotion model and start the
-    /// Brain. Parakeet takes about 0.3–0.45 s for a 2–20 s turn.
+    /// transcribe the turn so far, then ask the Brain (`checkPause`).
+    /// Parakeet takes about 0.3–0.45 s for a 2–20 s turn.
     private func transcribeOnPause() {
         guard let stack, let audio = transcriber.turnAudioSoFar() else { return }
         let turnGeneration = generation
@@ -702,10 +743,7 @@ public final class ConversationEngine {
                 self.heardText = text
                 self.transcriptIsCurrent = true
                 if self.handleCommands() { return }
-                if self.config.detectEndOfTurn {
-                    self.runEmotionModel()
-                    self.startDraft()
-                }
+                self.checkPause()
             }
         }
     }
@@ -768,55 +806,6 @@ public final class ConversationEngine {
         beginTurn()
     }
 
-    // MARK: - Emotion model
-
-    private func runEmotionModel() {
-        guard config.detectEndOfTurn, let stack, let emotionModel = stack.emotion else { return }
-        let snapshot = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !snapshot.isEmpty else { return }
-
-        emotionTask?.cancel()
-        let turnGeneration = generation
-        let message = EmotionModel.makeUserMessage(transcript: snapshot, lastUser: lastUser, lastAssistant: lastAssistant)
-        let system = config.emotionPrompt
-        let client = stack.client
-
-        emotionTask = Task { [weak self] in
-            let asked = Date()
-            let content: String
-            do {
-                content = try await client.chat(
-                    model: emotionModel,
-                    messages: [["role": "user", "content": message]],
-                    system: system,
-                    jsonSchema: EmotionModel.schema,
-                    temperature: 0,
-                    maxTokens: 32
-                )
-            } catch {
-                // A failure only means no reaction this time. The long
-                // silence still ends the turn.
-                if Task.isCancelled { return }
-                latencyLog.error("Emotion model failed: \(error.localizedDescription, privacy: .public)")
-                return
-            }
-            if Task.isCancelled { return }
-            let parsed = EmotionModel.parse(content)
-            let result = parsed
-            self?.trace("\(result.emoji) Emotion model: \(result.turn.rawValue) in \(Self.seconds(since: asked))")
-            latencyLog.log("Emotion model: \(String(describing: result.turn), privacy: .public) \(result.emoji, privacy: .public) in \(Date().timeIntervalSince(asked), format: .fixed(precision: 2)) s for \(snapshot.count) characters")
-            await MainActor.run { [weak self] in
-                guard let self, self.generation == turnGeneration, self.phase == .listening else { return }
-                self.onEmoji?(result.emoji, .reaction)
-                if result.turn == .respond, self.dictation == nil {
-                    self.endTurn(byUser: false)
-                } else {
-                    self.dropDraft()
-                }
-            }
-        }
-    }
-
     // MARK: - Audio input
 
     private func handlePartial(_ text: String) {
@@ -827,9 +816,8 @@ public final class ConversationEngine {
         // Apple's live text often arrives just after the pause was detected
         // ("…on the" at the pause, "…on the outside" a moment later). Ask
         // again with the new words, or the pause is judged on stale text.
-        if changed, isPaused, stack?.listening == .mac, !handleCommands(), config.detectEndOfTurn {
-            runEmotionModel()
-            startDraft()
+        if changed, isPaused, stack?.listening == .mac, !handleCommands() {
+            checkPause()
         }
     }
 
@@ -858,16 +846,13 @@ public final class ConversationEngine {
                     pauseTranscribeTask?.cancel()
                     // The user is still going: drop any pending reaction.
                     generation += 1
-                    emotionTask?.cancel()
-                    emotionTask = nil
+                    nextPauseCheck?.cancel()
+                    nextPauseCheck = nil
                 case .shortPause:
                     pauseAt = Date()
                     isPaused = true
                     if stack?.listening == .mac {
-                        if !handleCommands() {
-                            runEmotionModel()
-                            startDraft()
-                        }
+                        if !handleCommands() { checkPause() }
                     } else {
                         transcribeOnPause()
                     }
@@ -902,29 +887,62 @@ public final class ConversationEngine {
 
 // MARK: - Answer draft
 
-/// A Brain answer that started early. Its pieces are kept until the turn
-/// ends and reads `stream`; `cancel()` stops the request.
+/// A Brain answer that started early, on a pause. Its pieces are kept
+/// until the turn ends and reads `stream`; `cancel()` stops the request.
+/// `onStart` says once how the reply starts: a wait line ("… 👀") or an
+/// answer (anything else, a tool line too).
 final class AnswerDraft {
+    enum Start: Equatable {
+        case wait(emoji: String)
+        case answer
+    }
+
     let question: String
     let stream: AsyncThrowingStream<String, Error>
     private let task: Task<Void, Never>
 
-    init(question: String, source: AsyncThrowingStream<String, Error>) {
+    init(question: String, source: AsyncThrowingStream<String, Error>, onStart: ((Start) -> Void)? = nil) {
         self.question = question
         var relay: AsyncThrowingStream<String, Error>.Continuation?
         stream = AsyncThrowingStream { relay = $0 }
         let output = relay!
         task = Task {
+            var head = ""
+            var decided = onStart == nil
             do {
                 for try await piece in source {
                     if Task.isCancelled { break }
                     output.yield(piece)
+                    guard !decided else { continue }
+                    head += piece
+                    if let start = Self.start(of: head, finished: false) {
+                        decided = true
+                        onStart?(start)
+                        // A wait line is the whole reply.
+                        if case .wait = start { break }
+                    }
                 }
+                if !decided { onStart?(Self.start(of: head, finished: true) ?? .wait(emoji: "")) }
                 output.finish()
             } catch {
+                if !decided { onStart?(.wait(emoji: "")) }
                 output.finish(throwing: error)
             }
         }
+    }
+
+    /// How a reply starts, once that is clear: "…" (or "...") then an
+    /// optional emoji on the first line is a wait; anything else is an
+    /// answer. nil while it is not clear yet.
+    static func start(of head: String, finished: Bool) -> Start? {
+        let text = head.drop { $0.isWhitespace }
+        guard let first = text.first else { return finished ? .wait(emoji: "") : nil }
+        guard first == "…" || first == "." else { return .answer }
+        guard finished || text.contains("\n") else { return nil }
+        let line = text.split(separator: "\n", maxSplits: 1).first.map(String.init) ?? ""
+        let rest = line.drop { $0 == "…" || $0 == "." || $0.isWhitespace }
+        let emoji = rest.isEmpty ? "" : PauseWords.sanitizeEmoji(String(rest))
+        return .wait(emoji: emoji)
     }
 
     func cancel() {
@@ -944,8 +962,8 @@ final class AnswerDraft {
 // MARK: - Tools
 
 extension ConversationEngine {
-    /// On a pause, before the emotion model: plain rules for tool commands
-    /// and dictation. Returns true if they decided, so the emotion model and
+    /// On a pause, before the Brain's pause check: plain rules for tool commands
+    /// and dictation. Returns true if they decided, so the pause check and
     /// the draft are skipped.
     fileprivate func handleCommands() -> Bool {
         let text = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -991,12 +1009,12 @@ extension ConversationEngine {
         }
     }
 
-    /// During a note, the emotion model and the Brain draft are not used:
+    /// During a note, the Brain's pause checks are not used:
     /// "How's the wife?" is part of the note, not a question for Beluga.
     private func stopModelsForNote() {
         generation += 1
-        emotionTask?.cancel()
-        emotionTask = nil
+        nextPauseCheck?.cancel()
+        nextPauseCheck = nil
         dropDraft()
     }
 
@@ -1018,7 +1036,7 @@ extension ConversationEngine {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let last = trimmed.last, ".!?".contains(last) else { return false }
         guard let word = spokenWords(trimmed).last else { return false }
-        return !EmotionModel.hangingWords.contains(word)
+        return !PauseWords.hangingWords.contains(word)
     }
 
     // MARK: End of turn
@@ -1129,7 +1147,7 @@ extension ConversationEngine {
                     // Any tool line can carry an emoji ("e"): the reply for
                     // typing and going somewhere, or a reaction.
                     if !checked.emoji.isEmpty {
-                        let emoji = EmotionModel.sanitizeEmoji(checked.emoji)
+                        let emoji = PauseWords.sanitizeEmoji(checked.emoji)
                         await MainActor.run { self.onEmoji?(emoji, .reaction) }
                     }
                     if checked.tool != .emoji { call = checked }
@@ -1517,7 +1535,7 @@ extension ConversationEngine {
 
     /// The emoji to show when a tool is done: the Brain's own ("e"), else ✅.
     static func doneEmoji(_ call: ToolCall) -> String {
-        call.emoji.isEmpty ? OverlayEmoji.done : EmotionModel.sanitizeEmoji(call.emoji)
+        call.emoji.isEmpty ? OverlayEmoji.done : PauseWords.sanitizeEmoji(call.emoji)
     }
 
     /// Changes text with the Brain: a clean-up, or any instruction. The

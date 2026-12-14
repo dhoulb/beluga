@@ -37,7 +37,6 @@ public class VoiceAssistantModel: ObservableObject {
         static let listeningMode = "listeningMode.v2"
         static let detectEndOfTurn = "detectEndOfTurn"
         static let mainPrompt = "mainSystemPrompt"
-        static let emotionPrompt = "emotionSystemPrompt"
         static let wakeWordEnabled = "wakeWord.enabled"
         static let wakeWord = "wakeWord.word"
         static let keepListening = "keepListening"
@@ -71,8 +70,7 @@ public class VoiceAssistantModel: ObservableObject {
     @Published public var listeningMode: ListeningMode {
         didSet { defaults.set(listeningMode.rawValue, forKey: Key.listeningMode) }
     }
-    /// "Detect when to respond" as the user set it. It only takes effect
-    /// when an emotion model is selected (see `isDetectionActive`).
+    /// "Respond automatically": the Brain checks each pause (`checkPause`).
     @Published public var detectEndOfTurn: Bool {
         didSet { defaults.set(detectEndOfTurn, forKey: Key.detectEndOfTurn) }
     }
@@ -105,10 +103,6 @@ public class VoiceAssistantModel: ObservableObject {
     /// System instruction for the Brain (editable in Settings).
     @Published public var mainSystemPrompt: String {
         didSet { save(mainSystemPrompt, default: SystemPrompts.main, key: Key.mainPrompt) }
-    }
-    /// System instruction for the emotion model (editable in Settings).
-    @Published public var emotionSystemPrompt: String {
-        didSet { save(emotionSystemPrompt, default: SystemPrompts.emotion, key: Key.emotionPrompt) }
     }
 
     /// Plays the demos in the Learn tab.
@@ -184,8 +178,6 @@ public class VoiceAssistantModel: ObservableObject {
         detectEndOfTurn = defaults.object(forKey: Key.detectEndOfTurn) as? Bool ?? true
         mainSystemPrompt = SystemPrompts.current(saved: defaults.string(forKey: Key.mainPrompt),
                                                  default: SystemPrompts.main, past: SystemPrompts.pastMains)
-        emotionSystemPrompt = SystemPrompts.current(saved: defaults.string(forKey: Key.emotionPrompt),
-                                                    default: SystemPrompts.emotion, past: [])
         wakeWordEnabled = defaults.object(forKey: Key.wakeWordEnabled) as? Bool ?? false
         wakeWord = defaults.string(forKey: Key.wakeWord) ?? WakeWord.defaultWord
         keepListening = defaults.object(forKey: Key.keepListening) as? Bool ?? true
@@ -198,10 +190,8 @@ public class VoiceAssistantModel: ObservableObject {
 
     // MARK: - Derived state
 
-    /// Detection works only with an emotion model selected.
-    public var isDetectionActive: Bool {
-        detectEndOfTurn && modelSetup.emotionSelected
-    }
+    /// "Respond automatically" is on. It needs only the Brain.
+    public var isDetectionActive: Bool { detectEndOfTurn }
 
     /// True when a conversation can start (runner and Brain installed).
     public var isReady: Bool { modelSetup.isReady }
@@ -288,10 +278,9 @@ public class VoiceAssistantModel: ObservableObject {
         guard isReady else { return }
         let setup = modelSetup
         let main = SystemPrompts.brain(mainSystemPrompt)
-        let emotion = emotionSystemPrompt
         Task.detached(priority: .utility) {
             guard let stack = try? await setup.makeStack() else { return }
-            await stack.warmUp(mainPrompt: main, emotionPrompt: emotion)
+            await stack.warmUp(mainPrompt: main)
         }
     }
 
@@ -387,13 +376,12 @@ public class VoiceAssistantModel: ObservableObject {
             configProvider: { [weak self] in
                 guard let self else {
                     return ConversationConfig(mode: .toggle, detectEndOfTurn: false, mainPrompt: SystemPrompts.brain(SystemPrompts.main),
-                                              emotionPrompt: SystemPrompts.emotion, timings: .afterPause(seconds: 0))
+                                              timings: .afterPause(seconds: 0))
                 }
                 return ConversationConfig(
                     mode: self.listeningMode,
                     detectEndOfTurn: self.isDetectionActive,
                     mainPrompt: SystemPrompts.brain(self.mainSystemPrompt),
-                    emotionPrompt: self.emotionSystemPrompt,
                     timings: .afterPause(seconds: self.respondAfterPauses),
                     keepListening: self.keepListening,
                     wakeWord: self.effectiveWakeWord,
@@ -512,10 +500,5 @@ public class VoiceAssistantModel: ObservableObject {
 
     public func resetMainSystemPrompt() {
         mainSystemPrompt = SystemPrompts.main
-    }
-
-    /// Restore the default emotion-model system instruction.
-    public func resetEmotionSystemPrompt() {
-        emotionSystemPrompt = SystemPrompts.emotion
     }
 }

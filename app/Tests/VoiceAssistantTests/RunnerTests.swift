@@ -20,7 +20,7 @@ final class OpenAICompatibleClientTests: XCTestCase {
     func testChatBodyWithSchema() {
         let body = OpenAICompatibleClient.chatBody(
             model: "m", messages: [], system: nil, stream: false,
-            jsonSchema: EmotionModel.schema, temperature: 0, maxTokens: 32
+            jsonSchema: ["type": "object"], temperature: 0, maxTokens: 32
         )
         let format = body["response_format"] as? [String: Any]
         XCTAssertEqual(format?["type"] as? String, "json_schema")

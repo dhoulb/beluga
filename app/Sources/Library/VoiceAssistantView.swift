@@ -27,21 +27,15 @@ struct SettingsView: View {
                         .foregroundColor(.secondary)
                     HotKeyRecorder(model: model)
 
-                    Toggle(isOn: Binding(
-                        get: { model.isDetectionActive },
-                        set: { model.detectEndOfTurn = $0 }
-                    )) {
+                    Toggle(isOn: $model.detectEndOfTurn) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Respond automatically")
-                            Text(setup.emotionSelected
-                                 ? "Respond when the emotion model hears a question (\u{201C}What fruit has its seeds on the outside?\u{201D}) or a request (\u{201C}Tell me how to prepare an avocado\u{201D}). Off: Beluga only responds when listening stops."
-                                 : "Choose an Emotion model to use this.")
+                            Text("On each pause the Brain decides if you've finished: a question (\u{201C}What fruit has its seeds on the outside?\u{201D}) or a request (\u{201C}Tell me how to prepare an avocado\u{201D}). Off: Beluga only responds when listening stops.")
                                 .font(.caption)
                                 .foregroundColor(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
-                    .disabled(!setup.emotionSelected)
 
                     VStack(alignment: .leading, spacing: 2) {
                         Picker("Respond after pauses", selection: $model.respondAfterPauses) {
@@ -49,7 +43,7 @@ struct SettingsView: View {
                                 Text(PauseTimings.pauseLabel(seconds: seconds)).tag(seconds)
                             }
                         }
-                        Text("A backup for when the emotion model doesn't spot a question or request: after this much silence, Beluga responds anyway. Off: only the emotion model, the hotkey or Stop listening ends your turn.")
+                        Text("While you're quiet, the Brain checks again every 2 seconds whether you've finished. After this much silence, Beluga responds anyway. Off: only the first check, the hotkey or Stop listening ends your turn.")
                             .font(.caption)
                             .foregroundColor(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -92,11 +86,10 @@ struct SettingsView: View {
 
                 Section {
                     SystemPromptEditor(title: "Brain", text: $model.mainSystemPrompt, onReset: model.resetMainSystemPrompt)
-                    SystemPromptEditor(title: "Emotion", text: $model.emotionSystemPrompt, onReset: model.resetEmotionSystemPrompt)
                 } header: {
                     Text("System instructions")
                 } footer: {
-                    Text("Instructions each model follows. Edit or add to them; Reset restores the default.")
+                    Text("Instructions the Brain follows. Edit or add to them; Reset restores the default.")
                         .font(.caption)
                         .foregroundColor(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -285,10 +278,8 @@ struct ModelsView: View {
 
                 roleSection(.listening, title: "Listening",
                             detail: "Turns your speech into text. Your Mac's built-in recognition works, but a local speech model is more accurate.")
-                roleSection(.emotion, title: "Emotion",
-                            detail: "A small, fast model that reacts while you speak and decides when you've finished.")
                 roleSection(.brain, title: "Brain",
-                            detail: "A smarter model that reads everything you said and writes the spoken answer.")
+                            detail: "Reacts while you speak, decides when you've finished, and writes the spoken answer.")
                 roleSection(.voice, title: "Voice",
                             detail: "Speaks the answer. Your Mac's built-in voice works, but a local voice model sounds more natural.")
             }

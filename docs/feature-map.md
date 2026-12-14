@@ -39,14 +39,14 @@ Last checked: 2026-12-14. The app builds and all 162 unit tests pass. The Models
 | --- | --- | --- |
 | Toggle: press the hotkey to start, press again to send | Built | Default |
 | Push to talk: hold the hotkey, release to send | Built | A release before the microphone is ready still sends |
-| Sending skips the emotion model and goes straight to the Brain | Built | |
+| Sending skips the pause checks and goes straight to the Brain | Built | |
 | Hotkey while Beluga thinks or speaks stops it and listens | Built | All modes |
-| "Respond automatically" | Built | The emotion model ends the turn when it hears a question or request. Needs an Emotion model; greyed out with "Choose an Emotion model to use this." when Emotion is None |
-| "Respond after pauses": Off (default), 4, 8 or 12 sec | Built | Backup end of turn after that much silence, with or without the emotion model |
+| "Respond automatically" | Built | On each 0.4 s pause the Brain gets the words and `<pause>`, and waits ("… 👀") or answers. No emotion model (removed 2026-12-14: the Brain decides faster and better). Not yet checked on a Mac |
+| "Respond after pauses": Off (default), 4, 8 or 12 sec | Built | While on, the Brain is asked again every 2 s of silence with one more `<pause>`; after that many seconds the turn ends anyway |
 | "Keep listening" (on by default): after an answer, listen for the next question | Built | Toggle and wake word starts, whatever ended the turn. Off, Push to talk, or Stop listening: stops after the answer. Follow-up turns stop after 10 s without words (room noise does not count) |
-| Beluga asks back: when its answer ends with a question, it listens for your answer | Built | Any mode, also push to talk, the wake word or "Keep listening" off; the answer turn ends by itself (2 s of silence, 4 s beside the emotion model) and stops after 10 s with no speech; Stop listening still stops. Code spots the final "?", so no tool line is needed. Not yet checked on a Mac |
-| Wake word ("Listen for wake word", off by default; word "Beluga", editable) | Working | Parakeet or Whisper checks the start of each burst of speech (0.3 s), then a longer burst again at its end, so the word can come anywhere ("OK so, Beluga, …"; built 2026-12-14, not yet checked on a Mac), but not as a description ("a beluga whale"). One letter of slack per 5. Audio is kept in memory only (last 10 s). Words said right after it are kept. Turns always end by themselves (2 s silence, 4 s as an emotion model backup). Checked on this Mac with `--wake-test` and `say`: wake, answer, follow-up, stop. Needs a downloaded Parakeet or Whisper |
-| Respond automatically off: no emotion model calls at all | Built | Only the hotkey, Stop listening or Respond after pauses ends the turn |
+| Beluga asks back: when its answer ends with a question, it listens for your answer | Built | Any mode, also push to talk, the wake word or "Keep listening" off; the answer turn ends by itself (2 s of silence, 4 s beside the pause checks) and stops after 10 s with no speech; Stop listening still stops. Code spots the final "?", so no tool line is needed. Not yet checked on a Mac |
+| Wake word ("Listen for wake word", off by default; word "Beluga", editable) | Working | Parakeet or Whisper checks the start of each burst of speech (0.3 s), then a longer burst again at its end, so the word can come anywhere ("OK so, Beluga, …"; built 2026-12-14, not yet checked on a Mac), but not as a description ("a beluga whale"). One letter of slack per 5. Audio is kept in memory only (last 10 s). Words said right after it are kept. Turns always end by themselves (2 s silence, 4 s as a backup to the pause checks). Checked on this Mac with `--wake-test` and `say`: wake, answer, follow-up, stop. Needs a downloaded Parakeet or Whisper |
+| Respond automatically off: no pause checks | Built | Only the hotkey, Stop listening or Respond after pauses ends the turn |
 
 ## Conversation
 
@@ -54,20 +54,18 @@ Last checked: 2026-12-14. The app builds and all 162 unit tests pass. The Models
 | --- | --- | --- |
 | Live speech to text with partial results | Built | Apple Speech, on-device when available |
 | Better transcript from a Listening model at the end of the turn | Built | Turn saved as WAV, sent to the runner (`/v1/audio/transcriptions`) or to whisper.cpp; falls back to the live transcript |
-| Pause detection from audio level | Built | Short pause (0.4 s) asks the emotion model; long silence only when "Respond after pauses" is set |
-| Emotion model on each short pause | Built | "Respond automatically" on only. JSON schema output: `turn` (continue or respond) and one `emotion` emoji |
-| Emotion model decides end of turn | Built | `respond` sends the transcript to the Brain |
+| Pause detection from audio level | Built | Short pause (0.4 s) runs the Brain's pause check; long silence only when "Respond after pauses" is set |
+| Brain pause check on each short pause | Built | "Respond automatically" on only. A wait line ("…" and an emoji) or the answer |
 | Long silence ends the turn | Built | Detection on only. About 2.5 s (medium) |
 | Brain answers once per turn | Built | Transcript plus earlier exchanges, kept until a 2-minute break, streamed. The tool block is fixed in the cached system prompt |
 | Conversation memory: kept by length in tokens, for "Remember conversation" after listening stops (2 min by default, up to 1 hour, in Settings) | Built | A new start within that time carries on; Quit forgets. Trimmed in one block past a limit sized to this Mac's speed (learned from llama.cpp timings; 4,000 tokens cut to 2,000 on Dave's Mac), then pre-warmed in the background so the next turn stays cached. Measured 2026-12-14 on Dave's Mac (Gemma 4 E4B): cached history under 100 ms to the first word up to 4,000 tokens, 0.2 s at 8,000; uncached about 1 ms a token. Compression (summary) not built: only worth it past about 8,000 tokens |
 | Models warm up at launch and when listening starts | Built | Checked on a Mac: first answer's first sentence in 0.37 s instead of 5.5 s (cold load) |
 | First spoken piece can end at a comma (4+ words) | Built | Speech starts before the first sentence is finished |
-| End of turn: plain rules first, then the emotion model | Built | Ends on a hanging word ("about", "and", "to"…) → keep listening; starts like a question or request → answer; otherwise the model decides. Gemma 3 1B alone got 8–11 of 18 test pauses right |
 | Re-ask when Apple's live text arrives after the pause | Built | Before, "…on the" was judged and the turn never ended |
 | Listening default "Automatic": Parakeet if downloaded, else a downloaded Whisper, else Mac speech | Built | The label shows the pick ("Automatic: Parakeet (local)"); a saved explicit choice wins. Checked with `--snapshot` |
-| Listening model (Parakeet, Whisper) works hands-free | Built | Turn audio kept in memory; on each short pause the audio so far is transcribed (Parakeet 0.3–0.4 s), then the emotion model and the Brain. Checked on a Mac with `--talk-test`: 0.84 s from pause to first words, Mac speech 0.75–1.1 s |
+| Listening model (Parakeet, Whisper) works hands-free | Built | Turn audio kept in memory; on each short pause the audio so far is transcribed (Parakeet 0.3–0.4 s), then the Brain's pause check. Checked on a Mac with `--talk-test`: 0.84 s from pause to first words, Mac speech 0.75–1.1 s (with the old emotion model) |
 | Speech-recognition permission only when Mac speech is the listening model | Built | Microphone permission on the first Start listening; nothing at launch |
-| Brain starts on each short pause, while the emotion model decides | Built | Once the words are known (Mac speech, or a listening model's pause transcript); used if the words did not change, dropped otherwise. Measured on a Mac: 0.64 s → 0.41 s from pause to first spoken piece |
+| The pause check's answer is the answer | Built | Once the words are known (Mac speech, or a listening model's pause transcript); used if the words did not change. Measured 2026-12-14 (one test server): decision in 232 ms, first sentence in 370 ms |
 | Latency log per turn | Built | `os.Logger` category `latency` |
 | Answer spoken sentence by sentence | Built | Mac voice or a voice model |
 | Follow-up turns | Built | Toggle with detection only: listens again after each answer; 10 s of no speech ends the conversation |
@@ -76,7 +74,7 @@ Last checked: 2026-12-14. The app builds and all 162 unit tests pass. The Models
 | Beluga's own voice heard back ("Yeah." right after an answer) is ignored | Built | A one-word filler within 1.5 s of the answer ending, unless Beluga asked a question. Found in the live test on 2026-12-14 |
 | Error window on any conversation error: the plain error, what Beluga heard, "Copy input to clipboard" | Built | Checked with `--snapshot` (`error.png`); speech recognition errors included |
 | "I didn't catch that." when a turn the user ended has no words | Built | Instead of stopping silently |
-| Test set of example transcripts to compare emotion models | Planned | Runs against a runner on a Mac; not part of unit tests |
+| Test set of example transcripts for the Brain's pause checks | Planned | Runs against a runner on a Mac; not part of unit tests |
 | Audio end-of-turn model (for example Smart Turn) | Planned, only if needed | Add if text-only turn detection cuts users off |
 
 ## Emoji reactions
@@ -84,7 +82,7 @@ Last checked: 2026-12-14. The app builds and all 162 unit tests pass. The Models
 | Feature | Status | Notes |
 | --- | --- | --- |
 | Any single emoji allowed | Built | Code checks it is exactly one emoji |
-| Recommended set in the emotion prompt | Built | Online, Gen Z tone: 💀 😭 😂 🫠 👀 💯 🤌 🗿 🧢 🔥 ❤️ 🙏 👍 and more |
+| Recommended reaction set in the Brain's tool block | Built | Group-chat tone, non-face first: 👀 🔥 💯 ❤️ 💡 😂 💀 |
 | Prefer non-face emojis | Built | Faces only when they are the natural online reaction |
 | Thinking is always 💭 | Built | 🤔 is replaced with 💭 |
 
@@ -116,7 +114,6 @@ Last checked: 2026-12-14. The app builds and all 162 unit tests pass. The Models
 | Banner until a runner and Brain are installed | Working | Checked with `--snapshot` |
 | Listening: Mac speech recognition (local), or a speech model | Built | Ollama models with the `audio` capability; llama.cpp by name. Default download Gemma 4 E2B |
 | Listening: Parakeet, Whisper Large v3 Turbo, Whisper Small (English), always listed whatever the runner | Built | Run by whisper.cpp (`parakeet-cli`, `whisper-cli`) bundled in Beluga.app (pinned 1.9.6, about 11 MB; checked working with Homebrew blocked); weights downloaded on demand into `Beluga/speech/`. CLI checked on this Mac: Parakeet 0.3 to 0.6 s, Whisper Turbo 0.8 to 1.1 s per clip including load. Not yet used in a real conversation |
-| Emotion: None or a chat model | Built | Catalog of 5 to 6 small models (Gemma 3 1B default), always listed, plus other installed chat models |
 | Brain: any chat model | Working | Catalog of 8 to 9 models (Gemma 4 default), always listed, plus other installed chat models; shows Downloaded with Ollama on this Mac |
 | Voice: Provider (Mac voice, Kokoro, runner voice models such as Phonon) | Built | Checked with `--snapshot` |
 | Voice: Kokoro (local), always listed whatever the runner | Built | Runs in Beluga's own llama-server (needs llama.cpp 1.1.1 or newer; this Mac has 1.0.0, so not yet heard). 270 MB from ggml-org, downloaded on demand. Shows "Kokoro needs llama.cpp 1.1.1 or newer" when too old |
@@ -129,7 +126,7 @@ Last checked: 2026-12-14. The app builds and all 162 unit tests pass. The Models
 | Delete button for downloaded models, with a confirmation | Built | Ollama `DELETE /api/delete`; llama.cpp removes Beluga's own `models/<id>/` and restarts the server. Not yet run for real |
 | Choices saved per runner | Built | |
 | Refresh | Built | |
-| Cloud providers (OpenAI-compatible) for the Brain | Planned | Base URL, model, API key in the Keychain; clear warning that transcripts leave the Mac; emotion model stays local |
+| Cloud providers (OpenAI-compatible) for the Brain | Planned | Base URL, model, API key in the Keychain; clear warning that transcripts leave the Mac |
 
 ## Settings window
 

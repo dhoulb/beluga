@@ -1,43 +1,38 @@
 import XCTest
 @testable import VoiceAssistantLibrary
 
-// MARK: - Emotion model
+// MARK: - Reaction emoji
 
-final class EmotionModelTests: XCTestCase {
-    func testParsesTurnAndEmoji() {
-        let result = EmotionModel.parse(#"{"turn":"respond","emotion":"💀"}"#)
-        XCTAssertEqual(result, EmotionResult(turn: .respond, emoji: "💀"))
-    }
-
-    func testMalformedReplyFallsBackToContinue() {
-        let result = EmotionModel.parse("not json")
-        XCTAssertEqual(result, EmotionResult(turn: .continue, emoji: EmotionModel.fallbackEmoji))
-    }
-
-    func testUnknownTurnIsContinue() {
-        XCTAssertEqual(EmotionModel.parse(#"{"turn":"maybe","emotion":"👍"}"#).turn, .continue)
-    }
-
+final class ReactionEmojiTests: XCTestCase {
     func testAcceptsAnySingleEmoji() {
         for emoji in ["🐶", "🚀", "❤️", "👂", "😭", "🫠", "👍🏽", "🏳️‍🌈"] {
-            XCTAssertEqual(EmotionModel.sanitizeEmoji(emoji), emoji, "\(emoji) should be accepted")
+            XCTAssertEqual(PauseWords.sanitizeEmoji(emoji), emoji, "\(emoji) should be accepted")
         }
     }
 
     func testRejectsTextDigitsAndMultipleEmojis() {
         for value in ["", "ok", "1", "#", "👍👍", "👍 nice"] {
-            XCTAssertEqual(EmotionModel.sanitizeEmoji(value), EmotionModel.fallbackEmoji, "\(value) should be rejected")
+            XCTAssertEqual(PauseWords.sanitizeEmoji(value), PauseWords.fallbackEmoji, "\(value) should be rejected")
         }
     }
 
     func testThinkingFaceBecomesThoughtBubble() {
-        XCTAssertEqual(EmotionModel.sanitizeEmoji("🤔"), "💭")
+        XCTAssertEqual(PauseWords.sanitizeEmoji("🤔"), "💭")
     }
+}
 
-    func testUserMessageIncludesContext() {
-        let message = EmotionModel.makeUserMessage(transcript: "so anyway", lastUser: "hi", lastAssistant: "hello")
-        XCTAssertTrue(message.contains("User: hi"))
-        XCTAssertTrue(message.contains("so anyway"))
+// MARK: - Pause check
+
+final class PauseCheckTests: XCTestCase {
+    func testWaitLineAndAnswer() {
+        XCTAssertNil(AnswerDraft.start(of: "", finished: false))
+        XCTAssertNil(AnswerDraft.start(of: " …", finished: false), "Not sure until the line ends")
+        XCTAssertEqual(AnswerDraft.start(of: "… 👀\n", finished: false), .wait(emoji: "👀"))
+        XCTAssertEqual(AnswerDraft.start(of: "...🔥", finished: true), .wait(emoji: "🔥"))
+        XCTAssertEqual(AnswerDraft.start(of: "…", finished: true), .wait(emoji: ""))
+        XCTAssertEqual(AnswerDraft.start(of: "P", finished: false), .answer)
+        XCTAssertEqual(AnswerDraft.start(of: "{\"t\"", finished: false), .answer)
+        XCTAssertEqual(AnswerDraft.start(of: "", finished: true), .wait(emoji: ""))
     }
 }
 
@@ -130,9 +125,9 @@ final class SentenceSplitterTests: XCTestCase {
 // MARK: - Prompts
 
 final class PromptTests: XCTestCase {
-    func testPromptsDoNotUseThinkingFace() {
-        XCTAssertFalse(SystemPrompts.emotion.contains("🤔 thinking"))
-        XCTAssertTrue(SystemPrompts.emotion.contains("💭"))
+    func testBrainKnowsThePauseMarks() {
+        XCTAssertTrue(ToolPrompts.block.contains("<pause>"))
+        XCTAssertTrue(ToolPrompts.block.contains("never 🤔"))
     }
 }
 
@@ -263,7 +258,7 @@ final class TurnRuleTests: XCTestCase {
     }
 
     func testAnAnswerTurnEndsByItself() {
-        var config = ConversationConfig(mode: .pushToTalk, detectEndOfTurn: false, mainPrompt: "", emotionPrompt: "",
+        var config = ConversationConfig(mode: .pushToTalk, detectEndOfTurn: false, mainPrompt: "",
                                         timings: .afterPause(seconds: 0), keepListening: false)
         XCTAssertFalse(config.endsTurnsAutomatically)
         config.answeringQuestion = true

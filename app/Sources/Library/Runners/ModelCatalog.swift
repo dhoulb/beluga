@@ -2,16 +2,16 @@ import Foundation
 
 // MARK: - Roles
 
-/// The four jobs a model does in Beluga.
+/// The three jobs a model does in Beluga.
 public enum ModelRole: String, CaseIterable, Identifiable {
-    case listening, emotion, brain, voice
+    case listening, brain, voice
     public var id: String { rawValue }
 
     /// The capability a model needs for this role.
     var capability: ModelCapability {
         switch self {
         case .listening: return .transcription
-        case .emotion, .brain: return .chat
+        case .brain: return .chat
         case .voice: return .speech
         }
     }
@@ -95,7 +95,8 @@ public enum ModelCatalog {
         let order = [BuiltInModels.parakeet.id] + BuiltInModels.all.filter { $0.engine == .whisper }.map(\.id)
         return order.first { builtInInstalled.contains($0) } ?? macID
     }
-    /// Choice id for "no emotion model".
+    /// Choice id for "no model" (no role uses it now; kept so old saved
+    /// selections resolve to nothing).
     public static let noneID = "none"
 
     /// The models Beluga offers to download for a role, best first. The
@@ -103,23 +104,6 @@ public enum ModelCatalog {
     /// models that run well on a Mac.
     public static func options(for role: ModelRole, runner: RunnerKind) -> [CatalogModel] {
         switch (role, runner) {
-        case (.emotion, .ollama):
-            return [
-                ollama("gemma3:1b", "Gemma 3 1B", 815_000_000),
-                ollama("gemma3:270m", "Gemma 3 270M", 292_000_000),
-                ollama("qwen3:0.6b", "Qwen 3 0.6B", 523_000_000),
-                ollama("qwen3.5:0.8b", "Qwen 3.5 0.8B", 1_320_000_000),
-                ollama("llama3.2:1b", "Llama 3.2 1B", 1_320_000_000),
-                ollama("granite4:350m", "Granite 4 350M", 708_000_000)
-            ]
-        case (.emotion, .llamaCpp):
-            return [
-                gguf("gemma-3-1b-it", "Gemma 3 1B", 806_000_000, "ggml-org/gemma-3-1b-it-GGUF", ["gemma-3-1b-it-Q4_K_M.gguf"]),
-                gguf("gemma-3-270m-it", "Gemma 3 270M", 292_000_000, "ggml-org/gemma-3-270m-it-GGUF", ["gemma-3-270m-it-Q8_0.gguf"]),
-                gguf("Qwen3-0.6B", "Qwen 3 0.6B", 429_000_000, "ggml-org/Qwen3-0.6B-GGUF", ["Qwen3-0.6B-Q4_0.gguf"]),
-                gguf("Qwen3.5-0.8B", "Qwen 3.5 0.8B", 533_000_000, "unsloth/Qwen3.5-0.8B-GGUF", ["Qwen3.5-0.8B-Q4_K_M.gguf"]),
-                gguf("Llama-3.2-1B-Instruct", "Llama 3.2 1B", 808_000_000, "unsloth/Llama-3.2-1B-Instruct-GGUF", ["Llama-3.2-1B-Instruct-Q4_K_M.gguf"])
-            ]
         case (.brain, .ollama):
             return [
                 ollama("gemma4", "Gemma 4", 6_580_000_000),
@@ -185,7 +169,7 @@ public enum ModelCatalog {
             return autoID
         case .voice:
             return macID
-        case .emotion, .brain:
+        case .brain:
             return recommended(for: role, runner: runner)?.id ?? noneID
         }
     }
@@ -203,8 +187,6 @@ public enum ModelCatalog {
             let autoName = BuiltInModels.model(id: auto)?.displayName ?? "Mac speech"
             result.append(ModelChoice(id: autoID, label: "Automatic: \(autoName) (local)", isInstalled: true))
             result.append(ModelChoice(id: macID, label: "Mac speech recognition (local)", isInstalled: true))
-        case .emotion:
-            result.append(ModelChoice(id: noneID, label: "None", isInstalled: true))
         case .voice:
             result.append(ModelChoice(id: macID, label: "Mac voice (local)", isInstalled: true))
         case .brain:

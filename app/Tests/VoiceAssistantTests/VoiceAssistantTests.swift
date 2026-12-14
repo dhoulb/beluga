@@ -12,7 +12,6 @@ final class VoiceAssistantTests: XCTestCase {
         XCTAssertEqual(model.respondAfterPauses, 0, "Respond after pauses is Off by default")
         XCTAssertEqual(model.hotkey, .standard)
         XCTAssertEqual(model.mainSystemPrompt, SystemPrompts.main)
-        XCTAssertEqual(model.emotionSystemPrompt, SystemPrompts.emotion)
     }
 
     func testMenuAsksForSetupUntilBrainIsInstalled() {
@@ -31,12 +30,11 @@ final class VoiceAssistantTests: XCTestCase {
         XCTAssertEqual(model.listenMenuTitle, "Start listening")
     }
 
-    func testDetectionNeedsAnEmotionModel() {
+    func testDetectionNeedsOnlyTheBrain() {
         let model = VoiceAssistantModel.forTesting()
         XCTAssertTrue(model.isDetectionActive)
-        model.modelSetup.select(ModelCatalog.noneID, for: .emotion)
+        model.detectEndOfTurn = false
         XCTAssertFalse(model.isDetectionActive)
-        XCTAssertTrue(model.detectEndOfTurn, "The user's choice is kept for when an emotion model returns")
     }
 
     func testSettingsPersist() {
@@ -62,7 +60,7 @@ final class VoiceAssistantTests: XCTestCase {
     /// "Keep listening" off stop after each answer.
     func testKeepListeningDecidesWhetherBelugaContinues() {
         func config(_ mode: ListeningMode, _ detect: Bool, pause: Int = 0, keep: Bool = true, wake: Bool = false) -> ConversationConfig {
-            var config = ConversationConfig(mode: mode, detectEndOfTurn: detect, mainPrompt: "", emotionPrompt: "",
+            var config = ConversationConfig(mode: mode, detectEndOfTurn: detect, mainPrompt: "",
                                             timings: .afterPause(seconds: pause), keepListening: keep)
             config.startedByWakeWord = wake
             return config
@@ -79,13 +77,13 @@ final class VoiceAssistantTests: XCTestCase {
     }
 
     func testWakeWordTurnsAlwaysEndByThemselves() {
-        var config = ConversationConfig(mode: .toggle, detectEndOfTurn: false, mainPrompt: "", emotionPrompt: "", timings: .afterPause(seconds: 0))
+        var config = ConversationConfig(mode: .toggle, detectEndOfTurn: false, mainPrompt: "", timings: .afterPause(seconds: 0))
         XCTAssertFalse(config.endsTurnsAutomatically)
         config.startedByWakeWord = true
         XCTAssertTrue(config.endsTurnsAutomatically)
         XCTAssertEqual(config.effectiveTimings.longSilence, ConversationConfig.wakeWordSilence)
         config.detectEndOfTurn = true
-        XCTAssertEqual(config.effectiveTimings.longSilence, ConversationConfig.wakeWordBackupSilence, "A backup to the emotion model")
+        XCTAssertEqual(config.effectiveTimings.longSilence, ConversationConfig.wakeWordBackupSilence, "A backup to the pause checksl")
         config.timings = .afterPause(seconds: 8)
         XCTAssertEqual(config.effectiveTimings.longSilence, 8, "A chosen pause wins")
     }
