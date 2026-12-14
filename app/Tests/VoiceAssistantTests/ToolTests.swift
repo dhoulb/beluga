@@ -323,6 +323,23 @@ final class BrainStreamTests: XCTestCase {
         XCTAssertEqual(spoken(result.events), "Sorry.")
     }
 
+    func testJSONReply() {
+        // Pieces split anywhere, an escaped quote and a \u escape in "say".
+        let result = run([#"{"do":{"t":"type","s":"none","w":"Say \"hi\""}"#, #","say":"✍️ Done, "#, #"I typed it \u00e9."}"#])
+        XCTAssertEqual(result.events.first, .tool(ToolCall.parse(#"{"t":"type","s":"none","w":"Say \"hi\""}"#)!))
+        XCTAssertEqual(ToolCall.parse(#"{"t":"type","s":"none","w":"Say \"hi\""}"#)?.text, #"Say "hi""#)
+        XCTAssertEqual(spoken(result.events), "✍️ Done, I typed it é.")
+        XCTAssertEqual(result.parser.spokenText, "✍️ Done, I typed it é.")
+
+        let answer = run([#"{"say":"Paris is the capital of France. It is big."}"#])
+        XCTAssertEqual(spoken(answer.events), "Paris is the capital of France. It is big.")
+        XCTAssertFalse(answer.events.contains { if case .tool = $0 { return true }; return false })
+
+        let wait = run([#"{"wait":"👀"}"#])
+        XCTAssertEqual(spoken(wait.events), "👀")
+        XCTAssertEqual(wait.parser.spokenText, "")
+    }
+
     func testTextMarkerOnTheReplyLine() {
         let result = run([#"{"t":"type","s":"none","x":"send"}"#, "\n✍️ --- Running ten", " minutes late."])
         XCTAssertEqual(spoken(result.events), "✍️")

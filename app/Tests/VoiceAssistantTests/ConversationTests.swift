@@ -44,6 +44,14 @@ final class PauseCheckTests: XCTestCase {
         XCTAssertEqual(AnswerDraft.start(of: "{\"t\"", finished: false), .answer)
         XCTAssertEqual(AnswerDraft.start(of: "", finished: true), .wait(emoji: ""))
     }
+
+    func testJSONWaitAndAnswer() {
+        XCTAssertNil(AnswerDraft.start(of: "{\"wa", finished: false))
+        XCTAssertNil(AnswerDraft.start(of: "{\"wait\":\"", finished: false), "Not sure until the emoji ends")
+        XCTAssertEqual(AnswerDraft.start(of: "{\"wait\":\"👀\"", finished: false), .wait(emoji: "👀"))
+        XCTAssertEqual(AnswerDraft.start(of: "{\"say\"", finished: false), .answer)
+        XCTAssertEqual(AnswerDraft.start(of: "{\"do\":{", finished: false), .answer)
+    }
 }
 
 // MARK: - Pause detector

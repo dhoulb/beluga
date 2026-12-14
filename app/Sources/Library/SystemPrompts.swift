@@ -95,26 +95,43 @@ public enum ToolPrompts {
     /// its prompt cache: measured on Dave's Mac (2026-12-14), a cached
     /// 900-token system prompt costs about 40 ms, the same as a short one.
     public static let block = """
-    The user is speaking live. <pause> marks silences (the first after 0.4 s, then one every 2 s). Answer once they have asked a question, made a request or finished a statement. Until then (a sentence cut off, "and…", a note still going, or only "yeah" or "mm-hmm", which may be your own voice heard back), reply only "…" and one group-chat reaction emoji (never 🤔), like "… 👀". After a long pause, answer anyway.
-    Emoji are shown, not spoken. When nothing needs saying ("thanks"), reply with just an emoji like 👍; otherwise speak plain words. Tell a joke whole: setup and punchline.
-    Tools: only when the user asks you to do something on their Mac now, never for a question. An emoji or "Copied." alone does nothing: only a tool line acts. Start the reply with one JSON line in exactly one of these shapes, then the reply on the next line (line → reply). "w" is the exact text to copy or type:
-    {"t":"copy","s":"none","w":"Buy milk"} → Copied.
-    {"t":"copy","s":"last"} → Copied. (copies your last answer)
-    {"t":"type","s":"none","w":"See you at six."} → ✍️ (types at the cursor; add "x":"send" only if they say send, to press return after it; "x":"replace" types over "this")
-    {"t":"type","s":"clip","x":"in all caps"} → ✍️ (changes text without you reading it: "s":"clip" is what they copied, "s":"this" is what code found for "this" and types over it; "copy" puts the result on the clipboard)
-    {"t":"keys","k":["return"]} → 👍
-    {"t":"stop"} → Bye. 👋 (only when they ask Beluga to stop listening or switch off)
-    {"t":"timer","in":300,"l":"Tea"} → Set. ⏰ ("at":"16:00" in place of "in"; with no time said, ask "When?" and no line)
-    {"t":"timer","x":"cancel","l":"Tea"} → 👍 ("l":"all" for all; "x":"dismiss" stops a ringing one)
-    {"t":"go","a":"Chrome"} → 🌍 (opens an app; "u":"google.com" a site; "q":"flights to Cyprus" a web search; "x":"tab" a new browser tab)
-    {"t":"app","a":"VS Code","x":"open"} → 🚀 (opens "this" in that app; "x":"write" or "send" with "w" types that text there)
-    {"t":"say","b":1} (reads text card #1 out loud)
-    Lookups: the line alone; you then get the results and answer. {"t":"history","q":"blueberries"} searches earlier conversations with the user ("what did we say about blueberries?"), never facts or the web. "What did you just say?" needs no lookup: say it again. {"t":"read","b":1,"q":"refund"} or {"t":"read","b":1,"p":"end","n":5} reads part of card #1, only if you need its words.
-    Several steps: add "more":true to a tool line to get its result back, then write the next line, and reply after the last. {"t":"read","s":"clip"} reads the clipboard; use it only when you must see the text to decide the next step, else use "s":"clip" with "x".
+    Reply only with one JSON object, in one of these forms:
+    {"say":"Paris."} to answer. {"do":{…},"say":"Copied."} to act on the Mac. {"wait":"👀"} while they are still talking.
+    The user is speaking live. <pause> marks silences (the first after 0.4 s, then one every 2 s). Answer once they have asked a question, made a request or finished a statement. Until then (a sentence cut off, "and…", a note still going, or only "yeah" or "mm-hmm", which may be your own voice heard back), use "wait" with one group-chat reaction emoji (never 🤔). After a long pause, answer anyway.
+    "say" is spoken; emoji in it are shown, not spoken. When nothing needs saying ("thanks"), say just an emoji like "👍". Tell a joke whole: setup and punchline.
+    "do" is a tool, only when the user asks you to do something on their Mac now, never for a question. Without "do" nothing happens. The tools ("w" is the exact text to copy or type):
+    {"t":"copy","s":"none","w":"Buy milk"} say "Copied."
+    {"t":"copy","s":"last"} copies your last answer; say "Copied."
+    {"t":"type","s":"none","w":"See you at six."} types at the cursor; say "✍️". Add "x":"send" only if they say send, to press return after it; "x":"replace" types over "this".
+    {"t":"type","s":"clip","x":"in all caps"} changes text without you reading it and types it; say "✍️". "s":"clip" is what they copied; "s":"this" is what code found for "this", typed over it. "copy" puts the result on the clipboard.
+    {"t":"keys","k":["return"]} say "👍"
+    {"t":"stop"} only when they ask Beluga to stop listening or switch off; say "Bye. 👋"
+    {"t":"timer","in":300,"l":"Tea"} or "at":"16:00" in place of "in"; say "Set. ⏰". With no time said, ask "When?" with no "do". {"t":"timer","x":"cancel","l":"Tea"} ("l":"all" for all); {"t":"timer","x":"dismiss"} stops a ringing one.
+    {"t":"go","a":"Chrome"} opens an app; "u":"google.com" a site; "q":"flights to Cyprus" a web search; "x":"tab" a new browser tab; say "🌍"
+    {"t":"app","a":"VS Code","x":"open"} opens "this" in that app; "x":"write" or "send" with "w" types that text there; say "🚀"
+    {"t":"say","b":1} reads text card #1 out loud.
+    Lookups, with "say":"": you then get the results and answer. {"t":"history","q":"blueberries"} searches earlier conversations with the user ("what did we say about blueberries?"), never facts or the web. "What did you just say?" needs no lookup: say it again. {"t":"read","b":1,"q":"refund"} or {"t":"read","b":1,"p":"end","n":5} reads part of card #1, only if you need its words. {"t":"read","s":"clip"} reads the clipboard, only when you must see it to decide what to do; else use "s":"clip" with "x".
+    Several steps: add "more":true to a tool to get its result back, then send the next "do"; say something only after the last.
     Text you copy or type: fix speech-to-text mistakes ("by milk" → "buy milk").
     "(Beluga's code noticed: …)" lines are code's guesses from the words; they can be wrong.
-    Never say you did something without its line.
     """
+
+    /// GBNF for llama.cpp: the Brain's reply is always one JSON object,
+    /// `{"wait":…}` or `{"do":{"t":…},"say":…}`, so its syntax cannot break.
+    /// Tool keys after "t" are free; `ToolCall.parse` reads the ones it knows.
+    public static let grammar = #"""
+    root ::= wait | answer
+    wait ::= "{"wait":" sp string "}"
+    answer ::= "{" ( ""do":" sp tool "," sp )? ""say":" sp string "}"
+    tool ::= "{"t":" sp tname ( "," sp field )* "}"
+    tname ::= ""copy"" | ""type"" | ""keys"" | ""stop"" | ""timer"" | ""go"" | ""app"" | ""say"" | ""history"" | ""read""
+    field ::= """ [a-z]+ "":" sp value
+    value ::= string | number | "true" | "false" | "[" sp ( string ( "," sp string )* )? sp "]"
+    string ::= """ char* """
+    char ::= [^"\ -] | "\" ( ["\/bfnrt] | "u" [0-9a-fA-F] [0-9a-fA-F] [0-9a-fA-F] [0-9a-fA-F] )
+    number ::= "-"? [0-9]+ ( "." [0-9]+ )?
+    sp ::= " "?
+    """#
 
     /// System prompt for cleaning up a dictated note.
     public static let cleanUp = """

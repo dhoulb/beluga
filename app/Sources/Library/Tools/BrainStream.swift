@@ -172,7 +172,8 @@ public enum BrainEvent: Equatable {
 ///
 /// The tool line and the text are never spoken.
 public struct BrainStreamParser {
-    private enum State { case start, answer, toolLine, spoken, text }
+    private enum State { case start, answer, toolLine, spoken, text, json }
+    private var reply = ReplyJSON()
     private var state = State.start
     private var buffer = ""
     private var splitter = SentenceSplitter()
@@ -192,6 +193,17 @@ public struct BrainStreamParser {
                 rest = ""
                 let trimmed = buffer.drop { $0.isWhitespace }
                 guard let first = trimmed.first else { break }
+                if first == "{" {
+                    // The JSON reply ({"do":…,"say":…} or {"wait":…}), or an
+                    // old-style tool line ({"t":…}): the first key decides.
+                    guard let key = Self.firstKey(String(trimmed)) else { break }
+                    if ["say", "do", "wait"].contains(key) {
+                        state = .json
+                        rest = String(trimmed)
+                        buffer = ""
+                        break
+                    }
+                }
                 if first == "{" || first == "`" {
                     state = .toolLine
                     rest = String(trimmed)
@@ -291,8 +303,50 @@ public struct BrainStreamParser {
                 bodyText += rest
                 events.append(.text(rest))
                 rest = ""
+            case .json:
+                events += jsonEvents(rest)
+                rest = ""
             }
         }
+        return events
+    }
+
+    /// The first key of a JSON object being streamed, once it is complete.
+    /// A first character that is not a quote gives "".
+    static func firstKey(_ text: String) -> String? {
+        let afterBrace = text.dropFirst().drop { $0.isWhitespace }
+        guard let quote = afterBrace.first else { return nil }
+        guard quote == "\"" else { return "" }
+        let keyStart = afterBrace.dropFirst()
+        guard let end = keyStart.firstIndex(of: "\"") else { return nil }
+        return String(keyStart[..<end])
+    }
+
+    /// Reads the JSON reply character by character: the tool object ("do")
+    /// as soon as it closes, and the words ("say") as they stream, decoded.
+    private mutating func jsonEvents(_ piece: String) -> [BrainEvent] {
+        var events: [BrainEvent] = []
+        var said = ""
+        func flushSaid(_ events: inout [BrainEvent]) {
+            guard !said.isEmpty else { return }
+            spokenText += said
+            let sentences = splitter.append(said)
+            if !sentences.isEmpty { events.append(.speak(sentences)) }
+            said = ""
+        }
+        for char in piece {
+            switch reply.feed(char) {
+            case .none: break
+            case .said(let text): said += text
+            case .tool(let line):
+                flushSaid(&events)
+                events.append(Self.toolEvent(line))
+            case .wait(let emoji):
+                flushSaid(&events)
+                if !emoji.isEmpty { events.append(.speak([emoji])) }
+            }
+        }
+        flushSaid(&events)
         return events
     }
 
@@ -347,6 +401,9 @@ public struct BrainStreamParser {
             }
         case .text:
             break
+        case .json:
+            if let open = reply.openTool { events.append(.badTool(open)) }
+            if let rest = splitter.flush() { events.append(.speak([rest])) }
         }
         buffer = ""
         return events
@@ -399,5 +456,131 @@ public struct BrainStreamParser {
     /// never spoken, wherever it is in the reply.
     static func looksLikeToolLine(_ line: String) -> Bool {
         line.hasPrefix("{") && line.contains("\"")
+    }
+}
+
+
+// MARK: - JSON reply
+
+/// A streaming reader for the Brain's JSON reply, one character at a time:
+/// `{"do":{"t":"copy",…},"say":"Copied."}` or `{"wait":"👀"}`. llama.cpp's
+/// grammar (`ToolPrompts.grammar`) keeps the syntax valid; unknown keys are
+/// skipped.
+struct ReplyJSON {
+    enum Output: Equatable {
+        case said(String)
+        case tool(String)
+        case wait(String)
+    }
+
+    private enum Place {
+        case expectKey, inKey, expectColon, expectValue
+        case inSay, inWait, inTool, skipString, skipOther, afterValue, done
+    }
+
+    private var place = Place.expectKey
+    private var started = false
+    private var key = ""
+    private var escaped = false
+    private var unicode: String?
+    private var highSurrogate: UInt16?
+    private var depth = 0
+    private var inString = false
+    private var toolText = ""
+    private var waitText = ""
+
+    /// A tool object that never closed, for the error log.
+    var openTool: String? { place == .inTool ? toolText : nil }
+
+    mutating func feed(_ char: Character) -> Output? {
+        if !started {
+            if char == "{" { started = true }
+            return nil
+        }
+        switch place {
+        case .expectKey:
+            if char == "\"" { key = ""; place = .inKey }
+            else if char == "}" { place = .done }
+        case .inKey:
+            if char == "\"" { place = .expectColon } else { key.append(char) }
+        case .expectColon:
+            if char == ":" { place = .expectValue }
+        case .expectValue:
+            if char.isWhitespace { return nil }
+            switch (key, char) {
+            case ("say", "\""): place = .inSay; escaped = false
+            case ("wait", "\""): place = .inWait; escaped = false; waitText = ""
+            case ("do", "{"): place = .inTool; toolText = "{"; depth = 1; inString = false; escaped = false
+            case (_, "\""): place = .skipString; escaped = false
+            default:
+                place = .skipOther; depth = (char == "{" || char == "[") ? 1 : 0; inString = false; escaped = false
+                if depth == 0 { place = .afterValue }
+            }
+        case .inSay:
+            if let text = decode(char, closing: { self.place = .afterValue }) { return .said(text) }
+        case .inWait:
+            if let text = decode(char, closing: { self.place = .afterValue }) { waitText += text }
+            if place == .afterValue { return .wait(PauseWords.sanitizeEmoji(waitText)) }
+        case .inTool:
+            toolText.append(char)
+            if inString {
+                if escaped { escaped = false } else if char == "\\" { escaped = true } else if char == "\"" { inString = false }
+            } else if char == "\"" {
+                inString = true
+            } else if char == "{" {
+                depth += 1
+            } else if char == "}" {
+                depth -= 1
+                if depth == 0 { place = .afterValue; return .tool(toolText) }
+            }
+        case .skipString:
+            if escaped { escaped = false } else if char == "\\" { escaped = true } else if char == "\"" { place = .afterValue }
+        case .skipOther:
+            if inString {
+                if escaped { escaped = false } else if char == "\\" { escaped = true } else if char == "\"" { inString = false }
+            } else if char == "\"" {
+                inString = true
+            } else if char == "{" || char == "[" {
+                depth += 1
+            } else if char == "}" || char == "]" {
+                depth -= 1
+                if depth == 0 { place = .afterValue }
+            }
+        case .afterValue:
+            if char == "," { place = .expectKey } else if char == "}" { place = .done }
+        case .done:
+            break
+        }
+        return nil
+    }
+
+    /// One character of a JSON string: the decoded text, or nil (inside an
+    /// escape, or the closing quote, which calls `closing`).
+    private mutating func decode(_ char: Character, closing: () -> Void) -> String? {
+        if var hex = unicode {
+            hex.append(char)
+            guard hex.count == 4 else { unicode = hex; return nil }
+            unicode = nil
+            guard let unit = UInt16(hex, radix: 16) else { return nil }
+            if UTF16.isLeadSurrogate(unit) { highSurrogate = unit; return nil }
+            if UTF16.isTrailSurrogate(unit), let high = highSurrogate {
+                highSurrogate = nil
+                return String(decoding: [high, unit], as: UTF16.self)
+            }
+            return String(decoding: [unit], as: UTF16.self)
+        }
+        if escaped {
+            escaped = false
+            switch char {
+            case "n": return "\n"
+            case "t": return " "
+            case "r", "b", "f": return ""
+            case "u": unicode = ""; return nil
+            default: return String(char)
+            }
+        }
+        if char == "\\" { escaped = true; return nil }
+        if char == "\"" { closing(); return nil }
+        return String(char)
     }
 }

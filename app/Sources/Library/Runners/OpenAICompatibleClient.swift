@@ -95,14 +95,16 @@ public final class OpenAICompatibleClient {
     public func streamChat(
         model: String,
         messages: [[String: String]],
-        system: String? = nil
+        system: String? = nil,
+        grammar: String? = nil
     ) -> AsyncThrowingStream<String, Error> {
         AsyncThrowingStream { continuation in
             let task = Task {
                 do {
                     let body = Self.chatBody(
                         model: model, messages: messages, system: system, stream: true,
-                        jsonSchema: nil, temperature: nil, maxTokens: nil
+                        jsonSchema: nil, temperature: nil, maxTokens: nil,
+                        grammar: self.runnerName == "llama.cpp" ? grammar : nil
                     )
                     let request = try self.makeJSONRequest(path: "v1/chat/completions", body: body, timeout: 300)
                     let bytes: URLSession.AsyncBytes
@@ -188,7 +190,8 @@ public final class OpenAICompatibleClient {
         stream: Bool,
         jsonSchema: [String: Any]?,
         temperature: Double?,
-        maxTokens: Int?
+        maxTokens: Int?,
+        grammar: String? = nil
     ) -> [String: Any] {
         var all = messages
         if let system, !system.isEmpty {
@@ -201,6 +204,8 @@ public final class OpenAICompatibleClient {
                 "json_schema": ["name": "reply", "strict": true, "schema": jsonSchema] as [String: Any]
             ] as [String: Any]
         }
+        // A GBNF grammar (llama.cpp only): the reply cannot break its syntax.
+        if let grammar { body["grammar"] = grammar }
         if let temperature { body["temperature"] = temperature }
         if let maxTokens { body["max_tokens"] = maxTokens }
         // Thinking models (Gemma 4, Qwen) are slow when they reason first.

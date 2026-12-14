@@ -128,6 +128,7 @@ Last checked: 2026-12-14. The app builds and all 162 unit tests pass. The Models
 | Choices saved per runner | Built | |
 | Refresh | Built | |
 | Cloud providers (OpenAI-compatible) for the Brain | Planned | Base URL, model, API key in the Keychain; clear warning that transcripts leave the Mac |
+| Smaller, faster fine-tuned Brain: Gemma 4 E2B trained (LoRA, MLX) on Beluga's JSON reply format | Planned, only if needed | Dave, 2026-12-14: try if the grammar alone is not enough or answers need to be faster; about 1.5–2× faster than E4B; retrain for each new Gemma |
 
 ## Settings window
 

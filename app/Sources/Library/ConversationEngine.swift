@@ -404,7 +404,7 @@ public final class ConversationEngine {
     /// The question for the Brain when a timer rings.
     static func ringQuestion(_ item: TimerItem) -> String {
         let set = item.context.map { "It was set in this conversation:\n\($0)\n" } ?? ""
-        return "(Beluga's \(item.kind.rawValue) \"\(item.label)\" just went off. \(set)Say one short spoken line that fits, like what to do now. No JSON line.)"
+        return "(Beluga's \(item.kind.rawValue) \"\(item.label)\" just went off. \(set)Say one short spoken line that fits, like what to do now, with no tool.)"
     }
 
     /// A timer rang: the Brain says one short line that fits the turn that
@@ -689,7 +689,7 @@ public final class ConversationEngine {
         var made: AnswerDraft?
         let check = AnswerDraft(
             question: words,
-            source: stack.client.streamChat(model: stack.brain, messages: messages, system: config.mainPrompt)
+            source: stack.client.streamChat(model: stack.brain, messages: messages, system: config.mainPrompt, grammar: ToolPrompts.grammar)
         ) { [weak self] start in
             DispatchQueue.main.async {
                 guard let self, self.generation == turnGeneration, self.phase == .listening,
@@ -957,6 +957,16 @@ final class AnswerDraft {
     static func start(of head: String, finished: Bool) -> Start? {
         let text = head.drop { $0.isWhitespace }
         guard let first = text.first else { return finished ? .wait(emoji: "") : nil }
+        if first == "{" {
+            // The JSON reply: {"wait":"👀"} waits; "do" or "say" answers.
+            guard let key = BrainStreamParser.firstKey(String(text)) else { return finished ? .wait(emoji: "") : nil }
+            guard key == "wait" else { return .answer }
+            var reader = ReplyJSON()
+            for char in text {
+                if case .wait(let emoji) = reader.feed(char) { return .wait(emoji: emoji) }
+            }
+            return finished ? .wait(emoji: "") : nil
+        }
         guard first == "…" || first == "." else { return .answer }
         guard finished || text.contains("\n") else { return nil }
         let line = text.split(separator: "\n", maxSplits: 1).first.map(String.init) ?? ""
@@ -1144,7 +1154,7 @@ extension ConversationEngine {
         }
 
         var messages = Self.brainMessages(question: brainQuestion, history: history)
-        var pieces = draft?.stream ?? stack.client.streamChat(model: stack.brain, messages: messages, system: system)
+        var pieces = draft?.stream ?? stack.client.streamChat(model: stack.brain, messages: messages, system: system, grammar: ToolPrompts.grammar)
         var parser = BrainStreamParser()
         var lookups = 0
         var spokenBefore = ""
@@ -1190,12 +1200,17 @@ extension ConversationEngine {
 
         do {
             while true {
+                var raw = ""
                 for try await piece in pieces {
                     if Task.isCancelled { return }
+                    raw += piece
                     await handle(parser.append(piece))
                 }
                 await handle(parser.finish())
                 if Task.isCancelled { return }
+                // The Brain's reply word for word, so History shows what it
+                // really wrote when something goes wrong.
+                trace("🧾 Brain wrote: " + raw.trimmingCharacters(in: .whitespacesAndNewlines))
                 // A tool line that could not be read, and nothing else: ask
                 // once more, saying so. Nothing of it was spoken.
                 if let bad = badTool, call == nil, !retried,
@@ -1205,7 +1220,7 @@ extension ConversationEngine {
                     trace("🔁 Asking the Brain again")
                     messages.append(["role": "assistant", "content": bad])
                     messages.append(["role": "user", "content": "(That tool line could not be read. Write it in one of the shapes given, or answer in words: " + question + ")"])
-                    pieces = stack.client.streamChat(model: stack.brain, messages: messages, system: system)
+                    pieces = stack.client.streamChat(model: stack.brain, messages: messages, system: system, grammar: ToolPrompts.grammar)
                     parser = BrainStreamParser()
                     continue
                 }
@@ -1227,9 +1242,9 @@ extension ConversationEngine {
                     trace("🪜 Step \(steps): \(step.summary) \(done)")
                     if !stepNotes.isEmpty { stepNotes += " " }
                     stepNotes += done
-                    messages.append(["role": "assistant", "content": step.lookupLine])
+                    messages.append(["role": "assistant", "content": #"{"do":"# + step.lookupLine + #","say":""}"#])
                     messages.append(["role": "user", "content": done + "\n(Write the next step, or reply if that was the last: " + question + ")"])
-                    pieces = stack.client.streamChat(model: stack.brain, messages: messages, system: system)
+                    pieces = stack.client.streamChat(model: stack.brain, messages: messages, system: system, grammar: ToolPrompts.grammar)
                     parser = BrainStreamParser()
                     badTool = nil
                     continue
@@ -1245,9 +1260,9 @@ extension ConversationEngine {
                 latencyLog.log("Lookup \(lookupCall.tool.rawValue, privacy: .public): \(found.count) characters")
                 trace("🧠 Lookup \(lookupCall.summary): \(found.count) characters back")
                 spokenBefore += parser.spokenText.isEmpty ? "" : parser.spokenText + " "
-                messages.append(["role": "assistant", "content": lookupCall.lookupLine])
+                messages.append(["role": "assistant", "content": #"{"do":"# + lookupCall.lookupLine + #","say":""}"#])
                 messages.append(["role": "user", "content": found + "\n(Now answer from this, with no more lookups: " + question + ")"])
-                pieces = stack.client.streamChat(model: stack.brain, messages: messages, system: system)
+                pieces = stack.client.streamChat(model: stack.brain, messages: messages, system: system, grammar: ToolPrompts.grammar)
                 parser = BrainStreamParser()
                 badTool = nil
             }
