@@ -164,3 +164,11 @@ Beluga can act, not only talk. Code finds the common commands with plain phrase 
 | "This" means the selection, the focused box, the browser tab, or the last answer | Planned | After timers. Only that text goes to the Brain, and only when "this" or "that" is said |
 | "A bit more": add to or change a recent note or typed text | Planned | Next step after the Mac test. Code keeps a log of recent actions and picks the target; models only get the one line they need. Where an app hides its text from Accessibility (Chrome, Electron), the same ⌘A/⌘C and paste fallback as text box editing. With Accessibility permission off, the tool fails and Beluga says so |
 | Edit the focused text box | Planned | Next step. Read the box with Accessibility, rewrite, select all and insert so ⌘Z works. Where an app hides its text from Accessibility (Chrome, Electron), fall back to ⌘A/⌘C and paste, only in a real text field. With Accessibility permission off, the tool fails and Beluga says so |
+
+## Beluga window and Learn
+
+| Feature | Status | Notes |
+| --- | --- | --- |
+| One Beluga window with Settings, Models, History and Learn tabs; the menu items open their tab | Built | Not yet checked on a Mac |
+| Learn tab: each feature with an example line and "Demo it!"; "Demo all" (Stop while playing) | Built | Beluga announces each demo, a second voice of the other gender says the line, Beluga hears it with its real listening model and answers live with your settings. Demo turns stay out of History; demo timers are removed. Not yet checked on a Mac |
+

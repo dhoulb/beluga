@@ -34,7 +34,7 @@ public enum TurnPlan: Equatable {
     /// was already a note (from a pause). `lastAnswer`: Beluga's last answer.
     public static func decide(final text: String, dictation: (kind: NoteKind, command: String)?,
                               lastAnswer: String?, names: [String] = ["beluga"],
-                              ringing: Bool = false, now: Date = Date()) -> TurnPlan {
+                              ringing: Bool = false, answering: Bool = false, now: Date = Date()) -> TurnPlan {
         if let dictation {
             return notePlan(dictation.kind, command: dictation.command, text: text)
         }
@@ -53,7 +53,9 @@ public enum TurnPlan: Equatable {
         case .keys(let chords, _):
             return .keys(chords)
         case .none:
-            if let command = TimerCommands.parse(text, now: now) { return .timer(command) }
+            // An answer to Beluga's question ("At 6 pm" after "What time?")
+            // goes to the Brain, which knows what it answers.
+            if !answering, let command = TimerCommands.parse(text, now: now) { return .timer(command) }
             return .answer(hint: CommandMatcher.mentionsTool(text))
         }
     }

@@ -111,6 +111,19 @@ public class VoiceAssistantModel: ObservableObject {
         didSet { save(emotionSystemPrompt, default: SystemPrompts.emotion, key: Key.emotionPrompt) }
     }
 
+    /// Plays the demos in the Learn tab.
+    public let demo = DemoPlayer()
+
+    /// Plays one demo, or all of them with nil. Uses the user's own models
+    /// and voice. Not while a conversation runs.
+    public func playDemo(_ item: DemoItem?) {
+        guard !isConversationActive, !demo.isPlaying else { return }
+        demo.engine = conversation
+        demo.timers = timers
+        demo.onPlayingChange = { [weak self] _ in self?.updateWakeListening() }
+        demo.play(item)
+    }
+
     /// The conversation (created on first use, so tests never touch audio).
     public private(set) lazy var conversation: ConversationEngine = makeConversation()
 
@@ -209,7 +222,7 @@ public class VoiceAssistantModel: ObservableObject {
     /// on and no conversation runs.
     public func updateWakeListening() {
         guard allowsWakeListening else { return }
-        guard wakeWordEnabled || wakeTestMode, !isConversationActive, phase == .idle else {
+        guard wakeWordEnabled || wakeTestMode, !isConversationActive, phase == .idle, !demo.isPlaying else {
             wakeListener?.stop()
             if !wakeWordEnabled { wakeWordProblem = nil }
             return
@@ -298,6 +311,11 @@ public class VoiceAssistantModel: ObservableObject {
     /// The hotkey went down (or the menu button was pressed).
     public func hotkeyPressed() {
         lastErrorMessage = nil
+        // A demo plays: the hotkey stops it.
+        if demo.isPlaying {
+            demo.stop()
+            return
+        }
         // A ringing timer: the hotkey only stops it.
         if timers.isRinging {
             timers.dismissRinging()

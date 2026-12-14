@@ -101,6 +101,13 @@ public final class TimerStore: ObservableObject {
         return matches
     }
 
+    /// Removes timers by id (a demo cleans up the timers it set).
+    public func remove(ids: Set<UUID>) {
+        guard items.contains(where: { ids.contains($0.id) }) else { return }
+        items.removeAll { ids.contains($0.id) }
+        save()
+    }
+
     /// Stops the ringing timers.
     public func dismissRinging() {
         ringing.removeAll()

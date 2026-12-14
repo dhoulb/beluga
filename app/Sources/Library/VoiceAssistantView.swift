@@ -464,30 +464,77 @@ struct TransferView: View {
 
 // MARK: - Windows
 
-/// Opens the Settings and Models windows. Each window is made once and
-/// reused. (A SwiftUI sheet does not show reliably from a `MenuBarExtra`.)
+/// The tabs of the Beluga window.
+public enum BelugaTab: String, CaseIterable {
+    case settings, models, history, learn
+
+    var title: String {
+        switch self {
+        case .settings: return "Settings"
+        case .models: return "Models"
+        case .history: return "History"
+        case .learn: return "Learn"
+        }
+    }
+}
+
+/// Which tab the Beluga window shows.
+final class BelugaTabSelection: ObservableObject {
+    @Published var tab: BelugaTab = .settings
+}
+
+/// One window with Settings, Models, History and Learn as tabs. The menu
+/// items open it on their tab.
+struct BelugaMainView: View {
+    @ObservedObject var model: VoiceAssistantModel
+    @ObservedObject var selection: BelugaTabSelection
+    let close: () -> Void
+
+    var body: some View {
+        TabView(selection: $selection.tab) {
+            SettingsView(model: model, setup: model.modelSetup, onDismiss: close)
+                .tabItem { Text(BelugaTab.settings.title) }
+                .tag(BelugaTab.settings)
+            ModelsView(setup: model.modelSetup, onDismiss: close)
+                .tabItem { Text(BelugaTab.models.title) }
+                .tag(BelugaTab.models)
+            HistoryView(history: model.history)
+                .tabItem { Text(BelugaTab.history.title) }
+                .tag(BelugaTab.history)
+            LearnView(model: model, demo: model.demo)
+                .tabItem { Text(BelugaTab.learn.title) }
+                .tag(BelugaTab.learn)
+        }
+        .padding(.top, 6)
+        .frame(minWidth: 600, minHeight: 640)
+        .onChange(of: selection.tab) { tab in
+            if tab == .models { Task { await model.modelSetup.refresh() } }
+        }
+    }
+}
+
+/// Opens the Beluga window (and the error window). Each window is made once
+/// and reused. (A SwiftUI sheet does not show reliably from a `MenuBarExtra`.)
 public enum BelugaWindows {
     private static var windows: [String: NSWindow] = [:]
+    private static let selection = BelugaTabSelection()
+    /// The Beluga window's title.
+    public static let mainTitle = "Beluga"
 
-    public static func showSettings(for model: VoiceAssistantModel) {
-        show(title: "Beluga Settings", size: NSSize(width: 560, height: 680)) { close in
-            AnyView(SettingsView(model: model, setup: model.modelSetup, onDismiss: close))
+    /// Opens the Beluga window on a tab.
+    public static func show(_ tab: BelugaTab, for model: VoiceAssistantModel) {
+        selection.tab = tab
+        show(title: mainTitle, size: NSSize(width: 620, height: 760)) { close in
+            AnyView(BelugaMainView(model: model, selection: selection, close: close))
         }
+        if tab == .models { Task { await model.modelSetup.refresh() } }
     }
 
-    public static func showModels(for model: VoiceAssistantModel) {
-        show(title: "Beluga Models", size: NSSize(width: 600, height: 760)) { close in
-            AnyView(ModelsView(setup: model.modelSetup, onDismiss: close))
-        }
-        Task { await model.modelSetup.refresh() }
-    }
-
+    public static func showSettings(for model: VoiceAssistantModel) { show(.settings, for: model) }
+    public static func showModels(for model: VoiceAssistantModel) { show(.models, for: model) }
     /// Past turns: what Beluga heard and answered.
-    public static func showHistory(for model: VoiceAssistantModel) {
-        show(title: "Beluga History", size: NSSize(width: 560, height: 640)) { _ in
-            AnyView(HistoryView(history: model.history))
-        }
-    }
+    public static func showHistory(for model: VoiceAssistantModel) { show(.history, for: model) }
+    public static func showLearn(for model: VoiceAssistantModel) { show(.learn, for: model) }
 
     /// Shows what went wrong, with a button that copies what Beluga heard.
     /// Each error replaces the last one.

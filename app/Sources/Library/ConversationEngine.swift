@@ -112,6 +112,8 @@ public final class ConversationEngine {
     public var onHeard: ((String) -> Void)?
     /// The Brain's full answer to the last heard turn (for History).
     public var onAnswer: ((String) -> Void)?
+    /// A demo turn's answer (demo turns stay out of History).
+    public var onScriptedAnswer: ((String) -> Void)?
 
     /// Called at the start of each turn to read current settings.
     public var configProvider: () -> ConversationConfig
@@ -165,6 +167,9 @@ public final class ConversationEngine {
     private var isFollowUp = false
     /// The next turn answers a question Beluga asked.
     private var isAnsweringQuestion = false
+    /// A demo turn runs (see `runScripted`): no microphone, no History
+    /// entry, and no listening after the answer.
+    private var isScripted = false
     /// When words were last heard. Turns of room noise with no words do not
     /// count, so a noisy room cannot keep Beluga listening forever.
     private var lastWordsAt = Date()
@@ -306,6 +311,89 @@ public final class ConversationEngine {
         phase = .idle
     }
 
+    // MARK: - Demo turns
+
+    /// Runs one turn from a demo, with no microphone. With a Parakeet or
+    /// Whisper listening model and `audio` (the line spoken by the demo
+    /// voice), the words come from transcribing that audio, so listening is
+    /// shown for real; otherwise `text` is used. Then the turn runs as usual:
+    /// turn plan, tools, Brain, voice. Returns what Beluga heard.
+    @discardableResult
+    public func runScripted(_ text: String, audio: URL? = nil) async throws -> String {
+        let ready = await MainActor.run { self.phase == .idle }
+        guard ready else { return text }
+        let stack = try await stackProvider()
+        var heard = text
+        if let audio, case .builtIn(let model) = stack.listening {
+            await MainActor.run {
+                self.phase = .listening
+                self.onEmoji?(OverlayEmoji.listening, .listening)
+            }
+            if let words = try? await WhisperCpp.transcribe(audio, with: model),
+               !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                heard = words.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+        }
+        let question = heard
+        let setup = await MainActor.run { () -> (Int, String, [ConversationMemory.Exchange], TurnPlan) in
+            self.stack = stack
+            self.speaker = makeSpeaker(for: stack.voice, speed: stack.speed)
+            self.config = self.configProvider()
+            self.isScripted = true
+            self.stopAfterAnswer = true
+            self.dictation = nil
+            self.frontApp = FrontApp.current() ?? self.frontApp
+            self.generation += 1
+            self.turnEndedAt = Date()
+            self.heardText = question
+            self.phase = .thinking
+            self.onEmoji?(OverlayEmoji.thinking, .thinking)
+            let plan = TurnPlan.decide(final: question, dictation: nil,
+                                       lastAnswer: self.lastAssistant, names: ["beluga", self.config.wakeWord],
+                                       ringing: self.timers?.isRinging ?? false,
+                                       answering: Self.asksUser(self.lastAssistant ?? ""))
+            return (self.generation, self.config.mainPrompt, self.memory.exchanges, plan)
+        }
+        let task = Task { [weak self] in
+            guard let self else { return }
+            await self.respond(to: question, plan: setup.3, early: nil, stack: stack, system: setup.1,
+                               history: setup.2, turnGeneration: setup.0, keepGoing: false)
+        }
+        await MainActor.run { self.answerTask = task }
+        await task.value
+        await MainActor.run {
+            self.isScripted = false
+            if self.phase != .idle { self.stop() }
+        }
+        return question
+    }
+
+    /// Speaks a fixed line in Beluga's voice (a demo announcement).
+    public func say(_ text: String) async throws {
+        let ready = await MainActor.run { self.phase == .idle }
+        guard ready else { return }
+        let stack = try await stackProvider()
+        var splitter = SentenceSplitter()
+        var sentences = splitter.append(text + " ")
+        if let rest = splitter.flush() { sentences.append(rest) }
+        let speaker = await MainActor.run { () -> AnswerSpeaker in
+            self.stack = stack
+            self.speaker = makeSpeaker(for: stack.voice, speed: stack.speed)
+            self.generation += 1
+            self.phase = .speaking
+            self.onEmoji?(OverlayEmoji.speaking, .speaking)
+            sentences.forEach { self.speaker.enqueue($0) }
+            return self.speaker
+        }
+        await speaker.waitUntilDone()
+        await MainActor.run { if self.phase == .speaking { self.stop() } }
+    }
+
+    /// Shows an emoji in the notch (a demo reaction or "listening").
+    public func show(_ emoji: String, motion: OverlayMotion) {
+        onEmoji?(emoji, motion)
+    }
+
     // MARK: - Turns
 
     private func beginTurn(preRoll: (samples: [Float], sampleRate: Double)? = nil) {
@@ -437,7 +525,8 @@ public final class ConversationEngine {
             let plan = await MainActor.run {
                 TurnPlan.decide(final: finalQuestion, dictation: self.dictation,
                                 lastAnswer: self.lastAnswerProvider?() ?? self.lastAssistant, names: names,
-                                ringing: self.timers?.isRinging ?? false)
+                                ringing: self.timers?.isRinging ?? false,
+                                answering: Self.asksUser(self.lastAssistant ?? ""))
             }
             await self.respond(to: finalQuestion, plan: plan, early: early, stack: stack, system: system,
                                history: history, turnGeneration: turnGeneration, keepGoing: keepGoing)
@@ -907,6 +996,14 @@ extension ConversationEngine {
         }
         if draft == nil { early?.cancel() }
 
+        // An answer to Beluga's question ("At 6 pm") is checked together with
+        // the request it answers ("Remind me to call Sam").
+        let checkText: String
+        if let last = history.last, Self.asksUser(last.assistant) {
+            checkText = last.user + " " + question
+        } else {
+            checkText = question
+        }
         let messages = Self.brainMessages(question: brainQuestion, history: history)
         let pieces = draft?.stream ?? stack.client.streamChat(model: stack.brain, messages: messages, system: system)
         var parser = BrainStreamParser()
@@ -924,7 +1021,7 @@ extension ConversationEngine {
                     // Only on turns that mention a tool, only once, and only
                     // if the user's words back it up.
                     guard mayUseTools, call == nil,
-                          let checked = ToolRunner.validate(suggested, transcript: question, app: app) else {
+                          let checked = ToolRunner.validate(suggested, transcript: checkText, app: app) else {
                         latencyLog.log("Tool line ignored")
                         continue
                     }
@@ -953,8 +1050,8 @@ extension ConversationEngine {
             var spoken = parser.spokenText.trimmingCharacters(in: .whitespacesAndNewlines)
             // The Brain wrote "---" and text but skipped the tool line:
             // code infers the tool from the user's words, so "Copied." is true.
-            if call == nil, mayUseTools, let inferred = ToolRunner.inferredCall(body: parser.bodyText, transcript: question),
-               let checked = ToolRunner.validate(inferred, transcript: question, app: app) {
+            if call == nil, mayUseTools, let inferred = ToolRunner.inferredCall(body: parser.bodyText, transcript: checkText),
+               let checked = ToolRunner.validate(inferred, transcript: checkText, app: app) {
                 latencyLog.log("Tool inferred from the text block")
                 call = checked
             }
@@ -973,7 +1070,13 @@ extension ConversationEngine {
             }
 
             let historyText = [spoken, historyNote].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ")
-            await MainActor.run { self.onAnswer?(historyText) }
+            await MainActor.run {
+                if self.isScripted {
+                    self.onScriptedAnswer?(historyText)
+                } else {
+                    self.onAnswer?(historyText)
+                }
+            }
             let currentSpeaker = await MainActor.run { self.speaker }
             await currentSpeaker.waitUntilDone()
             if Task.isCancelled { return }

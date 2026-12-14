@@ -40,36 +40,53 @@ enum Snapshot {
     static func run(model: VoiceAssistantModel, into directory: URL) {
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
 
-        BelugaWindows.showSettings(for: model)
-        BelugaWindows.showModels(for: model)
+        let main = BelugaWindows.mainTitle
+        BelugaWindows.show(.settings, for: model)
         hideBelugaWindows()
         let setup = model.modelSetup
         let originalRunner = setup.runnerKind
-        // Give the Models window time to find the runner and list models.
+        // Give the Models tab time to find the runner and list models.
         after(4.0) {
-            capture("Beluga Settings", "settings.png", height: 1100, into: directory)
-            capture("Beluga Models", "models-\(originalRunner.rawValue).png", height: 1300, into: directory)
-            // The other runner too, then put the user's choice back.
-            let other: RunnerKind = originalRunner == .ollama ? .llamaCpp : .ollama
-            setup.runnerKind = other
-            after(4.0) {
-                capture("Beluga Models", "models-\(other.rawValue).png", height: 1300, into: directory)
-                setup.runnerKind = originalRunner
-                NSApp.windows.filter { $0.title.hasPrefix("Beluga ") }.forEach { $0.close() }
-                BelugaWindows.showError(
-                    message: "The llama.cpp server isn't responding. Open Models… to check it.",
-                    heard: "What fruit has its seeds on the outside"
-                )
-                hideBelugaWindows()
-                capture("Beluga Error", "error.png", height: 190, into: directory)
-                NSApp.windows.filter { $0.title == "Beluga Error" }.forEach { $0.close() }
-                snapshotNotch(model: model, into: directory) {
-                    snapshotTimers(into: directory) {
-                        print("Snapshots written to \(directory.path)")
-                        setup.shutdown()
-                        NSApp.terminate(nil)
+            capture(main, "settings.png", height: 1150, into: directory)
+            BelugaWindows.show(.models, for: model)
+            after(1.0) {
+                capture(main, "models-\(originalRunner.rawValue).png", height: 1350, into: directory)
+                // The other runner too, then put the user's choice back.
+                let other: RunnerKind = originalRunner == .ollama ? .llamaCpp : .ollama
+                setup.runnerKind = other
+                after(4.0) {
+                    capture(main, "models-\(other.rawValue).png", height: 1350, into: directory)
+                    setup.runnerKind = originalRunner
+                    BelugaWindows.show(.history, for: model)
+                    after(1.0) {
+                        capture(main, "history.png", height: 700, into: directory)
+                        BelugaWindows.show(.learn, for: model)
+                        after(1.0) {
+                            capture(main, "learn.png", height: 1400, into: directory)
+                            NSApp.windows.filter { $0.title == main }.forEach { $0.close() }
+                            finish(model: model, into: directory)
+                        }
                     }
                 }
+            }
+        }
+    }
+
+    /// The error window, the notch and the timer panel, then quit.
+    private static func finish(model: VoiceAssistantModel, into directory: URL) {
+        let setup = model.modelSetup
+        BelugaWindows.showError(
+            message: "The llama.cpp server isn't responding. Open Models… to check it.",
+            heard: "What fruit has its seeds on the outside"
+        )
+        hideBelugaWindows()
+        capture("Beluga Error", "error.png", height: 190, into: directory)
+        NSApp.windows.filter { $0.title == "Beluga Error" }.forEach { $0.close() }
+        snapshotNotch(model: model, into: directory) {
+            snapshotTimers(into: directory) {
+                print("Snapshots written to \(directory.path)")
+                setup.shutdown()
+                NSApp.terminate(nil)
             }
         }
     }
@@ -78,7 +95,7 @@ enum Snapshot {
     /// a titled window partly on screen, so off-screen alone left a 40 px strip:
     /// they are also made fully transparent, with no open animation.
     private static func hideBelugaWindows() {
-        NSApp.windows.filter { $0.title.hasPrefix("Beluga ") }.forEach {
+        NSApp.windows.filter { $0.title.hasPrefix("Beluga") }.forEach {
             $0.animationBehavior = .none
             $0.alphaValue = 0
             $0.setFrameOrigin(offScreen)
