@@ -128,8 +128,10 @@ public final class ToolRunner {
             return TimerCommands.mentionsTimer(transcript) ? call : nil
         case .stop:
             let text = spokenWords(transcript).joined(separator: " ")
-            let asks = text.contains("stop listening") || text.contains("end listening") || text.contains("that's all")
-                || text.contains("bye") || text.contains("stop now")
+            // The Brain decides from the context ("turn off the lights" is not
+            // a stop); code only checks that the user said a stop-like word.
+            let words = Set(spokenWords(transcript))
+            let asks = !words.isDisjoint(with: CommandMatcher.stopWords) || text.contains("that's all")
             return asks ? call : nil
         }
     }

@@ -164,6 +164,20 @@ final class CommandMatcherTests: XCTestCase {
         XCTAssertEqual(CommandMatcher.match("Why did you stop listening"), .none)
     }
 
+    func testOffStopsOnlyAlone() {
+        XCTAssertEqual(CommandMatcher.match("Off"), .stop(command: "off"))
+        XCTAssertEqual(CommandMatcher.match("Beluga, off."), .stop(command: "off"))
+        XCTAssertEqual(CommandMatcher.match("Turn off"), .stop(command: "turn off"))
+        XCTAssertEqual(CommandMatcher.match("OK Beluga, you can turn off"), .stop(command: "turn off"))
+        XCTAssertEqual(CommandMatcher.match("Turn off the lights"), .none)
+        XCTAssertEqual(CommandMatcher.match("How do I turn off"), .none)
+        XCTAssertEqual(CommandMatcher.match("Leave the heating off"), .none)
+        XCTAssertEqual(TurnPlan.decide(final: "Beluga, turn off", dictation: nil, lastAnswer: nil), .stop)
+        XCTAssertEqual(TurnPlan.decide(final: "Turn it off", dictation: nil, lastAnswer: nil, ringing: true), .dismissTimers)
+        XCTAssertNotNil(ToolRunner.validate(ToolCall(tool: .stop), transcript: "Turn off", app: nil))
+        XCTAssertNotNil(ToolRunner.validate(ToolCall(tool: .stop), transcript: "OK you can switch yourself off for now", app: nil))
+    }
+
     func testKeys() {
         let enter = KeyChord.named("return")!
         let tab = KeyChord.named("tab")!

@@ -768,6 +768,10 @@ extension ConversationEngine {
                 setNoteSilence(for: note.isEmpty ? "" : text)
             }
             return true
+        case .stop(let command) where CommandMatcher.aloneStops.contains(command):
+            // "Turn off…" may go on ("…the lights"): the turn ends as normal,
+            // and the plan at the end checks the whole turn again.
+            return false
         case .copyBack, .stop, .keys:
             // Code knows what to do: end the turn now, no model needed.
             latencyLog.log("Turn ended by a command")
