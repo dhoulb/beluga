@@ -4,7 +4,7 @@ What Beluga can read and do in other apps with the macOS Accessibility permissio
 
 ## Rules
 
-- Beluga uses Accessibility only. No keystrokes and no clipboard to type (Dave, 2026-12-14).
+- Beluga writes with Accessibility only. No clipboard. Keys only when the user says "type" or "press" and the focus is not an editable box (Dave, 2026-12-14).
 - Never type a new line as Return.
 - Accessibility is one permission for all apps. What Beluga can do depends on how each app supports it.
 - While the screen is locked, Accessibility shows no web content and Chrome lists no windows. Accessibility also lists only windows on the current Space: an app on another Space shows 0 windows.
@@ -15,7 +15,7 @@ Check in this order. The first match wins. Focus wins over an old page selection
 
 | What Accessibility shows | "This" is | Beluga can write back |
 | --- | --- | --- |
-| Focus in an editable area (`AXEditableAncestor` is set) and a selection longer than 0 | The selected text | Over the selection, where the box allows it (see Writing) |
+| Focus in an editable area (`AXEditableAncestor` is set) and a selection longer than 0 | The selected text | Yes: rebuild the box text with the selection replaced, write the whole `AXValue`, check |
 | Focus in an editable area and only a cursor (length 0) | The whole box: `AXHighestEditableAncestor` and its `AXValue` | The whole box |
 | Not in an editable area, but text is selected | The selected text, read only | No: copy it or answer about it |
 | Nothing selected | The window's document: `AXDocument` (a file path in native apps, the page URL in a browser), Finder's selected files, else the page text | No |
@@ -38,7 +38,7 @@ Tested on a page with an input, a textarea, a plain `contenteditable`, a `conten
 | Set the selection | `AXSelectedTextRange` | Yes. Offsets match `AXValue`, across line breaks too. In a box with `<p>` paragraphs, each paragraph shifts the offset by 1: `AXValue` has a `\n` between paragraphs that the range does not count. Check with `AXStringForRange` before replacing. |
 | Focus a box | `AXFocused` | Yes, it moves the real focus. |
 | Write over the selection | `AXSelectedText` | **No.** Returns success, changes nothing, in all 5 boxes, also after 1 s. |
-| Write the whole box | `AXValue` | Yes in all 5. Shows after about 100 ms and keeps line breaks. A real editor (ProseMirror, Lexical, React) may undo it or ignore it on send: to be tested in the Claude app. |
+| Write the whole box | `AXValue` | **Yes** in all 5, and in the Claude app's real editor (see below). Shows after about 100 ms and keeps line breaks. |
 | Read a page selection | `AXSelectedText` on the page or focused element | Yes. |
 | Change a page selection | `AXSelectedTextRange`, `AXSelectedTextMarkerRange` on the page | No. Returns success, does nothing. |
 | The page | `AXDocument` on the window | The page URL. |
@@ -54,11 +54,30 @@ Tested on a page with an input, a textarea, a plain `contenteditable`, a `conten
 
 - Compare with the exact expected text, and poll for about 300 to 500 ms: a write shows after about 100 ms, and at 0 ms all 5 boxes still read unchanged. Beluga's current check reads at once.
 - "Unchanged" after the wait is reliable. Check once more before any other route, so a late write does not land twice.
-- "Changed" is reliable for input and textarea. A rich editor can show the new text but keep its own model, then put the old text back or send the old text. A second read after about 500 ms catches a revert, not a stale model.
+- "Changed" is reliable for input and textarea, and for the Claude app's editor (its Send button turned on). Other rich editors (Lexical, Slate, Draft.js) are untested: a second read after about 500 ms catches a revert.
 
 Claude app (read only, message box): an `AXTextArea` with DOM class `tiptap ProseMirror`. It shows the same as Chrome's boxes: `AXEditableAncestor` and `AXHighestEditableAncestor` are the box itself; `AXFocused`, `AXValue`, `AXSelectedText`, `AXSelectedTextRange` and `AXSelectedTextMarkerRange` all report settable (Chrome's boxes did too, and the `AXSelectedText` write did nothing); `AXTextOperation` is not offered; the window has `AXDocument`. Setting `AXManualAccessibility` succeeds; `AXEnhancedUserInterface` fails (-25208) and is not needed. Expect the 1-per-paragraph offset shift, as it uses `<p>` paragraphs. Writes to the real editor are not tested yet.
 
+Claude app writes (2026-12-14, real Tiptap box, Send never pressed): an `AXValue` write showed at 100 ms, was still there at 3 s, hid the placeholder and turned the Send button from disabled to enabled, so the editor's own model took it. Two paragraphs became two real paragraphs, and setting the selection afterwards worked. Clearing with `AXValue` "" turned Send off again. `AXSelectedText` and `AXReplaceRangeWithText` did nothing.
+
+So writing = replace the whole box: read `AXValue` and the selection, build the new text (insert at the cursor or replace the selection), write it, then check. Allow for the paragraph offset shift.
+
 Both Chrome and Claude also list `AXReplaceRangeWithText` and `AXSelectTextWithCriteria` on every element, but neither works. Tested on the Chrome test page (input, textarea, ProseMirror box, paragraph, page): `AXReplaceRangeWithText` gave -25212, -25201, or success with nothing changed; `AXSelectTextWithCriteria` gave -25212 every time. Chromium has no handler for either.
+
+### Clicking
+
+- `AXPress` worked 6 of 6 on the Chrome test page: a submit button (the form submitted), a checkbox (toggled), a link, an icon button labelled only by title or `aria-label`, a div with `role="button"`, and a plain `<span>` with only `onclick`.
+- Find by kind (buttons, links, checkboxes, text fields, any control) or by text (case-insensitive substring) with `AXUIElementsForSearchPredicate`, in under 1 ms. The Claude app: 2 text fields and 84 buttons in 1 ms.
+- Hidden elements are left out; off-screen ones are included, so filter by `AXFrame`. `tabindex` and `autofocus` are not exposed: "first" means first in page order.
+- A plain clickable `<span>` shows only as text, not as a control: code finds the text and presses its parent.
+- Rank matches: exact label first, then nearest to the focus or selection (`AXFrame`, `AXBoundsForRange`). Ties: say the matches, do not guess.
+- "Find X" scrolls to it and focuses or highlights it, never clicks. Clicking needs "click", "tap", "open" or "go to".
+
+### Scrolling
+
+- The Chrome page has no scroll actions (`AXScrollDownByPage` is not offered).
+- `AXScrollToVisible` on an element works: "scroll to X" is exact.
+- A scroll-wheel event posted to the system at a point in the window works (5 lines = 200 px, both ways). Posted to Chrome's process only, it does nothing. It is synthetic input, like a key, so only on "scroll up/down/left/right", and it lands on whatever is under that point.
 
 ### Why writing fails (Chromium source)
 
