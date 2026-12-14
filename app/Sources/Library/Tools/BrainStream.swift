@@ -8,6 +8,8 @@ import Foundation
 public struct ToolCall: Equatable {
     public enum Tool: String {
         case copy, type, keys, stop, emoji, timer
+        /// Open, write or send in a named app ("a").
+        case app
         /// Lookups: code runs them and the Brain carries on with the results.
         case find, read
 
@@ -32,6 +34,8 @@ public struct ToolCall: Equatable {
     /// Lookups: search words ("q"), a blob number ("b"), a part ("p":
     /// "start" or "end") and a line count ("n").
     public var query = ""
+    /// App tool: the app's name ("VS Code").
+    public var appName = ""
     public var blob: Int?
     public var part = ""
     public var count: Int?
@@ -85,6 +89,7 @@ public struct ToolCall: Equatable {
             label: ((object["l"] ?? object["label"]) as? String) ?? ""
         )
         call.query = ((object["q"] ?? object["query"]) as? String) ?? ""
+        call.appName = ((object["a"] ?? object["app"]) as? String) ?? ""
         call.blob = (object["b"] as? NSNumber)?.intValue ?? (object["b"] as? String).flatMap { Int($0.trimmingCharacters(in: CharacterSet(charactersIn: "# "))) }
         call.part = ((object["p"] ?? object["part"]) as? String)?.lowercased() ?? ""
         call.count = (object["n"] as? NSNumber)?.intValue

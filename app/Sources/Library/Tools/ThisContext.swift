@@ -17,11 +17,14 @@ public struct ThisContext: Equatable {
     /// Where it came from, for the Brain and the spoken line ("Notes").
     public var app: String
     public var text: String
+    /// Finder files: their paths, for "open this in…".
+    public var paths: [String]
 
-    public init(kind: Kind, app: String, text: String) {
+    public init(kind: Kind, app: String, text: String, paths: [String] = []) {
         self.kind = kind
         self.app = app
         self.text = text
+        self.paths = paths
     }
 
     /// True if the words point at something: "this", "these", "the
@@ -176,7 +179,7 @@ public final class SystemContextReader: ContextReader {
             parts.append("File \(url.lastPathComponent):\n\(body)")
         }
         if paths.count > 3 { parts.append("And \(paths.count - 3) more: " + paths.dropFirst(3).map { URL(fileURLWithPath: $0).lastPathComponent }.joined(separator: ", ")) }
-        return ThisContext(kind: .files, app: "Finder", text: parts.joined(separator: "\n\n"))
+        return ThisContext(kind: .files, app: "Finder", text: parts.joined(separator: "\n\n"), paths: paths)
     }
 
     /// A file's text: plain text, or a PDF's text. nil for folders and other files.

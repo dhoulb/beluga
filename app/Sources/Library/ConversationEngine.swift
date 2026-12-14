@@ -1137,7 +1137,7 @@ extension ConversationEngine {
                 // own words, so input is never lost.
                 if body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { body = fallbackText }
                 let outcome = await runBrainTool(call, body: body, question: question, send: sends,
-                                                 replaceBox: thisContext?.kind == .box, app: app, stack: stack)
+                                                 replaceBox: thisContext?.kind == .box, this: thisContext, app: app, stack: stack)
                 if let line = outcome.line {
                     await MainActor.run { self.speak([line], generation: turnGeneration) }
                     spoken += (spoken.isEmpty ? "" : " ") + line
@@ -1268,12 +1268,15 @@ extension ConversationEngine {
     /// Runs a tool the Brain asked for, after its reply has streamed.
     /// Returns a line to speak only when something went wrong, and a note
     /// for History.
-    private func runBrainTool(_ call: ToolCall, body: String, question: String, send: Bool = false, replaceBox: Bool = false, app: FrontApp?,
+    private func runBrainTool(_ call: ToolCall, body: String, question: String, send: Bool = false, replaceBox: Bool = false,
+                              this: ThisContext? = nil, app: FrontApp?,
                               stack: ModelStack) async -> (line: String?, note: String?) {
         let tools = self.tools
         switch call.tool {
         case .emoji, .find, .read:
             return (nil, nil)
+        case .app:
+            return await runAppTool(call, body: body, question: question, this: this)
         case .timer:
             if call.change.lowercased() == "dismiss" {
                 await MainActor.run { self.timers?.dismissRinging() }
@@ -1357,6 +1360,43 @@ extension ConversationEngine {
             }
             return (nil, "(\(ToolRunner.copiedNote(result)))")
         }
+    }
+
+    /// "Open this in VS Code", "write this in Claude Code", "send … to
+    /// Slack": brings the named app to the front, then opens the files or
+    /// text, or types the text (and presses return to send). If no text box
+    /// takes it, the text is copied instead, so it is never lost.
+    private func runAppTool(_ call: ToolCall, body: String, question: String, this: ThisContext?) async -> (line: String?, note: String?) {
+        let tools = self.tools
+        guard let url = await MainActor.run(body: { AppLauncher.url(for: call.appName) }) else {
+            return ("I couldn't find \(call.appName).", nil)
+        }
+        let name = url.deletingPathExtension().lastPathComponent
+        let action = AppTargets.action(call.change)
+        var text = body.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.isEmpty, let this { text = this.text }
+        if action == .open {
+            var files = (this?.paths ?? []).map { URL(fileURLWithPath: $0) }
+            if files.isEmpty, !text.isEmpty, let saved = AppLauncher.saveForOpening(text) { files = [saved] }
+            guard await AppLauncher.open(url, files: files) else { return ("I couldn't open \(name).", nil) }
+            await MainActor.run { self.onEmoji?(OverlayEmoji.done, .reaction) }
+            return (nil, "(opened in \(name))")
+        }
+        guard !text.isEmpty else { return ("There was nothing to write.", nil) }
+        guard await AppLauncher.open(url, files: []) else { return ("I couldn't open \(name).", nil) }
+        let front = await MainActor.run { FrontApp.current() }
+        if tools.keyboard.check(front) == nil, tools.keyboard.focusTakesText() {
+            _ = await tools.keyboard.insert(text)
+            let send = action == .send && front?.isTerminal != true && tools.keyboard.check(front) == nil
+            if send, let enter = KeyChord.named("return") { await tools.keyboard.press([enter]) }
+            await MainActor.run { self.onEmoji?(OverlayEmoji.done, .reaction) }
+            return (nil, "(\(send ? "typed and sent" : "typed") \(ToolRunner.wordCount(text)) words in \(name))")
+        }
+        await MainActor.run {
+            _ = tools.copy(text)
+            self.onEmoji?(OverlayEmoji.done, .reaction)
+        }
+        return ("\(name) has no text box ready, so I copied it. Paste it in.", "(copied for \(name))")
     }
 
     /// Changes text with the Brain: a clean-up, or any instruction. The

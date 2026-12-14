@@ -393,4 +393,24 @@ final class ToolRunnerTests: XCTestCase {
         XCTAssertEqual(HistoryStore.withoutToolNote("Copied. (copied 3 words to the clipboard)"), "Copied.")
         XCTAssertEqual(HistoryStore.withoutToolNote("Done."), "Done.")
     }
+
+    // MARK: App targets
+
+    func testAppToolNeedsTheAppNamed() {
+        let call = ToolCall.parse(#"{"t":"app","a":"VS Code","x":"open"}"#)!
+        XCTAssertEqual(call.tool, .app)
+        XCTAssertEqual(call.appName, "VS Code")
+        XCTAssertNotNil(ToolRunner.validate(call, transcript: "open this in VS Code", app: nil))
+        XCTAssertNotNil(ToolRunner.validate(call, transcript: "open this in visual studio code", app: nil))
+        XCTAssertNil(ToolRunner.validate(call, transcript: "open this", app: nil))
+        XCTAssertNil(ToolRunner.validate(call, transcript: "what is VS Code", app: nil))
+    }
+
+    func testAppActions() {
+        XCTAssertEqual(AppTargets.action("send"), .send)
+        XCTAssertEqual(AppTargets.action("OPEN"), .open)
+        XCTAssertEqual(AppTargets.action(""), .write)
+        XCTAssertTrue(AppTargets.isNamed("Claude Code", in: "write this in Claude Code please"))
+        XCTAssertFalse(AppTargets.isNamed("Notes", in: "take a note"))
+    }
 }

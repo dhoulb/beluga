@@ -124,6 +124,11 @@ public final class ToolRunner {
             return call
         case .timer:
             return TimerCommands.mentionsTimer(transcript) ? call : nil
+        case .app:
+            // The user must name the app and say what to do.
+            guard AppTargets.isNamed(call.appName, in: transcript),
+                  !words.isDisjoint(with: AppTargets.actionWords) else { return nil }
+            return call
         case .find, .read:
             // Read only: they change nothing.
             return call
