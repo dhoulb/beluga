@@ -7,7 +7,7 @@ What Beluga can read and do in other apps with the macOS Accessibility permissio
 - Beluga uses Accessibility only. No keystrokes and no clipboard to type (Dave, 2026-12-14).
 - Never type a new line as Return.
 - Accessibility is one permission for all apps. What Beluga can do depends on how each app supports it.
-- While the screen is locked, Accessibility shows no web content and Chrome lists no windows. Accessibility also lists only windows on the current Space.
+- While the screen is locked, Accessibility shows no web content and Chrome lists no windows. Accessibility also lists only windows on the current Space: an app on another Space shows 0 windows.
 
 ## What "this" means
 
@@ -43,7 +43,9 @@ Tested on a page with an input, a textarea, a plain `contenteditable`, a `conten
 | Change a page selection | `AXSelectedTextRange`, `AXSelectedTextMarkerRange` on the page | No. Returns success, does nothing. |
 | The page | `AXDocument` on the window | The page URL. |
 
-Claude app: not probed yet (its window was not on screen).
+Claude app (read only, message box): an `AXTextArea` with DOM class `tiptap ProseMirror`. It shows the same as Chrome's boxes: `AXEditableAncestor` and `AXHighestEditableAncestor` are the box itself; `AXFocused`, `AXValue`, `AXSelectedText`, `AXSelectedTextRange` and `AXSelectedTextMarkerRange` all report settable (Chrome's boxes did too, and the `AXSelectedText` write did nothing); `AXTextOperation` is not offered; the window has `AXDocument`. Setting `AXManualAccessibility` succeeds; `AXEnhancedUserInterface` fails (-25208) and is not needed. Expect the 1-per-paragraph offset shift, as it uses `<p>` paragraphs. Writes to the real editor are not tested yet.
+
+Both Chrome and Claude also list `AXReplaceRangeWithText` and `AXSelectTextWithCriteria` on every element. Chromium's source lists `AXSelectTextWithCriteria` but has no handler for it, and does not mention `AXReplaceRangeWithText` (macOS may add it). To test on the Chrome test page.
 
 ### Why writing fails (Chromium source)
 
