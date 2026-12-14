@@ -91,4 +91,12 @@ final class LookupTests: XCTestCase {
         let last = ThisContext.lastLines(text, count: 3)
         XCTAssertEqual(last, "line 48\nline 49\nline 50")
     }
+
+    func testSayToolReadsACardAloud() {
+        let call = ToolCall.parse(#"{"t":"say","b":2}"#)!
+        XCTAssertEqual(call.tool, .say)
+        XCTAssertEqual(call.blob, 2)
+        XCTAssertNotNil(ToolRunner.validate(call, transcript: "read me all of it", app: nil))
+        XCTAssertNil(ToolRunner.validate(call, transcript: "what's in it", app: nil))
+    }
 }

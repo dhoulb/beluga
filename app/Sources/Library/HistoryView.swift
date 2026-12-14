@@ -64,6 +64,12 @@ struct HistoryRow: View {
             if let answer = entry.answer {
                 HistoryText(label: "Beluga", text: answer, color: .primary)
             }
+            if let attachments = entry.attachments, !attachments.isEmpty {
+                HStack(spacing: 6) {
+                    ForEach(attachments) { HistoryChip(attachment: $0) }
+                }
+                .padding(.leading, 56)
+            }
             if let error = entry.error {
                 Label(error, systemImage: "exclamationmark.triangle.fill")
                     .foregroundColor(.orange)
@@ -102,5 +108,37 @@ struct HistoryText: View {
             .controlSize(.small)
             .disabled(text.isEmpty)
         }
+    }
+}
+
+/// A file or text a turn used. A file opens in Finder; a text opens, with Copy.
+struct HistoryChip: View {
+    let attachment: HistoryAttachment
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Button {
+                let url = URL(fileURLWithPath: attachment.path)
+                if attachment.kind == .file {
+                    NSWorkspace.shared.activateFileViewerSelecting([url])
+                } else {
+                    NSWorkspace.shared.open(url)
+                }
+            } label: {
+                Label(attachment.title, systemImage: attachment.kind == .file ? "doc" : "text.alignleft")
+                    .lineLimit(1)
+            }
+            .disabled(attachment.path.isEmpty)
+            if attachment.kind == .text, !attachment.path.isEmpty {
+                Button("Copy") {
+                    if let text = try? String(contentsOfFile: attachment.path, encoding: .utf8) {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(text, forType: .string)
+                    }
+                }
+            }
+        }
+        .controlSize(.small)
+        .buttonStyle(.bordered)
     }
 }

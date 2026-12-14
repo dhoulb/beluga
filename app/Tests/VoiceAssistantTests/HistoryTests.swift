@@ -65,4 +65,22 @@ final class HistoryTests: XCTestCase {
         XCTAssertEqual(loaded.entries.first?.heard, "Hello")
         XCTAssertEqual(loaded.entries.first?.answer, "Hi.")
     }
+
+    func testAttachmentsOnTheNewestTurn() {
+        let store = HistoryStore(file: nil)
+        store.addTurn(heard: "summarise this")
+        store.attach(kind: .file, title: "report.pdf", path: "/tmp/report.pdf")
+        store.attach(kind: .text, title: "clipboard", text: "long text")
+        XCTAssertEqual(store.entries[0].attachments?.map(\.title), ["report.pdf", "clipboard"])
+        XCTAssertEqual(store.entries[0].attachments?.first?.path, "/tmp/report.pdf")
+    }
+
+    func testOldHistoryWithoutAttachmentsStillLoads() throws {
+        let json = #"[{"id":"7C9E6679-7425-40DE-944B-E07FC1F90AE7","date":"2026-12-14T01:00:00Z","heard":"hi","answer":"Hello."}]"#
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".json")
+        try json.write(to: file, atomically: true, encoding: .utf8)
+        let store = HistoryStore(file: file)
+        XCTAssertEqual(store.entries.first?.heard, "hi")
+        XCTAssertNil(store.entries.first?.attachments)
+    }
 }

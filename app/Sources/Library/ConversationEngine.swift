@@ -194,6 +194,8 @@ public final class ConversationEngine {
     private var frontApp: FrontApp?
     /// Runs tools: clipboard, typing, keys. Only code acts.
     public var tools: ToolRunner = .system()
+    /// A file or long text this turn used, for History: (file?, title, text or path).
+    public var onAttachment: ((_ isFile: Bool, _ title: String, _ content: String) -> Void)?
     /// Finds what "this" means (selection, box, Finder, terminal, browser).
     public var context: ContextReader = SystemContextReader()
     /// What Beluga did in the last minutes, for "a bit more" (main queue).
@@ -1238,6 +1240,10 @@ extension ConversationEngine {
             if found.text.count > BlobStore.threshold {
                 let number = self.blobs.add(found.text, source: found.label)
                 card = self.blobs.blob(number).map(BlobStore.card)
+                if found.paths.isEmpty, !self.isScripted { self.onAttachment?(false, found.label, found.text) }
+            }
+            if !self.isScripted {
+                for path in found.paths { self.onAttachment?(true, URL(fileURLWithPath: path).lastPathComponent, path) }
             }
             latencyLog.log("\"This\" is \(found.kind.rawValue, privacy: .public)")
             return (context: found, hint: found.hint(card: card))
@@ -1265,6 +1271,7 @@ extension ConversationEngine {
               text.count > BlobStore.threshold else { return nil }
         return await MainActor.run { () -> String? in
             let number = self.blobs.add(text, source: "clipboard")
+            if !self.isScripted { self.onAttachment?(false, "clipboard", text) }
             return self.blobs.blob(number).map(BlobStore.card)
         }
     }
@@ -1299,6 +1306,19 @@ extension ConversationEngine {
             return (nil, nil)
         case .app:
             return await runAppTool(call, body: body, question: question, this: this)
+        case .say:
+            // "Read me all of it": the card's words go straight to the voice.
+            let blob = await MainActor.run { () -> BlobStore.Blob? in
+                if let number = call.blob { return self.blobs.blob(number) }
+                return self.blobs.blobs.last
+            }
+            guard let blob else { return ("There's nothing to read.", nil) }
+            var splitter = SentenceSplitter()
+            var sentences = splitter.append(blob.text)
+            if let rest = splitter.flush() { sentences.append(rest) }
+            let generation = await MainActor.run { self.generation }
+            await MainActor.run { self.speak(sentences, generation: generation) }
+            return (nil, "(read #\(blob.number) out loud)")
         case .timer:
             if call.change.lowercased() == "dismiss" {
                 await MainActor.run { self.timers?.dismissRinging() }

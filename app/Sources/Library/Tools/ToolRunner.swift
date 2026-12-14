@@ -129,6 +129,8 @@ public final class ToolRunner {
             guard AppTargets.isNamed(call.appName, in: transcript),
                   !words.isDisjoint(with: AppTargets.actionWords) else { return nil }
             return call
+        case .say:
+            return words.isDisjoint(with: ["read", "say", "speak"]) ? nil : call
         case .find, .read:
             // Read only: they change nothing.
             return call

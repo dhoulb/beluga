@@ -180,6 +180,8 @@ Beluga can act, not only talk. Only the Brain decides to act (Dave, 2026-12-14: 
 | Feature | Status | Notes |
 | --- | --- | --- |
 | History search: "What was I saying about blueberries?" | Built | Code searches History (500 turns) and the Brain answers from the hits; the Brain can also search with a `find` line. 🧠 shows while it looks. Not yet checked on a Mac |
-| Long text as cards (blobs): the Brain sees a one-line card and reads only slices (search words, start, end) | Built (clipboard) | A long clipboard becomes a card when you mention the clipboard. Files, selections and pages come with "this". History chips not built yet |
-| "Read me all of it" straight to the voice; chunked summary of very long text | Planned | |
+| Long text as cards (blobs): the Brain sees a one-line card and reads only slices (search words, start, end) | Built (clipboard) | A long clipboard becomes a card when you mention the clipboard; long "this" text (selection, box, files, terminal) does too |
+| "Read me all of it" straight to the voice | Built | The Brain writes `{"t":"say","b":1}` and code sends the card's words to the voice; they never pass through the Brain. Not yet checked on a Mac |
+| Chunked summary of very long text, kept for follow-ups | Planned | |
+| Text cards and files in History as chips | Built | A file chip shows the file in Finder; a text chip opens the text (saved in `Beluga/history-texts/`) and has Copy. Clear all deletes the saved texts. Not yet checked on a Mac |
 

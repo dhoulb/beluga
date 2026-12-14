@@ -10,6 +10,9 @@ public struct ToolCall: Equatable {
         case copy, type, keys, stop, emoji, timer
         /// Open, write or send in a named app ("a").
         case app
+        /// Read a text card ("b") out loud as it is: code sends it straight
+        /// to the voice, never through the Brain.
+        case say
         /// Lookups: code runs them and the Brain carries on with the results.
         case find, read
 

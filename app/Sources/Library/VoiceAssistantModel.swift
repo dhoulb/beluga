@@ -404,6 +404,13 @@ public class VoiceAssistantModel: ObservableObject {
         engine.onHeard = { [weak self] heard in
             _ = self?.history.addTurn(heard: heard)
         }
+        engine.onAttachment = { [weak self] isFile, title, content in
+            if isFile {
+                self?.history.attach(kind: .file, title: title, path: content)
+            } else {
+                self?.history.attach(kind: .text, title: title, text: content)
+            }
+        }
         engine.onAnswer = { [weak self] answer in
             self?.history.setAnswer(answer)
         }

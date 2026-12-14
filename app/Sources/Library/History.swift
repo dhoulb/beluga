@@ -9,13 +9,36 @@ public struct HistoryEntry: Codable, Equatable, Identifiable {
     public var heard: String
     public var answer: String?
     public var error: String?
+    /// Long text and files the turn used ("this", a long clipboard): chips
+    /// in the History window. Optional, so older history files still load.
+    public var attachments: [HistoryAttachment]?
 
-    public init(id: UUID = UUID(), date: Date = Date(), heard: String, answer: String? = nil, error: String? = nil) {
+    public init(id: UUID = UUID(), date: Date = Date(), heard: String, answer: String? = nil, error: String? = nil,
+                attachments: [HistoryAttachment]? = nil) {
         self.id = id
         self.date = date
         self.heard = heard
         self.answer = answer
         self.error = error
+        self.attachments = attachments
+    }
+}
+
+/// A file or a long text that a turn used. Text is saved beside
+/// history.json (`history-texts/<id>.txt`); files are only linked.
+public struct HistoryAttachment: Codable, Equatable, Identifiable {
+    public enum Kind: String, Codable { case file, text }
+    public var id = UUID()
+    public var kind: Kind
+    /// "clipboard", "the selected text in Notes", "report.pdf".
+    public var title: String
+    /// The file, or the saved text.
+    public var path: String
+
+    public init(kind: Kind, title: String, path: String) {
+        self.kind = kind
+        self.title = title
+        self.path = path
     }
 }
 
@@ -70,6 +93,11 @@ public final class HistoryStore: ObservableObject {
         let entry = HistoryEntry(date: date, heard: heard)
         entries.insert(entry, at: 0)
         if entries.count > Self.limit {
+            for old in entries[Self.limit...] {
+                for item in old.attachments ?? [] where item.kind == .text && !item.path.isEmpty {
+                    try? FileManager.default.removeItem(atPath: item.path)
+                }
+            }
             entries.removeLast(entries.count - Self.limit)
         }
         save()
@@ -96,9 +124,29 @@ public final class HistoryStore: ObservableObject {
         save()
     }
 
-    /// Deletes every turn.
+    /// Adds a file or a long text to the newest turn. Text is saved in a
+    /// file beside history.json; in-memory stores keep only the title.
+    public func attach(kind: HistoryAttachment.Kind, title: String, text: String? = nil, path: String? = nil) {
+        guard !entries.isEmpty else { return }
+        var location = path ?? ""
+        if kind == .text, let text, let file {
+            let folder = file.deletingLastPathComponent().appendingPathComponent("history-texts", isDirectory: true)
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let url = folder.appendingPathComponent(UUID().uuidString + ".txt")
+            if (try? text.write(to: url, atomically: true, encoding: .utf8)) != nil { location = url.path }
+        }
+        var list = entries[0].attachments ?? []
+        list.append(HistoryAttachment(kind: kind, title: title, path: location))
+        entries[0].attachments = list
+        save()
+    }
+
+    /// Deletes every turn, and the saved texts.
     public func clear() {
         entries = []
+        if let file {
+            try? FileManager.default.removeItem(at: file.deletingLastPathComponent().appendingPathComponent("history-texts"))
+        }
         save()
     }
 
