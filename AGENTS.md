@@ -83,7 +83,7 @@ AGENTS.md                      This file
 CLAUDE.md                      Imports this file for Claude Code
 docs/feature-map.md            Intended features and their status (keep up to date)
 docs/tools.md                  Every Brain tool: shape, checks, fixed failure lines (keep up to date)
-docs/focus.md  What Accessibility can read and write per app, the "this" rule, why typing fails in Chrome
+docs/focus.md                  How Beluga knows which object "this", "the box", "the clipboard" mean; what it can read and write per app
 README.md                      Short user readme
 icon.png                       App icon source (make-app.sh makes Beluga.icns)
 menubar.png                    Menu bar icon (template image)

@@ -1,4 +1,6 @@
-# Focus: what Beluga reads, types into, and calls "this"
+# Focus: how Beluga knows what you mean
+
+When you talk about things in the abstract ("this", "that", "the box", "the page", "what I copied", "the selection"), Beluga has to work out which real object on your Mac you mean, read it, and sometimes write to it. This doc is how it does that, and what macOS lets it read and write in each app.
 
 What Beluga can read and do in other apps with the macOS Accessibility permission, how it decides what "this" means, and why typing is hard in Chrome and Electron apps. Facts come from Chromium's source and a probe on Dave's Mac (2026-12-14: macOS 26.6.2, Chrome 159.0.8154.58, Claude 19.9903.1; second probe the same evening: Safari, Firefox, TextEdit and five web editors). The typing code is `SystemKeyboard` in [`SystemActions.swift`](../app/Sources/Library/Tools/SystemActions.swift); "this" is [`ThisContext.swift`](../app/Sources/Library/Tools/ThisContext.swift).
 
