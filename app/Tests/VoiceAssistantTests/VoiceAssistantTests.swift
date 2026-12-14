@@ -107,6 +107,18 @@ final class VoiceAssistantTests: XCTestCase {
         XCTAssertEqual(again.effectiveWakeWord, "Beluga", "An empty word falls back to Beluga")
     }
 
+    /// 2026-12-14: a --snapshot run switched the real settings to Ollama for
+    /// a moment. Switching runner in one settings store must never touch another.
+    func testSwitchingRunnerOnlyChangesItsOwnSettings() {
+        let real = makeTestDefaults()
+        real.set(RunnerKind.llamaCpp.rawValue, forKey: "runner")
+        let scratch = makeTestDefaults()
+        let setup = ModelSetup.forTesting(defaults: scratch)
+        setup.runnerKind = .ollama
+        XCTAssertEqual(scratch.string(forKey: "runner"), RunnerKind.ollama.rawValue)
+        XCTAssertEqual(real.string(forKey: "runner"), RunnerKind.llamaCpp.rawValue)
+    }
+
     func testRememberConversationSetting() {
         let defaults = makeTestDefaults()
         let model = VoiceAssistantModel.forTesting(defaults: defaults)
