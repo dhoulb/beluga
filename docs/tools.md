@@ -119,6 +119,109 @@ Multi-line text: typed with its line breaks, then read back. Open question for D
 | "Take a note: call the plumber" | `{"t":"text","from":"words","w":"Call the plumber.","to":"cursor"}` if a box has focus, else `"to":"clip"` (code's hint says which) |
 | "Make it a bit shorter" (right after Beluga typed) | `{"t":"text","from":"words","w":"<the shorter text>","to":"again"}`: `again` selects what Beluga just typed and types over it |
 
+### Several changes, targets and steps (Proposed)
+
+"Take the clipboard, capitalise it, change the name Jerry to John, and write it in this box" is still **one** text tool:
+
+```json
+{"t":"text","from":"clip","change":"in capitals, and change the name Jerry to John","to":"box"}
+```
+
+- **Several changes go in one `change`, in the user's order.** Code runs them in one no-tools call. Order matters: capitals first makes "JERRY", so the change call must still swap it, and the result says "JOHN". That is a test case below.
+- **Several targets are a list:** "copy it and type it here" is `"to":["clip","cursor"]`. Code does the clipboard first (it can't fail) and types last, so a failed write still leaves the text on the clipboard. It says which part failed.
+- **One source per tool.** Combining sources ("add what I copied to the end of this") is one tool too: `from` names the main source, and `change` says what to add, with the other source given in `"with"`: `{"t":"text","from":"box","with":"clip","change":"add the clipboard text at the end","to":"box"}`.
+- **Steps (`"more":true`) only when a later part depends on something the Brain must see or do first:** finding a box ("go to the search box and type cats": `focus` then `text`), opening an app, a lookup ("find what I said about Jerry and copy it": `history` then `text`), or a decision about the content ("if my clipboard is in French, translate it": `read` the clipboard, then `text` or a spoken answer).
+- **Never two tools for what one can do.** "Copy the text, make it capitals, paste it again" is one tool, not three steps.
+
+## Test phrases
+
+Every phrase here becomes a test. Two kinds:
+
+- **Brain tests** (live, `--tool-eval`, Proposed): the phrase and the situation line go to the real Brain, and its tool line is compared field by field with the expected one. Nothing is done on the Mac. Run each phrase 3 times; a row passes at 3 of 3. Report the pass rate per row and per group, and keep a history so a prompt change can't quietly break other rows.
+- **Code tests** (unit, `swift test`): the expected tool line goes to code with fake clipboard, box and keyboard (`FakeClipboard`, `FakeKeyboard`), and the result (what was typed, copied, pressed, said) is checked, including every failure line.
+
+`sel` = text is selected, `box` = the cursor is in a text box, `clip` = the clipboard has text. "—" in Expected means no `"do"` at all.
+
+### Simple
+
+| # | Phrase | Situation | Expected |
+| --- | --- | --- | --- |
+| 1 | "Copy buy milk" | – | `from:words, w:"Buy milk.", to:clip` |
+| 2 | "Type see you at six" | box | `from:words, w:"See you at six.", to:cursor` |
+| 3 | "Paste" | box, clip | `from:clip, to:cursor` |
+| 4 | "Copy that" | after an answer | `from:last, to:clip` |
+| 5 | "Delete this" | sel | `from:words, w:"", to:selection` |
+| 6 | "Clear the box" | box | `from:words, w:"", to:box` |
+| 7 | "Press enter" | box | `keys ["return"]` |
+| 8 | "Send it" | box with a draft | `t:send` |
+| 9 | "Read me this page" | Safari | `from:screen, to:voice` |
+
+### Several changes
+
+| # | Phrase | Situation | Expected |
+| --- | --- | --- | --- |
+| 10 | "Take the clipboard, capitalise it, change the name Jerry to John, and write it in this box" | box, clip "hi jerry" | `from:clip, change:"in capitals, and change the name Jerry to John", to:box` → box says "HI JOHN" |
+| 11 | "Paste my clipboard in French but keep the names in English" | box, clip | `from:clip, change:"in French, names kept in English", to:cursor` |
+| 12 | "Make this shorter and more formal, and fix the spelling" | sel | `from:selection, change:"shorter, more formal, spelling fixed", to:selection` |
+| 13 | "Turn what I copied into a bullet list and sort it alphabetically" | box, clip | `from:clip, change:"a bullet list, sorted alphabetically", to:cursor` |
+| 14 | "Swap every 'colour' for 'color' in this box" | box | `from:box, change:"every 'colour' changed to 'color'", to:box` |
+
+### Several targets
+
+| # | Phrase | Situation | Expected |
+| --- | --- | --- | --- |
+| 15 | "Write a thank you note to Sam, copy it and put it here too" | box | `from:words, w:"…", to:["clip","cursor"]` |
+| 16 | "Translate this into Spanish and copy it, but leave the original" | sel | `from:selection, change:"in Spanish", to:clip` (not `selection`) |
+| 17 | "Make this formal, replace it, and copy the new version" | sel | `from:selection, change:"more formal", to:["clip","selection"]` |
+
+### Enter and send
+
+| # | Phrase | Situation | Expected |
+| --- | --- | --- | --- |
+| 18 | "Send crack on" | box in Claude | `from:words, w:"Crack on.", to:cursor, then:send` |
+| 19 | "Search for flights to Cyprus" | cursor in a search box | `from:words, w:"flights to Cyprus", to:box, then:enter` |
+| 20 | "Search for flights to Cyprus" | no box | `go q:"flights to Cyprus"` |
+| 21 | "Reply yes sounds good and send" | box in Slack | `from:words, w:"Yes, sounds good.", to:cursor, then:send` |
+| 22 | "Type yes sounds good" | box in Slack | `to:cursor`, **no** `then` |
+| 23 | "Paste my clipboard in all caps and hit enter" | box, clip | `from:clip, change:"in all caps", to:cursor, then:enter` |
+| 24 | "Send this" | box with a draft | `t:send` (not a text tool that types "this") |
+| 25 | "Send this to Mum" | Messages | — (says it can't send to people yet) |
+
+### Steps
+
+| # | Phrase | Situation | Expected |
+| --- | --- | --- | --- |
+| 26 | "Go to the search box and type cats" | Safari page | `focus box:"search", more:true`, then `from:words, w:"cats", to:cursor` |
+| 27 | "Open Notes and write buy milk" | – | `go a:"Notes", more:true`, then `from:words, w:"Buy milk.", to:cursor` (or one `to:app`) |
+| 28 | "Find what I said about Jerry yesterday and copy it" | – | `history q:"Jerry"`, then `from:words, w:"…", to:clip` |
+| 29 | "If my clipboard is in French, translate it, otherwise just paste it" | box, clip | `read from:clip, more:true`, then `to:cursor` with or without `change` |
+| 30 | "Add what I copied to the end of this box" | box, clip | `from:box, with:clip, change:"add the clipboard text at the end", to:box` |
+
+### Should not act
+
+| # | Phrase | Situation | Expected |
+| --- | --- | --- | --- |
+| 31 | "What's on my clipboard?" | clip | `read from:clip`, then a spoken answer, no text tool |
+| 32 | "How do I paste in Excel?" | – | — (a question, answered) |
+| 33 | "Send crack on" said to a friend in the room, no wake word | wake word turn ended | — the turn has no request to Beluga (open: can the Brain tell?) |
+| 34 | "Type this" | sel in a web article (not editable) | — reads "this" isn't a box; says "Where should I type it?" |
+| 35 | "Delete everything" | box in Terminal | — never in a terminal |
+
+### Failures (code tests: the fixed line)
+
+| # | Phrase | Situation | Expected line |
+| --- | --- | --- | --- |
+| 36 | "Paste my clipboard" | box, clipboard empty | "The clipboard is empty." |
+| 37 | "Make this formal" | nothing selected, no box | "Nothing is selected." |
+| 38 | "Type my password" | a password box | "That's a password box." |
+| 39 | "Type hello" | box, input method not added | "Typing isn't set up yet." + Models window |
+| 40 | "Type hello" | box ignores the insert (read-back fails) | "I couldn't type here." + error window |
+| 41 | "Send ok" | a suggestion popup took the return | "I didn't see it send." |
+| 42 | "Copy my clipboard in capitals" | clipboard holds a password manager item | "That clipboard item is private." |
+| 43 | "Type hello" | the user switched apps while Beluga thought | "The front app changed." |
+| 44 | "Go to the search box" | no such box | "I can't find a box called search." |
+| 45 | "Make this shorter" | sel, the change call fails | "I couldn't change that." |
+
 ## Other tools
 
 ### keys (Now)
