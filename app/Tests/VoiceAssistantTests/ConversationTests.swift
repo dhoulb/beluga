@@ -268,4 +268,22 @@ final class TurnRuleTests: XCTestCase {
         XCTAssertTrue(memory.exchanges.isEmpty)
         XCTAssertEqual(ConversationMemory.memoryLabel(minutes: 60), "1 hour")
     }
+
+    func testAQuestionToTheUserListensForTheAnswer() {
+        XCTAssertTrue(ConversationEngine.asksUser("Sure. What time is the match?"))
+        XCTAssertTrue(ConversationEngine.asksUser("Which Sam do you mean?\n"))
+        XCTAssertTrue(ConversationEngine.asksUser("Did you mean \"tomorrow?\""))
+        XCTAssertFalse(ConversationEngine.asksUser("Paris is the capital of France."))
+        XCTAssertFalse(ConversationEngine.asksUser("Why? Because it rains a lot."))
+        XCTAssertFalse(ConversationEngine.asksUser(""))
+    }
+
+    func testAnAnswerTurnEndsByItself() {
+        var config = ConversationConfig(mode: .pushToTalk, detectEndOfTurn: false, mainPrompt: "", emotionPrompt: "",
+                                        timings: .afterPause(seconds: 0), keepListening: false)
+        XCTAssertFalse(config.endsTurnsAutomatically)
+        config.answeringQuestion = true
+        XCTAssertEqual(config.effectiveTimings.longSilence, ConversationConfig.wakeWordSilence)
+        XCTAssertTrue(config.endsTurnsAutomatically)
+    }
 }

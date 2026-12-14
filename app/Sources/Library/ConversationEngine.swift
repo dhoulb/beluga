@@ -33,6 +33,9 @@ public struct ConversationConfig {
     public var keepListening: Bool
     /// The conversation began with the wake word (set by the engine).
     public var startedByWakeWord = false
+    /// This turn answers a question Beluga asked (set by the engine): it
+    /// listens hands-free and ends by itself, like a wake word turn.
+    public var answeringQuestion = false
     /// The wake word, skipped at the start of a turn by the turn rules.
     public var wakeWord = WakeWord.defaultWord
     /// "Remember conversation": minutes the history is kept after listening stops.
@@ -61,7 +64,7 @@ public struct ConversationConfig {
     /// after pauses" Off and no emotion model ends turns after
     /// `wakeWordSilence`.
     public var effectiveTimings: PauseTimings {
-        if startedByWakeWord, timings.longSilence == nil {
+        if startedByWakeWord || answeringQuestion, timings.longSilence == nil {
             return PauseTimings(shortPause: timings.shortPause,
                                 longSilence: detectEndOfTurn ? Self.wakeWordBackupSilence : Self.wakeWordSilence)
         }
@@ -160,6 +163,8 @@ public final class ConversationEngine {
     private var startedByWakeWord = false
     /// True for turns after the first: they stop after `idleTimeout` with no speech.
     private var isFollowUp = false
+    /// The next turn answers a question Beluga asked.
+    private var isAnsweringQuestion = false
     /// When words were last heard. Turns of room noise with no words do not
     /// count, so a noisy room cannot keep Beluga listening forever.
     private var lastWordsAt = Date()
@@ -219,6 +224,7 @@ public final class ConversationEngine {
             self.pendingFinish = false
             self.stopAfterAnswer = false
             self.isFollowUp = false
+            self.isAnsweringQuestion = false
             self.startedByWakeWord = wakeAudio != nil
             self.lastWordsAt = Date()
             self.takeWakeAudio = wakeAudio
@@ -306,6 +312,7 @@ public final class ConversationEngine {
         generation += 1
         config = configProvider()
         config.startedByWakeWord = startedByWakeWord
+        config.answeringQuestion = isAnsweringQuestion
         detector.timings = config.effectiveTimings
         detector.reset()
         dropDraft()
@@ -435,6 +442,14 @@ public final class ConversationEngine {
             await self.respond(to: finalQuestion, plan: plan, early: early, stack: stack, system: system,
                                history: history, turnGeneration: turnGeneration, keepGoing: keepGoing)
         }
+    }
+
+    /// True if Beluga's spoken answer ends with a question to the user, so
+    /// Beluga listens for the answer. The Brain only asks when it needs
+    /// something (its prompt forbids follow-up offers), so a final "?" is
+    /// the signal: no tool line or extra tokens needed.
+    static func asksUser(_ spoken: String) -> Bool {
+        spoken.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "\"'”’)"))).hasSuffix("?")
     }
 
     /// The turn ended with nothing said: listen again in a hands-free
@@ -969,7 +984,13 @@ extension ConversationEngine {
                 if self.memory.add(user: question, assistant: finalSpoken, msPerToken: PromptSpeed.shared.msPerToken) {
                     self.prewarmHistory()
                 }
-                if keepGoing && !self.stopAfterAnswer {
+                // A question to the user always gets a chance to answer, even
+                // with "Keep listening" off or after push to talk (Dave,
+                // 2026-12-14). Stop listening still stops.
+                let asked = Self.asksUser(finalSpoken)
+                self.isAnsweringQuestion = asked
+                if (keepGoing || asked) && !self.stopAfterAnswer {
+                    if asked { latencyLog.log("Beluga asked a question: listening for the answer") }
                     self.isFollowUp = true
                     self.beginTurn()
                 } else {
