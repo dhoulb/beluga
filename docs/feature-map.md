@@ -82,6 +82,7 @@ Last checked: 2026-12-14. The app builds and all 162 unit tests pass. The Models
 | Feature | Status | Notes |
 | --- | --- | --- |
 | Any single emoji allowed | Built | Code checks it is exactly one emoji |
+| Emoji in a spoken answer show on the notch, not read out | Built | Kokoro read 🥚 as a laugh |
 | Reaction emoji from the Brain's wait line | Built | Group-chat style, never 🤔. Seen in a live test: 👀 ✈️ 🌴 |
 | Prefer non-face emojis | Built | Faces only when they are the natural online reaction |
 | Thinking is always 💭 | Built | 🤔 is replaced with 💭 |

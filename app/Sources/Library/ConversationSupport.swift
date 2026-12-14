@@ -335,6 +335,30 @@ public enum PauseWords {
         "that", "if", "when", "then", "i", "in", "on", "at", "from", "by", "into", "than", "as"
     ]
 
+    /// True if a character is an emoji (not a digit, '#' or '*').
+    static func isEmoji(_ character: Character) -> Bool {
+        guard let first = character.unicodeScalars.first else { return false }
+        return first.properties.isEmojiPresentation || (first.properties.isEmoji && first.value > 0x238C)
+    }
+
+    /// Splits a spoken line into its words and its emoji, so the emoji can
+    /// be shown instead of read out. Spaces left around them are tidied.
+    public static func splitEmoji(_ text: String) -> (text: String, emoji: [String]) {
+        var words = ""
+        var emoji: [String] = []
+        for character in text {
+            if isEmoji(character) {
+                emoji.append(String(character) == "🤔" ? OverlayEmoji.thinking : String(character))
+            } else {
+                words.append(character)
+            }
+        }
+        guard !emoji.isEmpty else { return (text, []) }
+        let tidy = words.split(separator: " ", omittingEmptySubsequences: true).joined(separator: " ")
+            .replacingOccurrences(of: " .", with: ".").replacingOccurrences(of: " ,", with: ",")
+        return (tidy, emoji)
+    }
+
     /// Returns the value if it is exactly one emoji, else the fallback.
     /// 🤔 is never shown: thinking is always 💭.
     public static func sanitizeEmoji(_ value: String) -> String {

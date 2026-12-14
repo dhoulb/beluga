@@ -438,7 +438,11 @@ public final class ConversationEngine {
             self.generation += 1
             self.phase = .speaking
             self.onEmoji?(OverlayEmoji.speaking, .speaking)
-            sentences.forEach { self.speaker.enqueue($0) }
+            for sentence in sentences {
+                let split = PauseWords.splitEmoji(sentence)
+                if let emoji = split.emoji.last { self.onEmoji?(emoji, .reaction) }
+                if !split.text.trimmingCharacters(in: .whitespaces).isEmpty { self.speaker.enqueue(split.text) }
+            }
             return self.speaker
         }
         await speaker.waitUntilDone()
@@ -789,6 +793,16 @@ public final class ConversationEngine {
 
     private func speak(_ sentences: [String], generation turnGeneration: Int) {
         guard generation == turnGeneration else { return }
+        // Emoji in a spoken line are shown on the notch, not read out (Dave,
+        // 2026-12-14: Kokoro read 🥚 as a laugh). The words go to the voice.
+        var sentences = sentences
+        for (index, sentence) in sentences.enumerated() {
+            let split = PauseWords.splitEmoji(sentence)
+            if let emoji = split.emoji.last { onEmoji?(emoji, .reaction) }
+            sentences[index] = split.text
+        }
+        sentences.removeAll { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        guard !sentences.isEmpty else { return }
         if phase != .speaking {
             if let turnEndedAt {
                 latencyLog.log("First words to the voice after \(Date().timeIntervalSince(turnEndedAt), format: .fixed(precision: 2)) s")

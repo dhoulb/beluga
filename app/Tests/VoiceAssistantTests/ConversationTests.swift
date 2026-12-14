@@ -16,6 +16,14 @@ final class ReactionEmojiTests: XCTestCase {
         }
     }
 
+    func testEmojiAreSplitFromSpokenWords() {
+        let split = PauseWords.splitEmoji("Boil it for seven minutes. 🥚")
+        XCTAssertEqual(split.text, "Boil it for seven minutes.")
+        XCTAssertEqual(split.emoji, ["🥚"])
+        XCTAssertEqual(PauseWords.splitEmoji("Take 2 #1 picks").emoji, [])
+        XCTAssertEqual(PauseWords.splitEmoji("🎉").text, "")
+    }
+
     func testThinkingFaceBecomesThoughtBubble() {
         XCTAssertEqual(PauseWords.sanitizeEmoji("🤔"), "💭")
     }
