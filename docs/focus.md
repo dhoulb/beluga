@@ -1,4 +1,4 @@
-# Accessibility, and what "this" means
+# Focus: what Beluga reads, types into, and calls "this"
 
 What Beluga can read and do in other apps with the macOS Accessibility permission, how it decides what "this" means, and why typing is hard in Chrome and Electron apps. Facts come from Chromium's source and a probe on Dave's Mac (2026-12-14: macOS 26.6.2, Chrome 159.0.8154.58, Claude 19.9903.1; second probe the same evening: Safari, Firefox, TextEdit and five web editors). The typing code is `SystemKeyboard` in [`SystemActions.swift`](../app/Sources/Library/Tools/SystemActions.swift); "this" is [`ThisContext.swift`](../app/Sources/Library/Tools/ThisContext.swift).
 
