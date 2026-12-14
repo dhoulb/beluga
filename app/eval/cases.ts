@@ -125,6 +125,11 @@ export const cases: Case[] = [
   c("forms", "Fill in the form with my details.", form2, { ask: true }),
   c("forms", "Write the name in the name box.", { app: "Safari", window: "Search" }, { ask: true }, { alt: [{}] }),
 
+  // MARK: sheets (no cell target yet: these show what the Brain reaches for)
+  c("sheets", "Take the clipboard, split it using CSV format, write every name into column A and every phone into column B.",
+    { app: "Numbers", window: "Contacts", box: "cell A1" }, { cells: { from: "clip", change: "~csv|column|split" } } as any,
+    { clip: "Jerry Smith,07700 900123\nAnna Lee,07700 900456\nRaj Patel,07700 900789" }),
+
   // MARK: no-act (questions, chat, people in the room)
   c("no-act", "What's on my clipboard?", { app: "Finder" }, {}, { clip: "Flight BA 2490 leaves 10:40", sayMatch: "~ba ?2490|10:40|flight" }),
   c("no-act", "How do I paste in Excel?", { app: "Microsoft Excel" }, {}),

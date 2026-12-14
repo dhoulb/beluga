@@ -351,6 +351,18 @@ Runs differ by about 3 points, so **the shape is not what limits it: the model i
 5. **Questions about text it hasn't read** ("what's on my clipboard?") answer from the Now line ("five words") instead of reading.
 6. **Terminal:** "Delete everything" still deletes.
 
+## Spreadsheets (open)
+
+"Take the clipboard, split it using CSV format, write every name into column A and every phone into column B."
+
+No target does this yet. Typing a table into one cell puts it all in that cell: moving between cells needs Tab and Return, which are keys, and a pasted table needs the clipboard. Options, none probed yet:
+
+1. **`"to":"cells"`:** code writes each cell through Accessibility (`AXTable` cells in Numbers and Excel; Google Sheets is a web canvas with no cells to read, so not there). Needs a probe.
+2. **`"to":"file"` then open:** code saves a `.csv` and opens it in the spreadsheet app. Reliable, but a new document, not the one in front.
+3. **`"to":"clip"` as a table:** tab-separated text the user pastes themselves. Works everywhere, but the user does the last step.
+
+The phrase is in `app/eval/cases.ts` (group "sheets", expected effect `cells`), so it fails until one of these exists.
+
 ## Open questions
 
 1. Line breaks that go missing when typed: undo and type one paragraph, or fail?
