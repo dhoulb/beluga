@@ -78,7 +78,7 @@ public enum SystemPrompts {
 
 /// Fixed emojis for the notch overlay states.
 public enum OverlayEmoji {
-    public static let listening = "👂"
+    public static let listening = "🐋"
     public static let thinking = "💭"
     public static let speaking = "💬"
     public static let error = "⚠️"
