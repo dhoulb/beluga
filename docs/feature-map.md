@@ -184,5 +184,6 @@ Beluga can act, not only talk. Only the Brain decides to act (Dave, 2026-12-14: 
 | Long text as cards (blobs): the Brain sees a one-line card and reads only slices (search words, start, end) | Built (clipboard) | A long clipboard becomes a card when you mention the clipboard; long "this" text (selection, box, files, terminal) does too |
 | "Read me all of it" straight to the voice | Built | The Brain writes `{"t":"say","b":1}` and code sends the card's words to the voice; they never pass through the Brain. Not yet checked on a Mac |
 | Chunked summary of very long text, kept for follow-ups | Planned | |
+| History as a live log: every step of each turn (pauses, emoji, decisions, code's notes, Brain tool lines used or ignored, actions, timings) | Built | "Now" shows the turn in progress; recent turns show their steps open. Not yet checked on a Mac |
 | Text cards and files in History as chips | Built | A file chip shows the file in Finder; a text chip opens the text (saved in `Beluga/history-texts/`) and has Copy. Clear all deletes the saved texts. Not yet checked on a Mac |
 

@@ -99,6 +99,24 @@ public struct ToolCall: Equatable {
         return call
     }
 
+    /// The tool line in short, for the live log: `copy s=none`.
+    public var summary: String {
+        var parts = [tool.rawValue]
+        if [.copy, .type].contains(tool) { parts.append("s=\(source.rawValue)") }
+        if !command.isEmpty { parts.append("c=\"\(command)\"") }
+        if !change.isEmpty { parts.append("x=\(change)") }
+        if !keys.isEmpty { parts.append("k=" + keys.joined(separator: "+")) }
+        if !emoji.isEmpty { parts.append(emoji) }
+        if let seconds { parts.append("in=\(Int(seconds)) s") }
+        if !at.isEmpty { parts.append("at=\(at)") }
+        if !label.isEmpty { parts.append("l=\"\(label)\"") }
+        if !appName.isEmpty { parts.append("a=\(appName)") }
+        if !query.isEmpty { parts.append("q=\"\(query)\"") }
+        if let blob { parts.append("b=#\(blob)") }
+        if !part.isEmpty { parts.append("p=\(part)") }
+        return parts.joined(separator: " ")
+    }
+
     /// The lookup as a tool line, for the conversation sent back to the Brain.
     public var lookupLine: String {
         var object: [String: Any] = ["t": tool.rawValue]

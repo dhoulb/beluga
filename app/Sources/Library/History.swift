@@ -12,6 +12,9 @@ public struct HistoryEntry: Codable, Equatable, Identifiable {
     /// Long text and files the turn used ("this", a long clipboard): chips
     /// in the History window. Optional, so older history files still load.
     public var attachments: [HistoryAttachment]?
+    /// The live log: each step of the turn (pauses, emoji, decisions, tool
+    /// lines, timings). Optional, so older history files still load.
+    public var steps: [HistoryStep]?
 
     public init(id: UUID = UUID(), date: Date = Date(), heard: String, answer: String? = nil, error: String? = nil,
                 attachments: [HistoryAttachment]? = nil) {
@@ -21,6 +24,17 @@ public struct HistoryEntry: Codable, Equatable, Identifiable {
         self.answer = answer
         self.error = error
         self.attachments = attachments
+    }
+}
+
+/// One step of a turn in the live log.
+public struct HistoryStep: Codable, Equatable {
+    public var date: Date
+    public var text: String
+
+    public init(date: Date = Date(), text: String) {
+        self.date = date
+        self.text = text
     }
 }
 
@@ -90,7 +104,10 @@ public final class HistoryStore: ObservableObject {
     /// Saves what Beluga heard as a new turn. Returns its id.
     @discardableResult
     public func addTurn(heard: String, date: Date = Date()) -> UUID {
-        let entry = HistoryEntry(date: date, heard: heard)
+        var entry = HistoryEntry(date: date, heard: heard)
+        // Steps from while the user was still talking belong to this turn.
+        if !pendingSteps.isEmpty { entry.steps = pendingSteps }
+        pendingSteps = []
         entries.insert(entry, at: 0)
         if entries.count > Self.limit {
             for old in entries[Self.limit...] {
@@ -122,6 +139,27 @@ public final class HistoryStore: ObservableObject {
             entries[0].error = message
         }
         save()
+    }
+
+    /// Steps logged before the turn's words were final.
+    @Published public private(set) var pendingSteps: [HistoryStep] = []
+
+    /// Adds a step to the live log: to the current turn once it exists, else
+    /// held for the next one. `turnOpen`: the newest turn is still running.
+    public func logStep(_ text: String, turnOpen: Bool, date: Date = Date()) {
+        let step = HistoryStep(date: date, text: text)
+        if turnOpen, !entries.isEmpty {
+            entries[0].steps = (entries[0].steps ?? []) + [step]
+            save()
+        } else {
+            pendingSteps.append(step)
+            if pendingSteps.count > 200 { pendingSteps.removeFirst(pendingSteps.count - 200) }
+        }
+    }
+
+    /// Drops steps that belong to no saved turn (a demo, nothing heard).
+    public func dropPendingSteps() {
+        pendingSteps = []
     }
 
     /// Adds a file or a long text to the newest turn. Text is saved in a

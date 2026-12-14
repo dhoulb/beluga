@@ -83,4 +83,18 @@ final class HistoryTests: XCTestCase {
         XCTAssertEqual(store.entries.first?.heard, "hi")
         XCTAssertNil(store.entries.first?.attachments)
     }
+
+    func testLiveLogSteps() {
+        let store = HistoryStore(file: nil)
+        store.logStep("⏸ Pause", turnOpen: false)
+        XCTAssertEqual(store.pendingSteps.count, 1)
+        store.addTurn(heard: "hi")
+        XCTAssertEqual(store.entries[0].steps?.map(\.text), ["⏸ Pause"])
+        XCTAssertTrue(store.pendingSteps.isEmpty)
+        store.logStep("🔧 Brain tool: copy s=none", turnOpen: true)
+        XCTAssertEqual(store.entries[0].steps?.count, 2)
+        store.logStep("⏸ Next turn", turnOpen: false)
+        XCTAssertEqual(store.entries[0].steps?.count, 2)
+        XCTAssertEqual(store.pendingSteps.count, 1)
+    }
 }

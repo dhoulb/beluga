@@ -21,6 +21,20 @@ struct HistoryView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
             Divider()
+            if !history.pendingSteps.isEmpty {
+                // The turn in progress: steps before its words are final.
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Now")
+                        .font(.caption.weight(.semibold))
+                        .foregroundColor(.secondary)
+                    HistorySteps(steps: history.pendingSteps)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.accentColor.opacity(0.06))
+                Divider()
+            }
             if history.entries.isEmpty {
                 Text("Nothing yet. What you say to Beluga shows here.")
                     .foregroundColor(.secondary)
@@ -54,6 +68,13 @@ struct HistoryView: View {
 /// One turn in the History window.
 struct HistoryRow: View {
     let entry: HistoryEntry
+    /// Recent turns show their steps open, for watching live tests.
+    @State private var showSteps: Bool
+
+    init(entry: HistoryEntry) {
+        self.entry = entry
+        _showSteps = State(initialValue: Date().timeIntervalSince(entry.date) < 10 * 60)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -63,6 +84,16 @@ struct HistoryRow: View {
             HistoryText(label: "You", text: entry.heard, color: .primary)
             if let answer = entry.answer {
                 HistoryText(label: "Beluga", text: answer, color: .primary)
+            }
+            if let steps = entry.steps, !steps.isEmpty {
+                DisclosureGroup(isExpanded: $showSteps) {
+                    HistorySteps(steps: steps)
+                } label: {
+                    Text("Steps (\(steps.count))")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+                .padding(.leading, 56)
             }
             if let attachments = entry.attachments, !attachments.isEmpty {
                 HStack(spacing: 6) {
@@ -140,5 +171,28 @@ struct HistoryChip: View {
         }
         .controlSize(.small)
         .buttonStyle(.bordered)
+    }
+}
+
+/// The live log of a turn: each step with its time from the first one.
+struct HistorySteps: View {
+    let steps: [HistoryStep]
+
+    var body: some View {
+        let start = steps.first?.date ?? Date()
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(Array(steps.enumerated()), id: \.offset) { _, step in
+                HStack(alignment: .top, spacing: 6) {
+                    Text(String(format: "+%.1fs", step.date.timeIntervalSince(start)))
+                        .foregroundColor(.secondary)
+                        .frame(width: 48, alignment: .trailing)
+                    Text(step.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+        }
+        .font(.system(.caption, design: .monospaced))
+        .textSelection(.enabled)
     }
 }

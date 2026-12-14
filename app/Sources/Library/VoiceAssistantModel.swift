@@ -414,6 +414,9 @@ public class VoiceAssistantModel: ObservableObject {
         engine.onHeard = { [weak self] heard in
             _ = self?.history.addTurn(heard: heard)
         }
+        engine.onTrace = { [weak self] step, listening in
+            self?.history.logStep(step, turnOpen: !listening)
+        }
         engine.onAttachment = { [weak self] isFile, title, content in
             if isFile {
                 self?.history.attach(kind: .file, title: title, path: content)

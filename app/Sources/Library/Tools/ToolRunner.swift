@@ -24,6 +24,20 @@ public enum TurnPlan: Equatable {
     /// Brain answers from the hits.
     case recall(query: String)
 
+    /// A short name for the live log in History.
+    public var traceName: String {
+        switch self {
+        case .answer: return "answer"
+        case .note(let kind, _): return "dictated note (\(kind))"
+        case .copyBack(let source, _): return "copy back (\(source.rawValue))"
+        case .stop: return "stop listening"
+        case .keys(let chords): return "keys " + chords.map(\.name).joined(separator: ", ")
+        case .timer: return "timer"
+        case .dismissTimers: return "stop the ringing timer"
+        case .recall(let query): return "history search for \"\(query)\""
+        }
+    }
+
     /// A note, unless it opens with an instruction ("copy this in all caps:
     /// …"): then the Brain makes the text, with the tool hint.
     static func notePlan(_ kind: NoteKind, command: String, text: String) -> TurnPlan {

@@ -194,6 +194,10 @@ public final class ConversationEngine {
     private var frontApp: FrontApp?
     /// Runs tools: clipboard, typing, keys. Only code acts.
     public var tools: ToolRunner = .system()
+    /// A step of the turn for the live log in History ("Emotion: 🔥
+    /// respond, 0.41 s"). Called on the main queue.
+    /// `listening`: the turn's words are not final yet.
+    public var onTrace: ((_ step: String, _ listening: Bool) -> Void)?
     /// A file or long text this turn used, for History: (file?, title, text or path).
     public var onAttachment: ((_ isFile: Bool, _ title: String, _ content: String) -> Void)?
     /// Finds what "this" means (selection, box, Finder, terminal, browser).
@@ -491,7 +495,9 @@ public final class ConversationEngine {
         turnEndedAt = endedAt
         if byUser {
             latencyLog.log("Turn ended by the user")
+            trace("⏹ Turn ended by you (hotkey or Stop)")
         } else if let pauseAt {
+            trace("⏹ Turn ended automatically, \(Self.seconds(since: pauseAt)) after the pause")
             latencyLog.log("Turn ended automatically, \(endedAt.timeIntervalSince(pauseAt), format: .fixed(precision: 2)) s after the pause")
         }
         generation += 1
@@ -514,6 +520,7 @@ public final class ConversationEngine {
         let recording = transcriber.endTurnRecording()
         guard !liveText.isEmpty || recording != nil else {
             latencyLog.log("Turn ended with nothing heard")
+            trace("🤷 Nothing heard")
             if let recognitionError {
                 fail(recognitionError)
             } else if byUser {
@@ -561,7 +568,11 @@ public final class ConversationEngine {
                 let gap = self.answerEndedAt.flatMap { ended in self.firstSpeechAt.map { $0.timeIntervalSince(ended) } }
                 return Self.isLikelyEcho(question, speechAfterAnswer: gap, answeringQuestion: self.config.answeringQuestion)
             }
-            if echo { latencyLog.log("Ignored a likely echo of Beluga's voice") }
+            if echo {
+                latencyLog.log("Ignored a likely echo of Beluga's voice")
+                trace("🔁 Ignored \"\(question)\": probably Beluga's own voice")
+            }
+            let heardIn = Self.seconds(since: endedAt)
             let finalQuestion = echo ? "" : question
             if !finalQuestion.isEmpty { await MainActor.run { self.lastWordsAt = Date() } }
             await MainActor.run { self.heardText = finalQuestion }
@@ -576,6 +587,7 @@ public final class ConversationEngine {
             await MainActor.run {
                 guard self.generation == turnGeneration else { return }
                 self.onHeard?(finalQuestion)
+                self.onTrace?("📝 Heard in \(heardIn): \"\(finalQuestion)\"", false)
             }
 
             let names = await MainActor.run { ["beluga", self.config.wakeWord] }
@@ -605,6 +617,19 @@ public final class ConversationEngine {
 
     static let echoWindow: TimeInterval = 1.5
     static let echoWords: Set<String> = ["yeah", "yes", "yep", "ok", "okay", "mm", "mhm", "hmm", "uh", "um", "right", "so", "oh"]
+
+    /// Adds a step to the live log. Safe from any queue.
+    func trace(_ text: String) {
+        DispatchQueue.main.async { [weak self] in
+            // Demo turns stay out of History, and so do their steps.
+            guard let self, !self.isScripted else { return }
+            self.onTrace?(text, self.phase == .listening)
+        }
+    }
+
+    static func seconds(since date: Date) -> String {
+        String(format: "%.2f s", Date().timeIntervalSince(date))
+    }
 
     static func asksUser(_ spoken: String) -> Bool {
         spoken.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "\"'”’)"))).hasSuffix("?")
@@ -693,6 +718,7 @@ public final class ConversationEngine {
                 guard let self, self.generation == turnGeneration, self.phase == .listening,
                       let text, !text.isEmpty else { return }
                 latencyLog.log("Pause transcribed in \(Date().timeIntervalSince(started), format: .fixed(precision: 2)) s")
+                self.trace("⏸ Pause, heard so far in \(Self.seconds(since: started)): \"\(text)\"")
                 self.transcript = text
                 self.heardText = text
                 self.transcriptIsCurrent = true
@@ -746,6 +772,7 @@ public final class ConversationEngine {
         if phase != .speaking {
             if let turnEndedAt {
                 latencyLog.log("First words to the voice after \(Date().timeIntervalSince(turnEndedAt), format: .fixed(precision: 2)) s")
+                trace("💬 First words to the voice \(Self.seconds(since: turnEndedAt)) after the turn ended")
             }
             phase = .speaking
             onEmoji?(OverlayEmoji.speaking, .speaking)
@@ -798,6 +825,8 @@ public final class ConversationEngine {
             if Task.isCancelled { return }
             let parsed = EmotionModel.parse(content)
             let result = EmotionResult(turn: EmotionModel.decideTurn(transcript: snapshot, model: parsed.turn, names: names), emoji: parsed.emoji)
+            let overridden = result.turn != parsed.turn ? " (model said \(parsed.turn.rawValue), turn rules changed it)" : ""
+            self?.trace("\(result.emoji) Emotion model: \(result.turn.rawValue) in \(Self.seconds(since: asked))\(overridden)")
             latencyLog.log("Emotion model: \(String(describing: result.turn), privacy: .public) \(result.emoji, privacy: .public) in \(Date().timeIntervalSince(asked), format: .fixed(precision: 2)) s for \(snapshot.count) characters")
             await MainActor.run { [weak self] in
                 guard let self, self.generation == turnGeneration, self.phase == .listening else { return }
@@ -949,6 +978,7 @@ extension ConversationEngine {
             stopModelsForNote()
             if CommandMatcher.dictationEnd(in: text) != nil {
                 latencyLog.log("Note ended by its end phrase")
+                trace("✍️ Dictation ended by its end phrase")
                 endTurn(byUser: false)
             } else {
                 setNoteSilence(for: text)
@@ -958,6 +988,7 @@ extension ConversationEngine {
         switch CommandMatcher.match(text, names: ["beluga", config.wakeWord]) {
         case .startDictation(let kind, let command):
             latencyLog.log("Note started")
+            trace("✍️ Dictation started")
             dictation = (kind, command)
             stopModelsForNote()
             onEmoji?(OverlayEmoji.dictating, .listening)
@@ -975,6 +1006,7 @@ extension ConversationEngine {
         case .copyBack, .stop, .keys:
             // Code knows what to do: end the turn now, no model needed.
             latencyLog.log("Turn ended by a command")
+            trace("⏹ Turn ended by a command in your words")
             endTurn(byUser: false)
             return true
         case .none:
@@ -1095,6 +1127,11 @@ extension ConversationEngine {
             brainQuestion = question + "\n" + ToolPrompts.keysHint(chords.map(\.name))
         }
         if draft == nil { early?.cancel() }
+        if brainQuestion != question {
+            trace("🧩 Code's note to the Brain: " + brainQuestion.dropFirst(question.count).trimmingCharacters(in: .whitespacesAndNewlines))
+        } else {
+            trace("🧩 Code's plan: \(plan.traceName)")
+        }
 
         // An answer to Beluga's question ("At 6 pm") is checked together with
         // the request it answers ("Remind me to call Sam").
@@ -1126,8 +1163,10 @@ extension ConversationEngine {
                           let checked = ToolRunner.validate(suggested, transcript: checkText, app: app)
                             ?? (expected.contains(suggested.tool) && suggested.tool != .keys ? suggested : nil) else {
                         latencyLog.log("Tool line ignored")
+                        trace("🚫 Brain tool ignored (your words don't back it up): \(suggested.summary)")
                         continue
                     }
+                    trace("🔧 Brain tool: \(checked.summary)")
                     if checked.tool == .emoji {
                         let emoji = EmotionModel.sanitizeEmoji(checked.emoji)
                         await MainActor.run { self.onEmoji?(emoji, .reaction) }
@@ -1159,6 +1198,7 @@ extension ConversationEngine {
                 await MainActor.run { self.onEmoji?(OverlayEmoji.lookup, .thinking) }
                 let found = await lookup(lookupCall)
                 latencyLog.log("Lookup \(lookupCall.tool.rawValue, privacy: .public): \(found.count) characters")
+                trace("🧠 Lookup \(lookupCall.summary): \(found.count) characters back")
                 spokenBefore += parser.spokenText.isEmpty ? "" : parser.spokenText + " "
                 messages.append(["role": "assistant", "content": lookupCall.lookupLine])
                 messages.append(["role": "user", "content": found + "\n(Now answer: " + question + ")"])
@@ -1174,6 +1214,7 @@ extension ConversationEngine {
             if call == nil, let inferred = ToolRunner.inferredCall(body: parser.bodyText, transcript: checkText),
                let checked = ToolRunner.validate(inferred, transcript: checkText, app: app) {
                 latencyLog.log("Tool inferred from the text block")
+                trace("🔧 Tool inferred from the Brain's text block: \(inferred.summary)")
                 call = checked
             }
             if let call {
@@ -1188,7 +1229,9 @@ extension ConversationEngine {
                     spoken += (spoken.isEmpty ? "" : " ") + line
                 }
                 historyNote = outcome.note
+                trace("✅ Done: " + (outcome.note ?? outcome.line ?? call.tool.rawValue))
             } else if badTool, spoken.isEmpty {
+                trace("⚠️ The Brain's tool line could not be read")
                 let line = "Sorry, I couldn't do that."
                 await MainActor.run { self.speak([line], generation: turnGeneration) }
                 spoken = line
@@ -1218,7 +1261,10 @@ extension ConversationEngine {
                 let asked = Self.asksUser(finalSpoken)
                 self.isAnsweringQuestion = asked
                 if (keepGoing || asked) && !self.stopAfterAnswer {
-                    if asked { latencyLog.log("Beluga asked a question: listening for the answer") }
+                    if asked {
+                    latencyLog.log("Beluga asked a question: listening for the answer")
+                    self.trace("❓ Beluga asked a question: listening for the answer")
+                }
                     self.isFollowUp = true
                     self.answerEndedAt = Date()
                     self.beginTurn()
@@ -1280,6 +1326,7 @@ extension ConversationEngine {
                 for path in found.paths { self.onAttachment?(true, URL(fileURLWithPath: path).lastPathComponent, path) }
             }
             latencyLog.log("\"This\" is \(found.kind.rawValue, privacy: .public)")
+            self.trace("👉 \"This\" is \(found.label)\(card.map { ", card " + $0 } ?? "")")
             return (context: found, hint: found.hint(card: card))
         }
     }
