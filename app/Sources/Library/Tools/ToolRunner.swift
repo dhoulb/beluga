@@ -117,10 +117,15 @@ public final class ToolRunner {
     /// `KeyChord.allowed` list, at most 3 a turn and 1 in a terminal. Typing
     /// and keys also need the same front app and no secure input
     /// (`runBrainTool`), and concealed clipboard items are never read.
-    public static func validate(_ call: ToolCall, app: FrontApp?) -> ToolCall? {
+    /// `words`: the user's words this turn; each key must be named in them.
+    public static func validate(_ call: ToolCall, app: FrontApp?, words: String? = nil) -> ToolCall? {
         guard call.tool == .keys else { return call }
         let chords = call.keys.compactMap(KeyChord.named)
         guard !chords.isEmpty, chords.count == call.keys.count, chords.count <= KeyChord.maxPerTurn else { return nil }
+        if let words {
+            let said = Set(spokenWords(words))
+            guard chords.allSatisfy({ $0.isNamed(in: said) }) else { return nil }
+        }
         if app?.isTerminal == true, chords.count > 1 { return nil }
         return call
     }

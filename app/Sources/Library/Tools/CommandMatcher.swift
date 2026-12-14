@@ -60,7 +60,9 @@ public enum CodeIntent: Equatable {
 /// rules can mistake "copy this" for a request.
 public enum CommandMatcher {
     /// Phrases that start a note. The words after them are the note.
-    /// Longest first, so "can you copy this to my clipboard" wins over "copy this".
+    /// Longest first, so "copy this to my clipboard" wins over "copy this".
+    /// Polite words before them ("can you", "please") are allowed by
+    /// `dictationStart`, so they need no phrases of their own.
     static let dictationStarts: [(phrase: String, kind: NoteKind)] = [
         ("clean this up and copy it to my clipboard", .cleanUp),
         ("clean this up and copy it", .cleanUp),
@@ -68,33 +70,19 @@ public enum CommandMatcher {
         ("tidy this up and copy it", .cleanUp),
         ("clean up and copy this", .cleanUp),
         ("tidy up and copy this", .cleanUp),
-        ("can you copy this to my clipboard", .copy),
-        ("could you copy this to my clipboard", .copy),
-        ("please copy this to my clipboard", .copy),
         ("copy this to my clipboard", .copy),
         ("copy this to the clipboard", .copy),
         ("copy the following", .copy),
-        ("can you copy this", .copy),
-        ("could you copy this", .copy),
-        ("please copy this", .copy),
         ("copy this", .copy),
-        ("can you write this down", .write),
-        ("can you write this", .write),
-        ("can you type this", .write),
-        ("could you type this", .write),
-        ("please type this", .write),
         ("type the following", .write),
         ("write the following", .write),
         ("write this down", .write),
         ("write that down", .write),
         ("send a message saying", .send),
         ("send the following", .send),
-        ("can you send this", .send),
-        ("please send this", .send),
         ("send this", .send),
         ("type this", .write),
         ("write this", .write),
-        ("can you take a note", .note),
         ("take a note", .note),
         ("make a note", .note),
         ("take this down", .note),
@@ -240,10 +228,9 @@ public enum CommandMatcher {
         let skip = leadingSkip(words, names: names)
         let rest = Array(words.dropFirst(skip))
         if let first = rest.first, questionStarts.contains(first) { return nil }
-        // The start phrase must come within the first few words ("Hey, can
-        // you copy this…", "OK so take a note…").
-        // The start phrase must open the turn, after only polite words, so
-        // "I want to copy this file to the server" is not a note.
+        // The start phrase must open the turn, after only polite words ("can
+        // you copy this…"), so "I want to copy this file to the server" is
+        // not a note.
         for (phrase, kind) in dictationStarts {
             let target = spokenWords(phrase)
             if let index = find(target, in: rest), index <= 3, rest[..<index].allSatisfy(politeWords.contains) {

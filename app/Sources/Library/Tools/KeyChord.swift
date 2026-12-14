@@ -39,6 +39,13 @@ public struct KeyChord: Equatable, Hashable {
         return allowed.first { $0.name == canonical }
     }
 
+    /// True if the user's words name this key ("press enter", "send it"
+    /// for return), so the Brain can only press keys the user asked for.
+    public func isNamed(in words: Set<String>) -> Bool {
+        if name == "return", !words.isDisjoint(with: ["send", "submit"]) { return true }
+        return spoken.contains { Set(spokenWords($0)).isSubset(of: words) }
+    }
+
     /// Most keys in one turn.
     public static let maxPerTurn = 3
 

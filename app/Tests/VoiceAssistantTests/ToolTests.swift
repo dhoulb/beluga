@@ -56,7 +56,9 @@ final class CommandMatcherTests: XCTestCase {
     func testDictationStartAfterWakeWordAndPoliteWords() {
         let start = CommandMatcher.dictationStart(in: "Hey Beluga, can you copy this to my clipboard? Hey George, how's the wife?")
         XCTAssertEqual(start?.kind, .copy)
-        XCTAssertEqual(start?.command, "can you copy this to my clipboard")
+        XCTAssertEqual(start?.command, "copy this to my clipboard")
+        XCTAssertEqual(CommandStripper.note(from: "Hey Beluga, can you copy this to my clipboard? Buy milk.", start: start?.command ?? ""),
+                       "Buy milk.")
     }
 
     func testTakeANoteAndCleanUpStartDictation() {
@@ -528,5 +530,17 @@ final class ClipHintTests: XCTestCase {
         XCTAssertEqual(ToolPrompts.clipVerb(["copy", "what", "i", "copied"]), "copy")
         XCTAssertNil(ToolPrompts.clipVerb(["what", "did", "i", "copy?"]))
         XCTAssertTrue(ToolPrompts.clipHint(words: 6, verb: "type").contains(#"{"t":"type","s":"clip"}"#))
+    }
+}
+
+final class KeysNamedTests: XCTestCase {
+    func testKeysMustBeNamedInTheUsersWords() {
+        let enter = ToolCall.parse(#"{"t":"keys","k":["return"]}"#)!
+        XCTAssertNotNil(ToolRunner.validate(enter, app: nil, words: "Press enter."))
+        XCTAssertNotNil(ToolRunner.validate(enter, app: nil, words: "OK, send it."))
+        XCTAssertNil(ToolRunner.validate(enter, app: nil, words: "What's the weather?"))
+        let selectAll = ToolCall.parse(#"{"t":"keys","k":["cmd+a"]}"#)!
+        XCTAssertNotNil(ToolRunner.validate(selectAll, app: nil, words: "Select all."))
+        XCTAssertNil(ToolRunner.validate(selectAll, app: nil, words: "Delete everything."))
     }
 }

@@ -1245,9 +1245,9 @@ extension ConversationEngine {
                         trace("🚫 Second tool line in one reply, not run: \(suggested.summary)")
                         continue
                     }
-                    guard let checked = ToolRunner.validate(suggested, app: app) else {
+                    guard let checked = ToolRunner.validate(suggested, app: app, words: question) else {
                         latencyLog.log("Tool line refused")
-                        trace("🚫 Brain tool refused (keys not allowed here): \(suggested.summary)")
+                        trace("🚫 Brain tool refused (keys not allowed here, or not named): \(suggested.summary)")
                         continue
                     }
                     trace("🔧 Brain tool: \(checked.summary)")
@@ -1506,7 +1506,7 @@ extension ConversationEngine {
         let tools = self.tools
         guard case .text(let text) = await MainActor.run(body: { tools.clipboard.readText() }) else { return nil }
         guard text.count > BlobStore.threshold else {
-            return ToolPrompts.clipHint(words: text.split(whereSeparator: \.isWhitespace).count, verb: ToolPrompts.clipVerb(words))
+            return ToolPrompts.clipHint(words: ToolRunner.wordCount(text), verb: ToolPrompts.clipVerb(words))
         }
         return await MainActor.run { () -> String? in
             let number = self.blobs.add(text, source: "clipboard")
@@ -1609,7 +1609,10 @@ extension ConversationEngine {
             var text: String
             switch call.source {
             case .turn:
-                text = CommandStripper.strip(call.command, from: question) ?? ""
+                // The Brain's own text wins: "s" left out (it means "turn")
+                // with "w" set typed nothing before (History, 2026-12-14).
+                text = !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? body
+                    : CommandStripper.strip(call.command, from: question) ?? ""
             case .last:
                 text = await MainActor.run { self.lastAnswerProvider?() ?? self.lastAssistant ?? "" }
             case .clip:
