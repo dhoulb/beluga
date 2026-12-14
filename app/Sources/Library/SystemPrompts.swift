@@ -162,6 +162,11 @@ public enum ToolPrompts {
         return hint("copy these words: \"\(text)\".")
     }
 
+    /// The words mention the clipboard and it holds short text.
+    public static func clipHint(words: Int) -> String {
+        hint("\"what they copied\" is the clipboard (\(words) words): use \"s\":\"clip\", with \"x\" for a change.")
+    }
+
     /// "Press enter".
     public static func keysHint(_ keys: [String]) -> String {
         hint("keys named: " + keys.joined(separator: ", ") + ".")
