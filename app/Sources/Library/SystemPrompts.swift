@@ -101,7 +101,7 @@ public enum ToolPrompts {
     {"t":"copy","s":"none","w":"Buy milk"} → Copied.
     {"t":"copy","s":"last"} → Copied. (copies your last answer)
     {"t":"type","s":"none","w":"See you at six."} → ✍️ (types at the cursor; add "x":"send" only if they say send, to press return after it; "x":"replace" types over "this")
-    {"t":"type","s":"clip","x":"in all caps"} → ✍️ ("s":"clip" is what they copied: types it changed by "x", without you reading it; "copy" puts it back on the clipboard)
+    {"t":"type","s":"clip","x":"in all caps"} → ✍️ (changes text without you reading it: "s":"clip" is what they copied, "s":"this" is what code found for "this" and types over it; "copy" puts the result on the clipboard)
     {"t":"keys","k":["return"]} → 👍
     {"t":"stop"} → Bye. 👋 (only when they ask Beluga to stop listening or switch off)
     {"t":"timer","in":300,"l":"Tea"} → Set. ⏰ ("at":"16:00" in place of "in"; with no time said, ask "When?" and no line)

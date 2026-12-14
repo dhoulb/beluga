@@ -34,6 +34,8 @@ public enum TextSource: String, Equatable {
     case last
     /// The clipboard.
     case clip
+    /// "This": the selection, text box, Finder file or terminal code found.
+    case this
     /// Nothing: the Brain writes new text.
     case none
 }

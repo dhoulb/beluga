@@ -1504,6 +1504,11 @@ extension ConversationEngine {
                 case .concealed: return ("That clipboard item is private, so I left it alone.", nil)
                 case .tooLarge: return ("That clipboard item is too long for me.", nil)
                 }
+            case .this:
+                guard let this, !this.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                    return ("Nothing is selected.", nil)
+                }
+                text = this.text
             case .none:
                 text = body
             }
@@ -1517,13 +1522,19 @@ extension ConversationEngine {
                 // tools, and its reply is never parsed or spoken.
                 text = await Self.change(text, instruction: change, stack: stack) ?? text
             }
-            guard !text.isEmpty else { return (call.tool == .type ? "There was nothing to type." : "There was nothing to copy.", nil) }
+            guard !text.isEmpty else {
+                switch call.source {
+                case .turn: return ("I didn't hear any words to \(call.tool == .type ? "type" : "copy").", nil)
+                case .last: return ("There's no answer to copy yet.", nil)
+                default: return ("The Brain sent no text to \(call.tool == .type ? "type" : "copy").", nil)
+                }
+            }
             let result = text
             if call.tool == .type {
                 // No copy fallback: the user fixes the cause (such as Accessibility).
                 if let block = tools.keyboard.check(app) { return (Self.sentence(block.note), nil) }
                 // "Make this nicer" with no selection: replace the whole box.
-                if replaceBox, mode == "replace" {
+                if replaceBox, mode == "replace" || call.source == .this {
                     let context = self.context
                     let selected = await MainActor.run { context.selectAllInFocus() }
                     if !selected, let all = KeyChord.named("cmd+a") { await tools.keyboard.press([all]) }
