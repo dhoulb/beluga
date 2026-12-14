@@ -1408,8 +1408,7 @@ extension ConversationEngine {
             return (nil, "(timer: \(request.label) at \(TimerCommands.clockText(date)))")
         case .stop:
             await MainActor.run { self.stopAfterAnswer = true }
-            // Code says it, so stopping always ends with "Bye." (Dave, 2026-12-14).
-            return ("Bye.", "(stopped listening)")
+            return (nil, "(stopped listening)")
         case .keys:
             let chords = call.keys.compactMap(KeyChord.named)
             if let block = tools.keyboard.check(app) { return (Self.sentence(block.note), nil) }

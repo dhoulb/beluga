@@ -99,7 +99,7 @@ public enum ToolPrompts {
     {"t":"copy","s":"last","e":"✅"} copies your last answer; reply "Copied."
     {"t":"type","s":"none","e":"✍️"} types at the cursor; no reply, then a line --- and the text. Add "x":"send" to press return after it, or "x":"replace" to type over "this".
     {"t":"keys","k":["return"]} presses keys; no reply.
-    {"t":"stop","e":"👋"} only when they ask Beluga to stop listening or switch off; no reply.
+    {"t":"stop","e":"👋"} only when they ask Beluga to stop listening or switch off; reply "Bye."
     {"t":"timer","in":300,"l":"Tea","e":"⏰"} or "at":"16:00" in place of "in"; reply "Set." {"t":"timer","x":"cancel","l":"Tea"} ("l":"all" for all). {"t":"timer","x":"dismiss"} stops a ringing one.
     {"t":"go","a":"Chrome","e":"🌍"} opens an app. {"t":"go","u":"google.com","e":"🌍"} a site. {"t":"go","q":"flights to Cyprus","e":"🌍"} a web search. {"t":"go","x":"tab","e":"🌍"} a new browser tab. No reply.
     {"t":"app","a":"VS Code","x":"open","e":"🚀"} opens "this" in that app; "x":"write" or "send" types the text after --- there. No reply.
