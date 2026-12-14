@@ -45,7 +45,7 @@ Tested on a page with an input, a textarea, a plain `contenteditable`, a `conten
 
 Claude app (read only, message box): an `AXTextArea` with DOM class `tiptap ProseMirror`. It shows the same as Chrome's boxes: `AXEditableAncestor` and `AXHighestEditableAncestor` are the box itself; `AXFocused`, `AXValue`, `AXSelectedText`, `AXSelectedTextRange` and `AXSelectedTextMarkerRange` all report settable (Chrome's boxes did too, and the `AXSelectedText` write did nothing); `AXTextOperation` is not offered; the window has `AXDocument`. Setting `AXManualAccessibility` succeeds; `AXEnhancedUserInterface` fails (-25208) and is not needed. Expect the 1-per-paragraph offset shift, as it uses `<p>` paragraphs. Writes to the real editor are not tested yet.
 
-Both Chrome and Claude also list `AXReplaceRangeWithText` and `AXSelectTextWithCriteria` on every element. Chromium's source lists `AXSelectTextWithCriteria` but has no handler for it, and does not mention `AXReplaceRangeWithText` (macOS may add it). To test on the Chrome test page.
+Both Chrome and Claude also list `AXReplaceRangeWithText` and `AXSelectTextWithCriteria` on every element, but neither works. Tested on the Chrome test page (input, textarea, ProseMirror box, paragraph, page): `AXReplaceRangeWithText` gave -25212, -25201, or success with nothing changed; `AXSelectTextWithCriteria` gave -25212 every time. Chromium has no handler for either.
 
 ### Why writing fails (Chromium source)
 
