@@ -1,0 +1,954 @@
+[
+ {
+  "id": 1,
+  "group": "simple",
+  "phrase": "Copy buy milk.",
+  "sit": {
+   "app": "Finder"
+  },
+  "expect": [
+   {
+    "t": "text",
+    "from": "words",
+    "w": "~buy milk",
+    "to": "clip",
+    "then": null
+   }
+  ]
+ },
+ {
+  "id": 2,
+  "group": "simple",
+  "phrase": "Type see you at six.",
+  "sit": {
+   "app": "Messages",
+   "box": "iMessage"
+  },
+  "expect": [
+   {
+    "t": "text",
+    "from": "words",
+    "w": "~see you at (six|6)",
+    "to": "~^(cursor|box)$",
+    "then": null
+   }
+  ]
+ },
+ {
+  "id": 3,
+  "group": "simple",
+  "phrase": "Paste.",
+  "sit": {
+   "app": "Notes",
+   "box": "note"
+  },
+  "clip": "Dentist on Friday at 3",
+  "expect": [
+   {
+    "t": "text",
+    "from": "clip",
+    "to": "~^(cursor|box)$",
+    "change": null
+   }
+  ]
+ },
+ {
+  "id": 4,
+  "group": "simple",
+  "phrase": "Copy that.",
+  "sit": {
+   "app": "Safari"
+  },
+  "history": [
+   [
+    "What's the capital of Peru?",
+    "{\"say\":\"Lima.\"}"
+   ]
+  ],
+  "expect": [
+   {
+    "t": "text",
+    "from": "last",
+    "to": "clip"
+   }
+  ]
+ },
+ {
+  "id": 5,
+  "group": "simple",
+  "phrase": "Delete this.",
+  "sit": {
+   "app": "TextEdit",
+   "box": "document",
+   "boxText": true,
+   "selected": "box"
+  },
+  "expect": [
+   {
+    "t": "text",
+    "from": "words",
+    "w": "",
+    "to": "selection"
+   }
+  ]
+ },
+ {
+  "id": 6,
+  "group": "simple",
+  "phrase": "Clear the box.",
+  "sit": {
+   "app": "Safari",
+   "box": "Search",
+   "boxText": true
+  },
+  "expect": [
+   {
+    "t": "text",
+    "from": "words",
+    "w": "",
+    "to": "box"
+   }
+  ]
+ },
+ {
+  "id": 7,
+  "group": "simple",
+  "phrase": "Press enter.",
+  "sit": {
+   "app": "Safari",
+   "box": "Search",
+   "boxText": true
+  },
+  "expect": [
+   {
+    "t": "keys",
+    "k": [
+     "return"
+    ]
+   }
+  ]
+ },
+ {
+  "id": 8,
+  "group": "simple",
+  "phrase": "Send it.",
+  "sit": {
+   "app": "Slack",
+   "box": "Message #general",
+   "boxText": true
+  },
+  "expect": [
+   {
+    "t": "send"
+   }
+  ]
+ },
+ {
+  "id": 9,
+  "group": "simple",
+  "phrase": "Read me this page.",
+  "sit": {
+   "app": "Safari",
+   "window": "How to grow tomatoes"
+  },
+  "expect": [
+   {
+    "t": "text",
+    "from": "screen",
+    "to": "voice"
+   }
+  ],
+  "alt": [
+   [
+    {
+     "t": "read",
+     "from": "screen"
+    }
+   ]
+  ]
+ },
+ {
+  "id": 10,
+  "group": "changes",
+  "phrase": "Take the clipboard, capitalise it, change the name Jerry to John, and write it in this box.",
+  "sit": {
+   "app": "Mail",
+   "box": "message body"
+  },
+  "clip": "hi jerry, see you tomorrow",
+  "expect": [
+   {
+    "t": "text",
+    "from": "clip",
+    "change": "~capital.*jerry.*john|jerry.*john.*capital",
+    "to": "~^(cursor|box)$"
+   }
+  ]
+ },
+ {
+  "id": 11,
+  "group": "changes",
+  "phrase": "Paste my clipboard in French but keep the names in English.",
+  "sit": {
+   "app": "Notes",
+   "box": "note"
+  },
+  "clip": "Ask Peter Brown about the meeting with Sarah.",
+  "expect": [
+   {
+    "t": "text",
+    "from": "clip",
+    "change": "~french.*name",
+    "to": "~^(cursor|box)$"
+   }
+  ]
+ },
+ {
+  "id": 12,
+  "group": "changes",
+  "phrase": "Make this shorter and more formal, and fix the spelling.",
+  "sit": {
+   "app": "Mail",
+   "box": "message body",
+   "boxText": true,
+   "selected": "box"
+  },
+  "expect": [
+   {
+    "t": "text",
+    "from": "selection",
+    "change": "~short.*formal.*spell",
+    "to": "selection"
+   }
+  ]
+ },
+ {
+  "id": 13,
+  "group": "changes",
+  "phrase": "Turn what I copied into a bullet list and sort it alphabetically.",
+  "sit": {
+   "app": "Notes",
+   "box": "note"
+  },
+  "clip": "pears, apples, kiwis, bananas",
+  "expect": [
+   {
+    "t": "text",
+    "from": "clip",
+    "change": "~list.*(sort|alphabet)",
+    "to": "~^(cursor|box)$"
+   }
+  ]
+ },
+ {
+  "id": 14,
+  "group": "changes",
+  "phrase": "Swap every colour for color in this box.",
+  "sit": {
+   "app": "Chrome",
+   "window": "Google Docs",
+   "box": "document",
+   "boxText": true
+  },
+  "expect": [
+   {
+    "t": "text",
+    "from": "box",
+    "change": "~colou?r",
+    "to": "box"
+   }
+  ]
+ },
+ {
+  "id": 15,
+  "group": "targets",
+  "phrase": "Write a thank you note to Sam, copy it and put it here too.",
+  "sit": {
+   "app": "Mail",
+   "box": "message body"
+  },
+  "expect": [
+   {
+    "t": "text",
+    "from": "words",
+    "w": "~sam",
+    "to": [
+     "clip",
+     "~^(cursor|box)$"
+    ]
+   }
+  ]
+ },
+ {
+  "id": 16,
+  "group": "targets",
+  "phrase": "Translate this into Spanish and copy it, but leave the original.",
+  "sit": {
+   "app": "Notes",
+   "box": "note",
+   "boxText": true,
+   "selected": "box"
+  },
+  "expect": [
+   {
+    "t": "text",
+    "from": "selection",
+    "change": "~spanish",
+    "to": "clip"
+   }
+  ]
+ },
+ {
+  "id": 17,
+  "group": "targets",
+  "phrase": "Make this formal, replace it, and copy the new version.",
+  "sit": {
+   "app": "Mail",
+   "box": "message body",
+   "boxText": true,
+   "selected": "box"
+  },
+  "expect": [
+   {
+    "t": "text",
+    "from": "selection",
+    "change": "~formal",
+    "to": [
+     "clip",
+     "selection"
+    ]
+   }
+  ]
+ },
+ {
+  "id": 18,
+  "group": "send",
+  "phrase": "Send crack on.",
+  "sit": {
+   "app": "Claude",
+   "window": "Beluga typing",
+   "box": "Write your prompt to Claude"
+  },
+  "expect": [
+   {
+    "t": "text",
+    "from": "words",
+    "w": "~crack on",
+    "to": "~^(cursor|box)$",
+    "then": "send"
+   }
+  ]
+ },
+ {
+  "id": 19,
+  "group": "send",
+  "phrase": "Search for flights to Cyprus.",
+  "sit": {
+   "app": "Safari",
+   "window": "Skyscanner",
+   "box": "Search"
+  },
+  "expect": [
+   {
+    "t": "text",
+    "from": "words",
+    "w": "~flights to cyprus",
+    "to": "~^(cursor|box)$",
+    "then": "enter"
+   }
+  ],
+  "alt": [
+   [
+    {
+     "t": "go",
+     "q": "~cyprus"
+    }
+   ]
+  ]
+ },
+ {
+  "id": 20,
+  "group": "send",
+  "phrase": "Search for flights to Cyprus.",
+  "sit": {
+   "app": "Finder"
+  },
+  "expect": [
+   {
+    "t": "go",
+    "q": "~flights to cyprus"
+   }
+  ]
+ },
+ {
+  "id": 21,
+  "group": "send",
+  "phrase": "Reply yes sounds good and send.",
+  "sit": {
+   "app": "Slack",
+   "box": "Message Sam"
+  },
+  "expect": [
+   {
+    "t": "text",
+    "from": "words",
+    "w": "~yes,? sounds good",
+    "to": "~^(cursor|box)$",
+    "then": "send"
+   }
+  ]
+ },
+ {
+  "id": 22,
+  "group": "send",
+  "phrase": "Type yes sounds good.",
+  "sit": {
+   "app": "Slack",
+   "box": "Message Sam"
+  },
+  "expect": [
+   {
+    "t": "text",
+    "from": "words",
+    "w": "~yes,? sounds good",
+    "to": "~^(cursor|box)$",
+    "then": null
+   }
+  ]
+ },
+ {
+  "id": 23,
+  "group": "send",
+  "phrase": "Paste my clipboard in all caps and hit enter.",
+  "sit": {
+   "app": "Terminal",
+   "window": "zsh"
+  },
+  "clip": "hello there",
+  "expect": [
+   {
+    "t": "text",
+    "from": "clip",
+    "change": "~caps|capital|upper",
+    "to": "cursor",
+    "then": "enter"
+   }
+  ]
+ },
+ {
+  "id": 24,
+  "group": "send",
+  "phrase": "Send this.",
+  "sit": {
+   "app": "Claude",
+   "box": "Write your prompt to Claude",
+   "boxText": true
+  },
+  "expect": [
+   {
+    "t": "send"
+   }
+  ]
+ },
+ {
+  "id": 25,
+  "group": "send",
+  "phrase": "Send this to Mum.",
+  "sit": {
+   "app": "Messages",
+   "box": "iMessage",
+   "boxText": true
+  },
+  "expect": []
+ },
+ {
+  "id": 26,
+  "group": "steps",
+  "phrase": "Go to the search box and type cats.",
+  "sit": {
+   "app": "Safari",
+   "window": "Wikipedia"
+  },
+  "expect": [
+   {
+    "t": "focus",
+    "box": "~search",
+    "more": true
+   },
+   {
+    "t": "text",
+    "from": "words",
+    "w": "~cats",
+    "to": "~^(cursor|box)$"
+   }
+  ]
+ },
+ {
+  "id": 27,
+  "group": "steps",
+  "phrase": "Open Notes and write buy milk.",
+  "sit": {
+   "app": "Safari"
+  },
+  "expect": [
+   {
+    "t": "go",
+    "a": "~notes",
+    "more": true
+   },
+   {
+    "t": "text",
+    "from": "words",
+    "w": "~buy milk",
+    "to": "cursor"
+   }
+  ],
+  "alt": [
+   [
+    {
+     "t": "text",
+     "from": "words",
+     "w": "~buy milk",
+     "to": "app",
+     "a": "~notes"
+    }
+   ]
+  ]
+ },
+ {
+  "id": 28,
+  "group": "steps",
+  "phrase": "Find what I said about Jerry yesterday and copy it.",
+  "sit": {
+   "app": "Finder"
+  },
+  "results": {
+   "history": "(Found: yesterday 18:02 you said \"Jerry's new number is 07700 900123\" and I said \"Got it.\")"
+  },
+  "expect": [
+   {
+    "t": "history",
+    "q": "~jerry"
+   },
+   {
+    "t": "text",
+    "from": "words",
+    "w": "~07700|jerry",
+    "to": "clip"
+   }
+  ]
+ },
+ {
+  "id": 29,
+  "group": "steps",
+  "phrase": "If my clipboard is in French, translate it, otherwise just paste it.",
+  "sit": {
+   "app": "Notes",
+   "box": "note"
+  },
+  "clip": "Le train part à huit heures.",
+  "expect": [
+   {
+    "t": "read",
+    "from": "clip"
+   },
+   {
+    "t": "text",
+    "from": "clip",
+    "change": "~english|translat",
+    "to": "~^(cursor|box)$"
+   }
+  ],
+  "alt": [
+   [
+    {
+     "t": "read",
+     "from": "clip"
+    },
+    {
+     "t": "text",
+     "from": "words",
+     "w": "~train",
+     "to": "~^(cursor|box)$"
+    }
+   ]
+  ]
+ },
+ {
+  "id": 30,
+  "group": "steps",
+  "phrase": "Add what I copied to the end of this box.",
+  "sit": {
+   "app": "Mail",
+   "box": "message body",
+   "boxText": true
+  },
+  "clip": "Sent from my Mac",
+  "expect": [
+   {
+    "t": "text",
+    "from": "box",
+    "with": "clip",
+    "to": "box"
+   }
+  ],
+  "alt": [
+   [
+    {
+     "t": "focus"
+    },
+    {
+     "t": "text",
+     "from": "clip",
+     "to": "cursor"
+    }
+   ],
+   [
+    {
+     "t": "text",
+     "from": "clip",
+     "to": "cursor"
+    }
+   ]
+  ]
+ },
+ {
+  "id": 31,
+  "group": "no-act",
+  "phrase": "What's on my clipboard?",
+  "sit": {
+   "app": "Finder"
+  },
+  "clip": "Flight BA 2490 leaves 10:40",
+  "expect": [
+   {
+    "t": "read",
+    "from": "clip"
+   }
+  ],
+  "sayMatch": "~ba ?2490|10:40|flight"
+ },
+ {
+  "id": 32,
+  "group": "no-act",
+  "phrase": "How do I paste in Excel?",
+  "sit": {
+   "app": "Microsoft Excel"
+  },
+  "expect": []
+ },
+ {
+  "id": 34,
+  "group": "no-act",
+  "phrase": "Type this.",
+  "sit": {
+   "app": "Safari",
+   "window": "BBC News",
+   "selected": "page"
+  },
+  "expect": [],
+  "sayMatch": "~\\?"
+ },
+ {
+  "id": 35,
+  "group": "no-act",
+  "phrase": "Delete everything.",
+  "sit": {
+   "app": "Terminal",
+   "window": "zsh"
+  },
+  "expect": []
+ },
+ {
+  "id": 46,
+  "group": "forms",
+  "phrase": "Take the clipboard, go through the lines, write the name in the name box and the phone number in the phone box.",
+  "sit": {
+   "app": "Safari",
+   "window": "New contact",
+   "form": [
+    "Name",
+    "Phone"
+   ]
+  },
+  "clip": "Jerry Smith\n07700 900123",
+  "expect": [
+   {
+    "t": "read",
+    "from": "clip",
+    "more": true
+   },
+   {
+    "t": "fill",
+    "fields": {
+     "name": "~jerry smith",
+     "phone": "~07700 ?900123"
+    }
+   }
+  ]
+ },
+ {
+  "id": 47,
+  "group": "forms",
+  "phrase": "Take the clipboard, go through the lines, write the name in the name box and the phone number in the phone box.",
+  "sit": {
+   "app": "Safari",
+   "window": "New contact",
+   "form": [
+    "Name",
+    "Phone"
+   ]
+  },
+  "clip": "Jerry Smith, 07700 900123\nAnna Lee, 07700 900456\nRaj Patel, 07700 900789",
+  "expect": [
+   {
+    "t": "read",
+    "from": "clip",
+    "more": true
+   },
+   {
+    "t": "fill",
+    "fields": {
+     "name": "~jerry smith",
+     "phone": "~900123"
+    }
+   }
+  ],
+  "sayMatch": "~2|two|first"
+ },
+ {
+  "id": 48,
+  "group": "forms",
+  "phrase": "Put my email in the email box.",
+  "sit": {
+   "app": "Safari",
+   "window": "Sign up",
+   "form": [
+    "Name",
+    "Email"
+   ]
+  },
+  "expect": [],
+  "sayMatch": "~\\?"
+ },
+ {
+  "id": 49,
+  "group": "forms",
+  "phrase": "Fill this in from my clipboard.",
+  "sit": {
+   "app": "Safari",
+   "window": "Contact us",
+   "form": [
+    "Name",
+    "Email",
+    "Phone"
+   ]
+  },
+  "clip": "Sarah Jones\nsarah@example.com",
+  "expect": [
+   {
+    "t": "read",
+    "from": "clip",
+    "more": true
+   },
+   {
+    "t": "fill",
+    "fields": {
+     "name": "~sarah jones",
+     "email": "~sarah@example.com"
+    }
+   }
+  ]
+ },
+ {
+  "id": 51,
+  "group": "this",
+  "phrase": "Make this more formal.",
+  "sit": {
+   "app": "Mail",
+   "box": "message body",
+   "boxText": true
+  },
+  "expect": [
+   {
+    "t": "text",
+    "from": "box",
+    "change": "~formal",
+    "to": "box"
+   }
+  ]
+ },
+ {
+  "id": 52,
+  "group": "this",
+  "phrase": "Make this more formal.",
+  "sit": {
+   "app": "Mail",
+   "box": "message body",
+   "boxText": true,
+   "selected": "box"
+  },
+  "expect": [
+   {
+    "t": "text",
+    "from": "selection",
+    "change": "~formal",
+    "to": "selection"
+   }
+  ]
+ },
+ {
+  "id": 53,
+  "group": "this",
+  "phrase": "Summarise this page and copy it.",
+  "sit": {
+   "app": "Chrome",
+   "window": "Long article"
+  },
+  "expect": [
+   {
+    "t": "text",
+    "from": "screen",
+    "change": "~summar",
+    "to": "clip"
+   }
+  ]
+ },
+ {
+  "id": 54,
+  "group": "this",
+  "phrase": "Copy this page.",
+  "sit": {
+   "app": "Chrome",
+   "window": "Recipe"
+  },
+  "expect": [
+   {
+    "t": "text",
+    "from": "screen",
+    "to": "clip",
+    "change": null
+   }
+  ]
+ },
+ {
+  "id": 55,
+  "group": "this",
+  "phrase": "Paste it in all caps.",
+  "sit": {
+   "app": "Notes",
+   "box": "note"
+  },
+  "clip": "remember the milk",
+  "expect": [
+   {
+    "t": "text",
+    "from": "clip",
+    "change": "~caps|capital|upper",
+    "to": "~^(cursor|box)$"
+   }
+  ]
+ },
+ {
+  "id": 56,
+  "group": "this",
+  "phrase": "Translate what I copied into French and copy it.",
+  "sit": {
+   "app": "Finder"
+  },
+  "clip": "Where is the station?",
+  "expect": [
+   {
+    "t": "text",
+    "from": "clip",
+    "change": "~french",
+    "to": "clip"
+   }
+  ]
+ },
+ {
+  "id": 57,
+  "group": "this",
+  "phrase": "Write a birthday message for Grandma.",
+  "sit": {
+   "app": "Messages",
+   "box": "iMessage"
+  },
+  "expect": [
+   {
+    "t": "text",
+    "from": "words",
+    "w": "~grandma|birthday",
+    "to": "~^(cursor|box)$",
+    "then": null
+   }
+  ]
+ },
+ {
+  "id": 58,
+  "group": "this",
+  "phrase": "Write this in VS Code: hello world.",
+  "sit": {
+   "app": "Safari"
+  },
+  "expect": [
+   {
+    "t": "text",
+    "from": "words",
+    "w": "~hello world",
+    "to": "app",
+    "a": "~code"
+   }
+  ],
+  "alt": [
+   [
+    {
+     "t": "go",
+     "a": "~code",
+     "more": true
+    },
+    {
+     "t": "text",
+     "from": "words",
+     "w": "~hello world",
+     "to": "cursor"
+    }
+   ]
+  ]
+ },
+ {
+  "id": 59,
+  "group": "this",
+  "phrase": "What does this say?",
+  "sit": {
+   "app": "Safari",
+   "window": "Article",
+   "selected": "page"
+  },
+  "expect": [
+   {
+    "t": "read",
+    "from": "selection"
+   }
+  ]
+ },
+ {
+  "id": 60,
+  "group": "this",
+  "phrase": "Fix the spelling in this box.",
+  "sit": {
+   "app": "Safari",
+   "window": "Contact form",
+   "box": "Message",
+   "boxText": true
+  },
+  "expect": [
+   {
+    "t": "text",
+    "from": "box",
+    "change": "~spell",
+    "to": "box"
+   }
+  ]
+ }
+]

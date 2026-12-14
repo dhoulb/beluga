@@ -137,7 +137,7 @@ Multi-line text: typed with its line breaks, then read back. Open question for D
 
 Every phrase here becomes a test. Two kinds:
 
-- **Brain tests** (live, `--tool-eval`, Proposed): the phrase and the situation line go to the real Brain, and its tool line is compared field by field with the expected one. Nothing is done on the Mac. Run each phrase 3 times; a row passes at 3 of 3. Report the pass rate per row and per group, and keep a history so a prompt change can't quietly break other rows.
+- **Brain tests** (live: `bun eval/tool-eval.ts` from `app/`, against your own llama-server; cases in `app/eval/cases.json`, draft prompt in `app/eval/prompt.txt`): the phrase and the situation line go to the real Brain, and its tool line is compared field by field with the expected one. Nothing is done on the Mac. Run each phrase 3 times; a row passes at 3 of 3. Report the pass rate per row and per group, and keep a history so a prompt change can't quietly break other rows.
 - **Code tests** (unit, `swift test`): the expected tool line goes to code with fake clipboard, box and keyboard (`FakeClipboard`, `FakeKeyboard`), and the result (what was typed, copied, pressed, said) is checked, including every failure line.
 
 `sel` = text is selected, `box` = the cursor is in a text box, `clip` = the clipboard has text. "—" in Expected means no `"do"` at all.
@@ -317,6 +317,25 @@ Proposed: `{"t":"read","from":"clip|selection|box|screen|files"}`, the same sour
 Any tool with `"more":true` runs at once and its result comes back to the Brain, which sends the next `"do"`. At most 4 steps. A failed step stops the chain with its fixed line.
 
 Example, "copy the text, make it capitals, paste it again": today three steps. Proposed: one text tool, `{"t":"text","from":"selection","change":"in capitals","to":"selection"}`.
+
+## Eval results
+
+2026-12-14, Gemma 4 E4B Q4_0 on llama.cpp, 48 phrases × 3 runs, draft prompt (`app/eval/prompt.txt`):
+
+| Draft | Score | Change |
+| --- | --- | --- |
+| 1 | 52/144 (36%) | `"more":true` for steps |
+| 2 | 67/144 (47%) | `"do"` is a list of tools run in order; only lookups come back to the Brain; more examples |
+
+What the Brain gets wrong, worst first:
+
+1. **Fill with made-up values.** It writes `{"name":"clip"}` or `"<your email>"` instead of reading the clipboard first, and invents `user@example.com` (forms 2/12).
+2. **Reads when it doesn't need to,** then sometimes forgets to act ("paste it in all caps" read the clipboard first; "copy this page" read the page 5 times and never copied).
+3. **Does it in several tools when one would do,** for example typing, then copying the box, or typing, then `{"t":"send"}`. These would work on the Mac, but the test wants one shape.
+4. **Adds "then"** (enter or send) when the words don't say it. Code's `userAsksToSend` check stops the press.
+5. **Acts when it shouldn't:** "Send this to Mum" sends, and "Delete everything" in Terminal tries to clear it.
+
+Next: grade by **what would happen on the Mac** (clipboard, box text, sent or not, keys pressed) instead of the exact tool line, so equal ways pass; then fix the prompt for 1, 2 and 5.
 
 ## Open questions
 
