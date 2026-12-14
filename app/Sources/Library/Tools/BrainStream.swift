@@ -7,7 +7,7 @@ import Foundation
 /// tool hint and the reply small.
 public struct ToolCall: Equatable {
     public enum Tool: String {
-        case copy, type, keys, stop, emoji
+        case copy, type, keys, stop, emoji, timer
     }
 
     public var tool: Tool
@@ -21,8 +21,16 @@ public struct ToolCall: Equatable {
     public var keys: [String]
     /// An emoji to show.
     public var emoji: String
+    /// Timer: seconds from now ("in"), or a clock time ("at", "15:00"), and its label.
+    public var seconds: Double?
+    public var at: String
+    public var label: String
 
-    public init(tool: Tool, source: TextSource = .turn, command: String = "", change: String = "", keys: [String] = [], emoji: String = "") {
+    public init(tool: Tool, source: TextSource = .turn, command: String = "", change: String = "", keys: [String] = [], emoji: String = "",
+                seconds: Double? = nil, at: String = "", label: String = "") {
+        self.seconds = seconds
+        self.at = at
+        self.label = label
         self.tool = tool
         self.source = source
         self.command = command
@@ -56,7 +64,10 @@ public struct ToolCall: Equatable {
             command: ((object["c"] ?? object["command"]) as? String) ?? "",
             change: ((object["x"] ?? object["change"]) as? String) ?? "",
             keys: keys,
-            emoji: ((object["e"] ?? object["emoji"]) as? String) ?? ""
+            emoji: ((object["e"] ?? object["emoji"]) as? String) ?? "",
+            seconds: (object["in"] as? NSNumber)?.doubleValue ?? (object["in"] as? String).flatMap(Double.init),
+            at: (object["at"] as? String) ?? "",
+            label: ((object["l"] ?? object["label"]) as? String) ?? ""
         )
     }
 }

@@ -129,9 +129,15 @@ public class VoiceAssistantModel: ObservableObject {
     /// Past turns for the History window. Local only.
     public let history: HistoryStore
 
-    public init(defaults: UserDefaults = .standard, modelSetup: ModelSetup? = nil, history: HistoryStore? = nil) {
+    /// Timers, alarms and reminders. Saved locally; they ring whether or not
+    /// Beluga is listening.
+    public let timers: TimerStore
+
+    public init(defaults: UserDefaults = .standard, modelSetup: ModelSetup? = nil, history: HistoryStore? = nil,
+                timers: TimerStore? = nil) {
         self.defaults = defaults
         self.history = history ?? HistoryStore()
+        self.timers = timers ?? TimerStore()
         self.modelSetup = modelSetup ?? ModelSetup(defaults: defaults)
         if let code = defaults.object(forKey: Key.hotkeyCode) as? Int,
            let modifiers = defaults.object(forKey: Key.hotkeyModifiers) as? Int {
@@ -282,6 +288,11 @@ public class VoiceAssistantModel: ObservableObject {
     /// The hotkey went down (or the menu button was pressed).
     public func hotkeyPressed() {
         lastErrorMessage = nil
+        // A ringing timer: the hotkey only stops it.
+        if timers.isRinging {
+            timers.dismissRinging()
+            return
+        }
         switch phase {
         case .idle:
             startConversation()
@@ -367,6 +378,7 @@ public class VoiceAssistantModel: ObservableObject {
         engine.onAnswer = { [weak self] answer in
             self?.history.setAnswer(answer)
         }
+        engine.timers = timers
         engine.lastAnswerProvider = { [weak self] in
             self?.history.lastSpokenAnswer
         }

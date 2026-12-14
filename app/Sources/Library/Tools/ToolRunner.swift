@@ -16,6 +16,10 @@ public enum TurnPlan: Equatable {
     case stop
     /// "Press enter".
     case keys([KeyChord])
+    /// "Set a timer for 5 minutes", "cancel my alarm", "how long is left?".
+    case timer(TimerCommand)
+    /// "Stop" while a timer rings.
+    case dismissTimers
 
     /// A note, unless it opens with an instruction ("copy this in all caps:
     /// …"): then the Brain makes the text, with the tool hint.
@@ -29,10 +33,12 @@ public enum TurnPlan: Equatable {
     /// Decides the plan for the final words of a turn. `dictation`: the turn
     /// was already a note (from a pause). `lastAnswer`: Beluga's last answer.
     public static func decide(final text: String, dictation: (kind: NoteKind, command: String)?,
-                              lastAnswer: String?, names: [String] = ["beluga"]) -> TurnPlan {
+                              lastAnswer: String?, names: [String] = ["beluga"],
+                              ringing: Bool = false, now: Date = Date()) -> TurnPlan {
         if let dictation {
             return notePlan(dictation.kind, command: dictation.command, text: text)
         }
+        if ringing, TimerCommands.isDismiss(text, names: names) { return .dismissTimers }
         switch CommandMatcher.match(text, names: names) {
         case .startDictation(let kind, let command):
             return notePlan(kind, command: command, text: text)
@@ -47,6 +53,7 @@ public enum TurnPlan: Equatable {
         case .keys(let chords, _):
             return .keys(chords)
         case .none:
+            if let command = TimerCommands.parse(text, now: now) { return .timer(command) }
             return .answer(hint: CommandMatcher.mentionsTool(text))
         }
     }
@@ -117,6 +124,8 @@ public final class ToolRunner {
                   chords.allSatisfy({ $0.isNamed(in: transcript) }) else { return nil }
             if app?.isTerminal == true, chords.count > 1 { return nil }
             return call
+        case .timer:
+            return TimerCommands.mentionsTimer(transcript) ? call : nil
         case .stop:
             let text = spokenWords(transcript).joined(separator: " ")
             let asks = text.contains("stop listening") || text.contains("end listening") || text.contains("that's all")

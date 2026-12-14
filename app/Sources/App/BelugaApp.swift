@@ -44,6 +44,7 @@ struct MenuBarIcon: View {
 class AppDelegate: NSObject, NSApplicationDelegate {
     let model = VoiceAssistantModel()
     private var notchOverlay: NotchOverlayController?
+    private var timerOverlay: TimerOverlayController?
     private var hotKey: GlobalHotKey?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -115,6 +116,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         notchOverlay = NotchOverlayController(model: model)
+        timerOverlay = TimerOverlayController(timers: model.timers)
+        model.timers.start()
         model.errorPresenter = { message, heard in BelugaWindows.showError(message: message, heard: heard) }
         let hotKey = GlobalHotKey(
             keyCode: model.hotkey.keyCode,

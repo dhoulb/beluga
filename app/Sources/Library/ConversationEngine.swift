@@ -178,6 +178,8 @@ public final class ConversationEngine {
     public var tools: ToolRunner = .system()
     /// Beluga's last answer from History, for "copy your last answer".
     public var lastAnswerProvider: (() -> String?)?
+    /// Timers, alarms and reminders (owned by the model, so they outlive a conversation).
+    public var timers: TimerStore?
 
     public init(configProvider: @escaping () -> ConversationConfig, stackProvider: @escaping () async throws -> ModelStack) {
         self.configProvider = configProvider
@@ -422,7 +424,8 @@ public final class ConversationEngine {
             let names = await MainActor.run { ["beluga", self.config.wakeWord] }
             let plan = await MainActor.run {
                 TurnPlan.decide(final: finalQuestion, dictation: self.dictation,
-                                lastAnswer: self.lastAnswerProvider?() ?? self.lastAssistant, names: names)
+                                lastAnswer: self.lastAnswerProvider?() ?? self.lastAssistant, names: names,
+                                ringing: self.timers?.isRinging ?? false)
             }
             await self.respond(to: finalQuestion, plan: plan, early: early, stack: stack, system: system,
                                history: history, turnGeneration: turnGeneration, keepGoing: keepGoing)
@@ -823,8 +826,17 @@ extension ConversationEngine {
         case .answer(let hint):
             if hint {
                 brainQuestion = question + "\n\n" + ToolPrompts.hint
+                // Only timer words that code could not read add the timer line.
+                if TimerCommands.mentionsTimer(question) { brainQuestion += "\n" + ToolPrompts.timerHint }
                 draft = nil
             }
+        case .timer(let command):
+            draft = nil
+            (brainQuestion, historyNote) = await runTimerCommand(command)
+        case .dismissTimers:
+            draft = nil
+            await MainActor.run { self.timers?.dismissRinging() }
+            brainQuestion = ToolRunner.note("stopped the ringing timer")
         case .note(let kind, let text):
             draft = nil
             // "Take a note" writes into the focused text field if there is one.
@@ -979,6 +991,33 @@ extension ConversationEngine {
         return (ToolRunner.note(note), "(\(note))")
     }
 
+    /// Runs a timer command that code understood. Returns the note for the
+    /// Brain (which writes the spoken line) and for History.
+    private func runTimerCommand(_ command: TimerCommand) async -> (String, String?) {
+        await MainActor.run { () -> (String, String?) in
+            guard let timers = self.timers else { return (ToolRunner.note("timers are not available"), nil) }
+            switch command {
+            case .set(let request):
+                let item = timers.add(request)
+                self.onEmoji?(OverlayEmoji.timer, .reaction)
+                let what = "set \(request.kind.rawValue) \"\(item.label)\" for \(TimerCommands.clockText(item.fireDate)), in \(TimerCommands.remaining(until: item.fireDate))"
+                return (ToolRunner.note(what), "(\(what))")
+            case .cancel(let label, let all):
+                let cancelled = timers.cancel(label: label, all: all)
+                if cancelled.isEmpty {
+                    let list = timers.summary()
+                    let what = list.isEmpty ? "found no timers to cancel" : "did not know which to cancel. Timers: \(list)"
+                    return (ToolRunner.note(what), nil)
+                }
+                let what = "cancelled " + cancelled.map(\.label).joined(separator: ", ")
+                return (ToolRunner.note(what), "(\(what))")
+            case .list:
+                let list = timers.summary()
+                return (ToolRunner.note(list.isEmpty ? "checked: there are no timers" : "checked the timers: \(list)"), nil)
+            }
+        }
+    }
+
     /// Runs a tool the Brain asked for, after its reply has streamed.
     /// Returns a line to speak only when something went wrong, and a note
     /// for History.
@@ -988,6 +1027,22 @@ extension ConversationEngine {
         switch call.tool {
         case .emoji:
             return (nil, nil)
+        case .timer:
+            let now = Date()
+            let date: Date?
+            if let seconds = call.seconds, seconds >= 1 {
+                date = now.addingTimeInterval(seconds)
+            } else {
+                date = TimeParser.parse("at " + call.at, now: now)?.date
+            }
+            guard let date else { return ("Sorry, I couldn't work out the time.", nil) }
+            let label = call.label.trimmingCharacters(in: .whitespacesAndNewlines)
+            let request = TimerRequest(kind: .timer, label: label.isEmpty ? "Timer" : label, fireDate: date)
+            await MainActor.run {
+                self.timers?.add(request)
+                self.onEmoji?(OverlayEmoji.timer, .reaction)
+            }
+            return (nil, "(timer: \(request.label) at \(TimerCommands.clockText(date)))")
         case .stop:
             await MainActor.run { self.stopAfterAnswer = true }
             return (nil, "(stopped listening)")

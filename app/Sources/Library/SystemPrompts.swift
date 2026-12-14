@@ -93,6 +93,12 @@ public enum ToolPrompts {
     copy/type with s none or a change: after the spoken line, a line --- then the text. Else answer normally.]
     """
 
+    /// Added after `hint` only when the words mention a timer that code could
+    /// not read ("remind me after lunch").
+    public static let timerHint = """
+    [Timer: {"t":"timer","in":seconds} or {"t":"timer","at":"HH:MM"}, with "l":"short label".]
+    """
+
     /// System prompt for cleaning up a dictated note.
     public static let cleanUp = """
     Clean up this dictated note. Fix punctuation and capitals. Remove filler words (um, like, you know) and repeated words. Keep the speaker's words and meaning. Use paragraphs. Use a list only if the speaker listed things. Add nothing. Reply with the note only.
@@ -122,4 +128,6 @@ extension OverlayEmoji {
     public static let dictating = "✍️"
     /// A tool finished.
     public static let done = "✅"
+    /// A timer, alarm or reminder was set.
+    public static let timer = "⏰"
 }

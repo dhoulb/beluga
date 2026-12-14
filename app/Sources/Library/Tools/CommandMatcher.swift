@@ -183,7 +183,8 @@ public enum CommandMatcher {
 
     /// Words that make a tool request possible, so the Brain gets the short
     /// tool hint. Turns without them carry no tool text at all.
-    static let toolWords: Set<String> = ["copy", "copied", "clipboard", "paste", "type", "insert", "write", "press", "listening"]
+    static let toolWords: Set<String> = ["copy", "copied", "clipboard", "paste", "type", "insert", "write", "press", "listening",
+                                           "timer", "alarm", "remind", "reminder"]
 
     /// Words that may come before a dictation start ("Hey, can you just copy this…").
     static let politeWords: Set<String> = ["can", "could", "would", "you", "please", "just", "now", "and", "also", "then"]

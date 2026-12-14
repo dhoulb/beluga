@@ -43,9 +43,11 @@ enum Snapshot {
                 capture("Beluga Error", "error.png", height: 190, into: directory)
                 NSApp.windows.filter { $0.title == "Beluga Error" }.forEach { $0.close() }
                 snapshotNotch(model: model, into: directory) {
-                    print("Snapshots written to \(directory.path)")
-                    setup.shutdown()
-                    NSApp.terminate(nil)
+                    snapshotTimers(into: directory) {
+                        print("Snapshots written to \(directory.path)")
+                        setup.shutdown()
+                        NSApp.terminate(nil)
+                    }
                 }
             }
         }
@@ -90,6 +92,44 @@ enum Snapshot {
             model.overlay = state
             after(0.8) {
                 save(panel, to: directory.appendingPathComponent("\(name).png"))
+                step(index + 1)
+            }
+        }
+        step(0)
+    }
+
+    /// The timer panel beside the notch: shrunk, in full, and ringing. Uses
+    /// its own state, so the user's real timers are not touched.
+    private static func snapshotTimers(into directory: URL, then done: @escaping () -> Void) {
+        guard let screen = NotchGeometry.preferredScreen() else { return done() }
+        let geometry = NotchGeometry(screen: screen)
+        let now = Date()
+        let item = TimerItem(kind: .reminder, label: "Doctor's appointment", fireDate: now.addingTimeInterval(4 * 60 + 10))
+        let shots: [(String, (TimerOverlayState) -> Void)] = [
+            ("timer-small", { $0.next = item; $0.others = 1 }),
+            ("timer-full", { $0.next = item; $0.others = 1; $0.expandedUntil = now.addingTimeInterval(60) }),
+            ("timer-ringing", { $0.ringing = item }),
+        ]
+        let panel = TimerPanel()
+        panel.backgroundColor = .systemGray
+
+        func step(_ index: Int) {
+            guard index < shots.count else {
+                panel.orderOut(nil)
+                return done()
+            }
+            let state = TimerOverlayState()
+            state.now = now
+            state.hasNotch = geometry.hasNotch
+            shots[index].1(state)
+            panel.contentView = NSHostingView(rootView: TimerView(state: state, onClick: {}))
+            var frame = TimerOverlayController.frame(for: state, geometry: geometry, on: screen)
+            // A little grey around it, so the shape's edges show.
+            frame = frame.insetBy(dx: -8, dy: 0)
+            panel.setFrame(frame, display: true)
+            panel.orderFrontRegardless()
+            after(0.8) {
+                save(panel, to: directory.appendingPathComponent("\(shots[index].0).png"))
                 step(index + 1)
             }
         }
