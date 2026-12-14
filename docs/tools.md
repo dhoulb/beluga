@@ -441,6 +441,21 @@ What this says about the design:
 2. **Steps over three parts fall apart** on E4B in every shape. Code could split "and then" clauses, but that is code deciding (against "code follows"); a bigger model is the cleaner test.
 3. **Can't-do requests need a rule in the prompt**: a short list of what Beluga can't do (files, screenshots, formatting, sending to people), and to say so.
 
+### Gemma 4 12B against E4B (2026-12-15)
+
+The same phrases on Gemma 4 12B Q4_0 (7.2 GB), 3 runs each:
+
+| | A | B | C |
+| --- | --- | --- | --- |
+| Main 107 phrases, E4B | 53% | 52% | 59% |
+| Main 107 phrases, **12B** | **67%** | **67%** | **71%** |
+| Hard 32 phrases, E4B | 33% | 18% | 30% |
+| Hard 32 phrases, **12B** | **41%** | **34%** | **38%** |
+
+- **12B is about 14 points better on the main set.** Changes jump most (C: 52% → 94%), and speech mistakes and send/enter improve.
+- **Still bad on 12B:** forms (29–38%), several targets in A and B (0%: they won't write a list of targets; C's repeated "put" works, 58%), and "this" (60–67%).
+- **So both matter:** model size fixes the wording of changes; forms, "this" and several targets need design changes (D7, a "this" named by code, C-style repeated outputs).
+
 ## Spreadsheets (open)
 
 "Take the clipboard, split it using CSV format, write every name into column A and every phone into column B."
