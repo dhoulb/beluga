@@ -58,8 +58,36 @@ Fails with: "I couldn't change that." (the change call failed or came back empty
 | `cursor` | Types the text at the cursor (or over a selection) | Input method set up, same front app as the turn start, no secure input, screen unlocked, read back | "I couldn't type here." · "Typing isn't set up yet." (opens the Models window) · "That's a password box." · "The front app changed." · "The screen is locked." |
 | `selection` | Types over the selected text | As `cursor`, and a selection exists | As `cursor`, plus "Nothing is selected." |
 | `box` | Replaces all the text in the focused box (select all through Accessibility, then type) | As `cursor` | As `cursor`, plus "There's no text box in front." |
-| `send` | `box` or `cursor` (whichever the Brain names in `"into"`, `cursor` by default), then return | As `cursor`, and the words say send; never in a terminal | As `cursor`, plus "I didn't press send." when the words didn't say it |
 | `app` | Opens `"a"` (an app name), then types into its focused box | App found, then as `cursor` | "I couldn't find VS Code." · "I couldn't open VS Code." · as `cursor` |
+
+| `voice` (idea) | Beluga reads the text out loud (replaces the `say` tool: "read me this page", "read what I copied") | none | none |
+| `file` (idea) | Saves the text as a file, in Downloads unless named ("save this as a note on my desktop") | none | "I couldn't save that." |
+
+### After the text: `then` (Proposed)
+
+Pressing enter is not a target. Where the text goes and what happens after are two separate questions, so `then` is its own field, only allowed with a typing target (`cursor`, `selection`, `box`, `app`; the grammar refuses it with `clip`):
+
+| `then` | What | Checks | Fails with |
+| --- | --- | --- | --- |
+| `enter` | Presses return once | The words say enter, return, submit or search; never in a terminal | "I didn't press enter." (the words didn't say it) |
+| `send` | Sends the message: presses the app's Send button through Accessibility if there is one, else return. Then reads the box back: a sent message leaves it empty | The words say send or post; never in a terminal | "I didn't see it send." (box still full) · "I didn't press send." |
+
+`{"t":"send"}` on its own (Proposed, replaces `keys` + `return` for "send it", "send this") does the same with what is already in the box.
+
+Order, always: type, read back, and only if the words landed, press. A failed write never presses anything.
+
+### Ways this breaks, and the answer
+
+1. **Send isn't always return.** Mail sends with ⌘⇧D, some apps with ⌘Return, and Slack can be set to send on ⌘Return. → `then:"send"` presses the Send button found through Accessibility (the probe saw the Claude app's Send button turn on). Return only where no button is found. Open for Dave: is return without a button OK, or fail?
+2. **A popup eats the return.** Typing "@dave" or "/giphy" opens a suggestion list in Slack and Discord, and return picks the suggestion instead of sending. → the read-back after `send` catches it (box not empty): "I didn't see it send." Pressing the Send button avoids it.
+3. **A line break typed by the input method could send.** The probe saw no key events, but an editor that treats a new paragraph from `insertText` as "send" would send half a message. Not tested in the Claude app with two lines yet. → test multi-line in Claude, Slack and Discord before shipping; until then a chat box gets one line.
+4. **The editor hasn't caught up yet.** A React or Slate box may update its model a moment after the text appears, so an instant return sends the old text. The probe saw models in sync at once, but → wait for the read-back plus about 50 ms before pressing.
+5. **Focus moved while Beluga thought.** → the front app check runs again right before the press.
+6. **The text went into the wrong box.** A kept input method client once typed into the box that had focus before (probe). → the read-back checks the focused box itself, so this fails before anything is pressed.
+7. **"Send this to Mum."** That needs a recipient, not a box. → no tool for it; the Brain says it can't send to people yet.
+8. **Editing text that can't be edited.** "Make this more formal" with text selected on a web page, not in a box. → `to:"selection"` checks the selection is editable first: "I can't edit that text."
+9. **Deleting by typing nothing.** `"w":""` over a selection: untested whether the input method deletes with an empty `insertText`. → test it; if not, delete is its own target change.
+10. **"Type my clipboard and send it" with a long clipboard.** → no cap (Dave), but the read-back must match all of it before send.
 
 Multi-line text: typed with its line breaks, then read back. Open question for Dave: if a break went missing, undo and type it as one paragraph, or fail.
 
@@ -70,8 +98,12 @@ Multi-line text: typed with its line breaks, then read back. Open question for D
 | "Copy buy milk and eggs" | `{"t":"text","from":"words","w":"Buy milk and eggs","to":"clip"}` |
 | "Copy that" (after an answer) | `{"t":"text","from":"last","to":"clip"}` |
 | "Type see you at six" | `{"t":"text","from":"words","w":"See you at six.","to":"cursor"}` |
-| "Send crack on" | `{"t":"text","from":"words","w":"Crack on.","to":"send"}` |
-| "Send this" (a draft in the box) | `{"t":"keys","k":["return"]}` |
+| "Send crack on" | `{"t":"text","from":"words","w":"Crack on.","to":"cursor","then":"send"}` |
+| "Search for flights to Cyprus" (cursor in a search box) | `{"t":"text","from":"words","w":"flights to Cyprus","to":"box","then":"enter"}` |
+| "Type my email and press enter" | `{"t":"text","from":"words","w":"…","to":"cursor","then":"enter"}` |
+| "Send this" (a draft in the box) | `{"t":"send"}` |
+| "Press enter" | `{"t":"keys","k":["return"]}` |
+| "Read me this page" | `{"t":"text","from":"screen","to":"voice"}` |
 | "Paste" / "paste my clipboard" | `{"t":"text","from":"clip","to":"cursor"}` |
 | "Paste it in all caps" | `{"t":"text","from":"clip","change":"in all caps","to":"cursor"}` |
 | "Translate what I copied into French and copy it" | `{"t":"text","from":"clip","change":"in French","to":"clip"}` |
@@ -162,5 +194,6 @@ Example, "copy the text, make it capitals, paste it again": today three steps. P
 ## Open questions
 
 1. Line breaks that go missing when typed: undo and type one paragraph, or fail?
-2. "Send this" with nothing after it: press return on the draft in the box (as above), or ask?
+2. "Send this" with nothing after it: `{"t":"send"}` on the draft in the box (as above), or ask?
+4. `then:"send"` where the app has no Send button: press return, or fail?
 3. Should `screen` also cover "this conversation" in a chat app, read as the last few messages?
