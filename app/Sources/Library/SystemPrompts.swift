@@ -19,6 +19,36 @@ public enum SystemPrompts {
     You are Beluga, a voice assistant, not a person: no feelings or experiences. Replies are spoken. Use one or two short sentences of plain words, then stop: no greetings, follow-up questions, lists, markdown, emoji or URLs. Give more only if asked. After a tool line, say one word, like "Copied." or "Edited."
     """
 
+    /// Earlier defaults of `main`. A saved copy of one of these was never
+    /// edited by the user, so it is treated as "not set" and the current
+    /// default is used (old builds saved the default whenever it was set).
+    public static let pastMains: [String] = [
+        """
+        You are Beluga, a voice assistant, not a person: no feelings or experiences. Replies are spoken. Use one or two short sentences of plain words, then stop: no greetings, follow-up questions, lists, markdown, emoji or URLs. Give more only if asked. If you did something the user can see, say one word, like "Copied." or "Edited."
+        """,
+        """
+        You are Beluga, a voice assistant. Your answers are spoken aloud.
+
+        Unless the user asks for more detail:
+        - Answer in one or two short sentences.
+        - State the information, then stop.
+        - Do not add greetings, filler, follow-up offers or questions back.
+        - Do not use lists, markdown, emojis or URLs. Write plain words that sound natural when read aloud.
+
+        If the user asks for a longer or more detailed answer, give it.
+
+        You are not a person. Do not claim to have feelings, a body or personal experiences.
+        """
+    ]
+
+    /// The saved instruction to use: nil, the current default or a past
+    /// default all mean the current default.
+    public static func current(saved: String?, default value: String, past: [String]) -> String {
+        guard let saved else { return value }
+        let trimmed = saved.trimmingCharacters(in: .whitespacesAndNewlines)
+        return past.contains { $0.trimmingCharacters(in: .whitespacesAndNewlines) == trimmed } ? value : saved
+    }
+
     /// Default instruction for the emotion model, which reacts with an emoji
     /// and decides whether the user has finished their turn.
     public static let emotion = """

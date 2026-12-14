@@ -104,11 +104,11 @@ public class VoiceAssistantModel: ObservableObject {
 
     /// System instruction for the Brain (editable in Settings).
     @Published public var mainSystemPrompt: String {
-        didSet { defaults.set(mainSystemPrompt, forKey: Key.mainPrompt) }
+        didSet { save(mainSystemPrompt, default: SystemPrompts.main, key: Key.mainPrompt) }
     }
     /// System instruction for the emotion model (editable in Settings).
     @Published public var emotionSystemPrompt: String {
-        didSet { defaults.set(emotionSystemPrompt, forKey: Key.emotionPrompt) }
+        didSet { save(emotionSystemPrompt, default: SystemPrompts.emotion, key: Key.emotionPrompt) }
     }
 
     /// The conversation (created on first use, so tests never touch audio).
@@ -156,8 +156,10 @@ public class VoiceAssistantModel: ObservableObject {
         memoryMinutes = ConversationMemory.memoryChoices.contains(minutes) ? minutes : 2
         listeningMode = defaults.string(forKey: Key.listeningMode).flatMap(ListeningMode.init(rawValue:)) ?? .toggle
         detectEndOfTurn = defaults.object(forKey: Key.detectEndOfTurn) as? Bool ?? true
-        mainSystemPrompt = defaults.string(forKey: Key.mainPrompt) ?? SystemPrompts.main
-        emotionSystemPrompt = defaults.string(forKey: Key.emotionPrompt) ?? SystemPrompts.emotion
+        mainSystemPrompt = SystemPrompts.current(saved: defaults.string(forKey: Key.mainPrompt),
+                                                 default: SystemPrompts.main, past: SystemPrompts.pastMains)
+        emotionSystemPrompt = SystemPrompts.current(saved: defaults.string(forKey: Key.emotionPrompt),
+                                                    default: SystemPrompts.emotion, past: [])
         wakeWordEnabled = defaults.object(forKey: Key.wakeWordEnabled) as? Bool ?? false
         wakeWord = defaults.string(forKey: Key.wakeWord) ?? WakeWord.defaultWord
         keepListening = defaults.object(forKey: Key.keepListening) as? Bool ?? true
@@ -448,6 +450,16 @@ public class VoiceAssistantModel: ObservableObject {
     // MARK: - Settings
 
     /// Restore the default Brain system instruction.
+    /// Saves an instruction only when the user changed it, so a new default
+    /// in a later build reaches everyone who never edited it.
+    private func save(_ prompt: String, default value: String, key: String) {
+        if prompt == value {
+            defaults.removeObject(forKey: key)
+        } else {
+            defaults.set(prompt, forKey: key)
+        }
+    }
+
     public func resetMainSystemPrompt() {
         mainSystemPrompt = SystemPrompts.main
     }

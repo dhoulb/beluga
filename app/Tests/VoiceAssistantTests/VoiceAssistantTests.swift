@@ -116,4 +116,21 @@ final class VoiceAssistantTests: XCTestCase {
         defaults.set(7, forKey: "memoryMinutes")
         XCTAssertEqual(VoiceAssistantModel.forTesting(defaults: defaults).memoryMinutes, 2, "Unknown values go back to the default")
     }
+
+    func testDefaultPromptsAreNotSaved() {
+        let defaults = makeTestDefaults()
+        let model = VoiceAssistantModel.forTesting(defaults: defaults)
+        model.mainSystemPrompt = "Talk like a pirate."
+        XCTAssertEqual(defaults.string(forKey: "mainSystemPrompt"), "Talk like a pirate.")
+        model.resetMainSystemPrompt()
+        XCTAssertNil(defaults.string(forKey: "mainSystemPrompt"), "The default is not saved, so a new default reaches the user")
+    }
+
+    func testSavedOldDefaultPromptUsesTheNewDefault() {
+        let defaults = makeTestDefaults()
+        defaults.set(SystemPrompts.pastMains[0], forKey: "mainSystemPrompt")
+        XCTAssertEqual(VoiceAssistantModel.forTesting(defaults: defaults).mainSystemPrompt, SystemPrompts.main)
+        defaults.set("Talk like a pirate.", forKey: "mainSystemPrompt")
+        XCTAssertEqual(VoiceAssistantModel.forTesting(defaults: defaults).mainSystemPrompt, "Talk like a pirate.")
+    }
 }
