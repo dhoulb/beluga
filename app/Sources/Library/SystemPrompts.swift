@@ -102,7 +102,7 @@ public enum ToolPrompts {
     "do" is a tool, only when the user asks you to do something on their Mac now, never for a question. Without "do" nothing happens. The tools ("w" is the exact text to copy or type):
     {"t":"copy","s":"none","w":"Buy milk"} copies the text in "w"; say "Copied."
     {"t":"copy","s":"last"} copies your last answer, only for "copy that" or "copy your answer"; say "Copied."
-    {"t":"type","s":"none","w":"See you at six."} types at the cursor; say "✍️". Add "x":"send" only if they say send, to press return after it; "x":"replace" types over "this".
+    {"t":"type","s":"none","w":"See you at six."} types at the cursor, never when they say copy; say "✍️". Add "x":"send" only if they say send, to press return after it; "x":"replace" types over "this".
     {"t":"type","s":"clip","c":"in all caps"} types what they copied, changed as "c" says (any change they ask for: "in Spanish", "shorter"), without you reading it; say "✍️". "s":"this" is what code found for "this", typed over it. "copy" in place of "type", only if they say copy, puts the result on the clipboard.
     {"t":"keys","k":["return"]} say "👍"
     {"do":{"t":"stop"},"say":"Bye. 👋"} only when they ask Beluga to stop listening or switch off ("off", "go away"). Saying bye without it keeps Beluga listening.
@@ -154,10 +154,12 @@ public enum ToolPrompts {
     /// A dictated note: the Brain writes the final text after `---`, which
     /// code then copies or types exactly.
     public static func noteHint(_ note: String, type: Bool, send: Bool, cleanUp: Bool) -> String {
-        let line = type ? (send ? #"{"t":"type","s":"none","x":"send"}"# : #"{"t":"type","s":"none"}"#)
-                        : #"{"t":"copy","s":"none"}"#
+        // The whole reply as the example: with only the tool, the Brain
+        // sometimes said "Copied." and left out "do" (demo, 2026-12-14).
+        let line = type ? (send ? #"{"do":{"t":"type","s":"none","x":"send","w":"…"},"say":"✍️"}"# : #"{"do":{"t":"type","s":"none","w":"…"},"say":"✍️"}"#)
+                        : #"{"do":{"t":"copy","s":"none","w":"…"},"say":"Copied."}"#
         let edit = cleanUp ? "cleaned up" : "as said, with speech-to-text mistakes fixed"
-        return hint("a note to \(type ? (send ? "type and send" : "type") : "copy"): \"\(note)\". Probably \(line) with \"w\": the note \(edit).")
+        return hint("a note to \(type ? (send ? "type and send" : "type") : "copy"): \"\(note)\". Probably \(line), \"w\" being the note \(edit).")
     }
 
     /// "Copy that": the last answer, or the user's own words.
@@ -174,6 +176,13 @@ public enum ToolPrompts {
             return hint("\"what they copied\" is the clipboard (\(words) words): use \"s\":\"clip\", with \"c\" for any change they asked for.")
         }
         return hint("\"what they copied\" is the clipboard (\(words) words). They said \(verb): {\"t\":\"\(verb)\",\"s\":\"clip\"}, with \"c\" for any change they asked for.")
+    }
+
+    /// "Write a birthday message for Grandma and copy it": the Brain typed
+    /// it 2 times in 3 even with the prompt saying copy (2026-12-14).
+    public static func copyHint(_ words: Set<String>) -> String? {
+        guard words.contains("copy") else { return nil }
+        return hint(#"they said "copy": text you write goes on the clipboard, {"do":{"t":"copy","s":"none","w":"…"},"say":"Copied."}, not typed."#)
     }
 
     /// "type" or "copy" if the words ask for one, for `clipHint`.

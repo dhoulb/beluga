@@ -110,7 +110,10 @@ public enum AppLauncher {
 
     /// Opens files (or nothing) with the app and brings it to the front.
     /// Returns once it is in front, or false after 3 s.
-    public static func open(_ app: URL, files: [URL]) async -> Bool {
+    /// `waitForFront` false (a link) only opens it: nothing is typed after,
+    /// so the browser need not come to the front (it can't while the screen
+    /// is locked).
+    public static func open(_ app: URL, files: [URL], waitForFront: Bool = true) async -> Bool {
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.activates = true
         let opened: Bool = await withCheckedContinuation { continuation in
@@ -121,7 +124,7 @@ public enum AppLauncher {
                 NSWorkspace.shared.open(files, withApplicationAt: app, configuration: configuration, completionHandler: done)
             }
         }
-        guard opened else { return false }
+        guard opened, waitForFront else { return opened }
         let bundle = Bundle(url: app)?.bundleIdentifier
         for _ in 0..<30 {
             if let bundle, await MainActor.run(body: { FrontApp.current()?.bundleID }) == bundle {
@@ -142,7 +145,7 @@ public enum AppLauncher {
     /// Opens a link in the default browser.
     public static func openLink(_ url: URL) async -> Bool {
         guard let browser = defaultBrowser else { return NSWorkspace.shared.open(url) }
-        return await open(browser, files: [url])
+        return await open(browser, files: [url], waitForFront: false)
     }
 
     /// Saves text to a file for "open this in…", in Beluga's folder.

@@ -209,6 +209,8 @@ public final class ConversationEngine {
     /// <pause> in 0.23 s"). Called on the main queue.
     /// `listening`: the turn's words are not final yet.
     public var onTrace: ((_ step: String, _ listening: Bool) -> Void)?
+    /// The steps of demo turns, which stay out of History (`--demo-test`).
+    public var onScriptedTrace: ((String) -> Void)?
     /// A file or long text this turn used, for History: (file?, title, text or path).
     public var onAttachment: ((_ isFile: Bool, _ title: String, _ content: String) -> Void)?
     /// Finds what "this" means (selection, box, Finder, terminal, browser).
@@ -637,7 +639,8 @@ public final class ConversationEngine {
     func trace(_ text: String) {
         DispatchQueue.main.async { [weak self] in
             // Demo turns stay out of History, and so do their steps.
-            guard let self, !self.isScripted else { return }
+            guard let self else { return }
+            guard !self.isScripted else { self.onScriptedTrace?(text); return }
             self.onTrace?(text, self.phase == .listening)
         }
     }
@@ -1213,6 +1216,9 @@ extension ConversationEngine {
                 againEntry = entry
                 brainQuestion = question + "\n" + ActionLog.hint(entry)
             } else if let note = await clipboardNote(for: question) {
+                draft = nil
+                brainQuestion = question + "\n" + note
+            } else if let note = ToolPrompts.copyHint(Set(spokenWords(question))) {
                 draft = nil
                 brainQuestion = question + "\n" + note
             }

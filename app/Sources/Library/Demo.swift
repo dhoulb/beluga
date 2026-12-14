@@ -111,6 +111,8 @@ public final class DemoPlayer: NSObject, ObservableObject {
     @Published public private(set) var captionWho = ""
     @Published public private(set) var caption = ""
     @Published public private(set) var errorText: String?
+    /// What was heard and answered in each demo, for `--demo-test`.
+    public var log: [String] = []
 
     /// Set by the model.
     weak var engine: ConversationEngine?
@@ -137,9 +139,11 @@ public final class DemoPlayer: NSObject, ObservableObject {
         errorText = nil
         savedClipboard = engine.tools.clipboard.snapshot()
         onPlayingChange?(true)
+        log = []
         engine.onScriptedAnswer = { [weak self] answer in
             self?.captionWho = "Beluga"
             self?.caption = answer
+            self?.log.append("  Beluga: \(answer)")
         }
         task = Task { @MainActor [weak self] in
             guard let self else { return }
@@ -175,6 +179,7 @@ public final class DemoPlayer: NSObject, ObservableObject {
     @MainActor
     private func run(_ item: DemoItem, engine: ConversationEngine) async throws {
         currentID = item.id
+        log.append("[\(item.id)]")
         let timersBefore = Set(timers?.items.map(\.id) ?? [])
         defer {
             if let timers {
@@ -195,6 +200,7 @@ public final class DemoPlayer: NSObject, ObservableObject {
             let heard = try await engine.runScripted(line, audio: audio)
             if let audio { try? FileManager.default.removeItem(at: audio) }
             if heard != line, captionWho == "You" { caption = heard }
+            log.insert("  You: \(heard)", at: max(log.count - (captionWho == "Beluga" ? 1 : 0), 0))
         }
     }
 

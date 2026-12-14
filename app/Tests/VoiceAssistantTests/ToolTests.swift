@@ -544,3 +544,14 @@ final class KeysNamedTests: XCTestCase {
         XCTAssertNil(ToolRunner.validate(selectAll, app: nil, words: "Delete everything."))
     }
 }
+
+final class CopyHintTests: XCTestCase {
+    func testCopyWordGivesTheCopyLine() {
+        XCTAssertTrue(ToolPrompts.copyHint(["write", "a", "poem", "and", "copy", "it"])?.contains(#""t":"copy""#) == true)
+        XCTAssertNil(ToolPrompts.copyHint(["write", "a", "poem"]))
+    }
+
+    func testNoteHintShowsTheWholeReply() {
+        XCTAssertTrue(ToolPrompts.noteHint("buy milk", type: false, send: false, cleanUp: true).contains(#"{"do":{"t":"copy""#))
+    }
+}

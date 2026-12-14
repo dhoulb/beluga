@@ -99,15 +99,27 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             let which = index + 2 < args.count ? args[index + 2] : "all"
             Task { @MainActor in
                 await model.modelSetup.refresh()
+                // As in real use: the Learn tab is open, so the "Try it here"
+                // box exists for the edit and type demos.
+                BelugaWindows.show(.learn, for: model)
+                if let stack = try? await model.modelSetup.makeStack() {
+                    await stack.warmUp(mainPrompt: SystemPrompts.brain(model.mainSystemPrompt))
+                }
                 let items: [DemoItem?] = which == "all" ? [nil]
                     : which.split(separator: ",").compactMap { id in DemoScript.items.first { $0.id == id } }
                 var report = ""
+                model.conversation.onScriptedTrace = { [model] step in
+                    if step.hasPrefix("🧾") || step.hasPrefix("🧩") || step.hasPrefix("⚠️") || step.hasPrefix("🔧") {
+                        model.demo.log.append("    " + step.prefix(300))
+                    }
+                }
                 for item in items {
                     model.playDemo(item)
                     for _ in 0..<1200 where model.demo.isPlaying {
                         try? await Task.sleep(nanoseconds: 250_000_000)
                     }
                     report += "\(item?.id ?? "all"): \(model.demo.errorText ?? "no error")\n"
+                    report += model.demo.log.joined(separator: "\n") + "\n"
                 }
                 try? report.write(to: output, atomically: true, encoding: .utf8)
                 model.modelSetup.shutdown()

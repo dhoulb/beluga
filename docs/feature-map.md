@@ -177,7 +177,7 @@ Beluga can act, not only talk. Only the Brain decides to act (Dave, 2026-12-14: 
 | --- | --- | --- |
 | One Beluga window with Settings, Models, History and Learn tabs; the menu items open their tab | Built | Not yet checked on a Mac |
 | Learn tab "Try it here" box: select text and say "make this nicer", or click in it and say "write this…" | Built | The edit, type and "a bit more" demos use it live. Not yet checked on a Mac |
-| Learn tab: each feature with an example line and "Demo it!"; "Demo all" (Stop while playing) | Built | Beluga announces each demo, a second voice of the other gender says the line, Beluga hears it with its real listening model and answers live with your settings. Demo turns stay out of History; demo timers are removed. Not yet checked on a Mac |
+| Learn tab: each feature with an example line and "Demo it!"; "Demo all" (Stop while playing) | Built | Beluga announces each demo, a second voice of the other gender says the line, Beluga hears it with its real listening model and answers live with your settings. Demo turns stay out of History; demo timers are removed. "Demo all" ran end to end on this Mac (2026-12-14, `--demo-test`, screen locked): question, follow-up, facts, timer and cancel, "Remind me to call Sam" → "When?" → 18:00, copy, write and copy, clean up, search, joke and stop all right. The edit, type and "a bit more" demos need the "Try it here" box focused, so check them by hand |
 
 ## Lookups and long text
 
