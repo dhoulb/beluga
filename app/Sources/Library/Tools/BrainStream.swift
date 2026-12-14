@@ -51,6 +51,8 @@ public struct ToolCall: Equatable {
     /// A step of several ("more":true): code runs it at once and sends the
     /// result back, so the Brain can write the next step.
     public var more = false
+    /// The text to copy or type ("w"). When empty, the text after `---` is used.
+    public var text = ""
 
     public init(tool: Tool, source: TextSource = .turn, command: String = "", change: String = "", keys: [String] = [], emoji: String = "",
                 seconds: Double? = nil, at: String = "", label: String = "") {
@@ -107,6 +109,7 @@ public struct ToolCall: Equatable {
         call.part = ((object["p"] ?? object["part"]) as? String)?.lowercased() ?? ""
         call.count = (object["n"] as? NSNumber)?.intValue
         call.more = (object["more"] as? Bool) ?? false
+        call.text = ((object["w"] ?? object["text"]) as? String) ?? ""
         return call
     }
 
@@ -124,6 +127,7 @@ public struct ToolCall: Equatable {
         if !appName.isEmpty { parts.append("a=\(appName)") }
         if !url.isEmpty { parts.append("u=\(url)") }
         if !query.isEmpty { parts.append("q=\"\(query)\"") }
+        if !text.isEmpty { parts.append("w=\(text.split(separator: " ").count) words") }
         if let blob { parts.append("b=#\(blob)") }
         if !part.isEmpty { parts.append("p=\(part)") }
         return parts.joined(separator: " ")

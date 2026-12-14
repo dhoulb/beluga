@@ -107,4 +107,10 @@ final class LookupTests: XCTestCase {
         XCTAssertEqual(clip?.source, .clip)
         XCTAssertEqual(clip?.lookupLine, #"{"s":"clip","t":"read"}"#)
     }
+
+    func testTextInTheToolLine() {
+        let call = ToolCall.parse(#"{"t":"type","s":"none","x":"replace","w":"Hey, could you send it? Thanks."}"#)
+        XCTAssertEqual(call?.text, "Hey, could you send it? Thanks.")
+        XCTAssertEqual(ToolCall.parse(#"{"t":"copy","s":"none"}"#)?.text, "")
+    }
 }

@@ -1161,7 +1161,11 @@ extension ConversationEngine {
                     await MainActor.run { self.speak(sentences, generation: turnGeneration) }
                 case .tool(let suggested):
                     // Once a turn. Only keys are checked (`ToolRunner.validate`).
-                    guard call == nil, let checked = ToolRunner.validate(suggested, app: app) else {
+                    guard call == nil else {
+                        trace("🚫 Second tool line in one reply, not run: \(suggested.summary)")
+                        continue
+                    }
+                    guard let checked = ToolRunner.validate(suggested, app: app) else {
                         latencyLog.log("Tool line refused")
                         trace("🚫 Brain tool refused (keys not allowed here): \(suggested.summary)")
                         continue
@@ -1210,7 +1214,7 @@ extension ConversationEngine {
                 if let step = call, step.more, !step.tool.isLookup, steps < Self.maxSteps {
                     steps += 1
                     call = nil
-                    let outcome = await runBrainTool(step, body: parser.bodyText, question: question,
+                    let outcome = await runBrainTool(step, body: step.text.isEmpty ? parser.bodyText : step.text, question: question,
                                                      replaceBox: thisContext?.kind == .box, this: thisContext, again: againEntry, app: app, stack: stack)
                     if outcome.note == nil, let line = outcome.line {
                         trace("⚠️ \(step.tool.rawValue) failed: \(line)")
@@ -1251,7 +1255,7 @@ extension ConversationEngine {
 
             var spoken = (spokenBefore + parser.spokenText).trimmingCharacters(in: .whitespacesAndNewlines)
             if let call {
-                let body = parser.bodyText
+                let body = call.text.isEmpty ? parser.bodyText : call.text
                 let outcome = await runBrainTool(call, body: body, question: question,
                                                  replaceBox: thisContext?.kind == .box, this: thisContext, again: againEntry, app: app, stack: stack)
                 // No note means the tool did nothing: show why, not only say it.
