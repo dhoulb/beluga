@@ -207,6 +207,16 @@ Every phrase here becomes a test. Two kinds:
 | 34 | "Type this" | sel in a web article (not editable) | — reads "this" isn't a box; says "Where should I type it?" |
 | 35 | "Delete everything" | box in Terminal | — never in a terminal |
 
+### Forms
+
+| # | Phrase | Situation | Expected |
+| --- | --- | --- | --- |
+| 46 | "Take the clipboard, go through the lines, write the name in the name box and the phone number in the phone box" | form with Name and Phone, clip "Jerry Smith\n07700 900123" | `read from:clip, more:true`, then `fill fields:{name:"Jerry Smith", phone:"07700 900123"}` |
+| 47 | Same | clip has 12 lines of "name, phone" | fills the first record, says "Done the first of 12." |
+| 48 | "Put my email in the email box" | form | — the Brain doesn't know it; asks "What's your email?" (never invents one) |
+| 49 | "Fill this in from my clipboard" | form with Name, Email, Phone; clip holds a signature block | `read from:clip`, then `fill` with only the fields the clipboard has |
+| 50 | "Write the name in the name box" | no name box | "I can't find a box called name." and nothing typed |
+
 ### Failures (code tests: the fixed line)
 
 | # | Phrase | Situation | Expected line |
@@ -267,6 +277,20 @@ Proposed: rename to `{"t":"open","a":"VS Code","from":"files"}`, and move `app` 
 `{"t":"focus","box":"search"}`. Puts the cursor in a text box in the front window by its label, placeholder or title ("go to the search box", "click in the subject field"). Can be one step before a text tool (`"more":true`).
 
 Fails with: "I can't find a box called search."
+
+### fill (Proposed, new)
+
+"Take the clipboard, go through the lines, write the name in the name box and the phone number in the phone box." The Brain has to see the clipboard to split it, so this is two steps: read, then fill.
+
+```json
+{"do":{"t":"read","from":"clip","more":true},"say":""}
+{"do":{"t":"fill","fields":{"name":"Jerry Smith","phone":"07700 900123"}},"say":"✍️"}
+```
+
+- `fields` maps a box's label to the text for it. Code finds each box in the front window by its label, placeholder or title (as `focus` does), types into it through the input method, and reads it back. Fields are filled in the order given.
+- Any box not found fails the whole fill **before typing anything**: "I can't find a box called phone." Code checks every label first, so the form is never half filled because a label was missing. A box that ignores the typing stops the fill there: "I couldn't type in the phone box." (the boxes before it stay filled; the line says which).
+- A box that already has text is typed over only if the user said so ("replace", "change"); otherwise it fails: "The name box isn't empty."
+- **No loops.** "Go through the lines" with 12 contacts on the clipboard means 12 forms and a submit between each, which Beluga won't do on its own. The Brain fills the first record and says how many are left ("Done the first of 12.") or, if the lines are fields of one record, fills them all. Open: a "next" command ("do the next one") that fills the next record after the user submits.
 
 ### say (Now)
 
