@@ -42,7 +42,7 @@ struct MenuBarIcon: View {
 // Application delegate for handling app lifecycle. Owns the model, so the
 // menu, the windows and the notch overlay share it for the whole app run.
 class AppDelegate: NSObject, NSApplicationDelegate {
-    let model = VoiceAssistantModel()
+    let model = Snapshot.directory() != nil ? Snapshot.makeModel() : VoiceAssistantModel()
     private var notchOverlay: NotchOverlayController?
     private var timerOverlay: TimerOverlayController?
     private var hotKey: GlobalHotKey?

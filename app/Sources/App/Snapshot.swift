@@ -18,11 +18,31 @@ enum Snapshot {
         return URL(fileURLWithPath: path, isDirectory: true)
     }
 
+    /// A model on a copy of the user's settings, with no history or timer
+    /// files, so switching runner for a shot never changes what the user's
+    /// own Beluga uses.
+    static func makeModel() -> VoiceAssistantModel {
+        let suite = "ai.beluga.app.snapshot"
+        let defaults = UserDefaults(suiteName: suite) ?? .standard
+        defaults.removePersistentDomain(forName: suite)
+        let domain = Bundle.main.bundleIdentifier ?? "ai.beluga.app"
+        for (key, value) in UserDefaults.standard.persistentDomain(forName: domain) ?? [:] {
+            defaults.set(value, forKey: key)
+        }
+        return VoiceAssistantModel(defaults: defaults, modelSetup: ModelSetup(defaults: defaults),
+                                   history: HistoryStore(file: nil), timers: TimerStore(file: nil))
+    }
+
+    /// Far off every screen: the shots are drawn without showing on the
+    /// user's display.
+    static let offScreen = NSPoint(x: -30_000, y: -30_000)
+
     static func run(model: VoiceAssistantModel, into directory: URL) {
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
 
         BelugaWindows.showSettings(for: model)
         BelugaWindows.showModels(for: model)
+        hideBelugaWindows()
         let setup = model.modelSetup
         let originalRunner = setup.runnerKind
         // Give the Models window time to find the runner and list models.
@@ -40,6 +60,7 @@ enum Snapshot {
                     message: "The llama.cpp server isn't responding. Open Models… to check it.",
                     heard: "What fruit has its seeds on the outside"
                 )
+                hideBelugaWindows()
                 capture("Beluga Error", "error.png", height: 190, into: directory)
                 NSApp.windows.filter { $0.title == "Beluga Error" }.forEach { $0.close() }
                 snapshotNotch(model: model, into: directory) {
@@ -51,6 +72,11 @@ enum Snapshot {
                 }
             }
         }
+    }
+
+    /// Moves Beluga's windows off screen (they still draw).
+    private static func hideBelugaWindows() {
+        NSApp.windows.filter { $0.title.hasPrefix("Beluga ") }.forEach { $0.setFrameOrigin(offScreen) }
     }
 
     /// Resizes a window so all of its form shows, then saves it.
@@ -79,6 +105,7 @@ enum Snapshot {
         let hosting = NSHostingView(rootView: NotchView(model: model, presentation: presentation))
         panel.contentView = hosting
         panel.setFrame(presentation.geometry.panelFrame(on: screen), display: true)
+        panel.setFrameOrigin(offScreen)
         // Draw on grey so the black shape's edges show in the PNG.
         panel.backgroundColor = .systemGray
         panel.orderFrontRegardless()
@@ -127,6 +154,7 @@ enum Snapshot {
             // A little grey around it, so the shape's edges show.
             frame = frame.insetBy(dx: -8, dy: 0)
             panel.setFrame(frame, display: true)
+            panel.setFrameOrigin(offScreen)
             panel.orderFrontRegardless()
             after(0.8) {
                 save(panel, to: directory.appendingPathComponent("\(shots[index].0).png"))
