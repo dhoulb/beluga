@@ -1172,7 +1172,7 @@ extension ConversationEngine {
             brainQuestion = question + "\n" + ToolPrompts.copyBackHint(text, last: source == .last)
         case .stop:
             draft = nil
-            brainQuestion = question + "\n" + ToolPrompts.hint("this may mean stop listening.")
+            brainQuestion = question + "\n" + ToolPrompts.hint(#"this may mean stop listening: {"do":{"t":"stop"},"say":"Bye. 👋"}."#)
         case .keys(let chords):
             draft = nil
             brainQuestion = question + "\n" + ToolPrompts.keysHint(chords.map(\.name))
