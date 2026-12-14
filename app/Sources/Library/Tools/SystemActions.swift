@@ -290,6 +290,17 @@ public final class SystemKeyboard: KeyboardActions {
         var settable: DarwinBoolean = false
         guard AXUIElementIsAttributeSettable(field, kAXSelectedTextAttribute as CFString, &settable) == .success,
               settable.boolValue else { return false }
-        return AXUIElementSetAttributeValue(field, kAXSelectedTextAttribute as CFString, text as CFString) == .success
+        let before = Self.value(of: field)
+        guard AXUIElementSetAttributeValue(field, kAXSelectedTextAttribute as CFString, text as CFString) == .success else { return false }
+        // Chrome can answer success and change nothing: check the box changed.
+        if let before, let after = Self.value(of: field), after == before { return false }
+        return true
+    }
+
+    /// A text box's whole text, or nil if it has none to read.
+    private static func value(of field: AXUIElement) -> String? {
+        var value: AnyObject?
+        guard AXUIElementCopyAttributeValue(field, kAXValueAttribute as CFString, &value) == .success else { return nil }
+        return value as? String
     }
 }
