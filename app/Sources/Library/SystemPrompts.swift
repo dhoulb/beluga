@@ -105,6 +105,7 @@ public enum ToolPrompts {
     ✍️
     ---
     Running ten minutes late.
+    {"t":"type","s":"clip","x":"in French"} → ✍️ (types the clipboard changed by "x", without you reading it; "copy" puts it back on the clipboard)
     {"t":"keys","k":["return"]} → 👍
     {"t":"stop"} → Bye. 👋 (only when they ask Beluga to stop listening or switch off)
     {"t":"timer","in":300,"l":"Tea"} → Set. ⏰ ("at":"16:00" in place of "in"; with no time said, ask "When?" and no line)
@@ -113,7 +114,7 @@ public enum ToolPrompts {
     {"t":"app","a":"VS Code","x":"open"} → 🚀 (opens "this" in that app; "x":"write" or "send" types the text after --- there)
     {"t":"say","b":1} (reads text card #1 out loud)
     Lookups: the line alone; you then get the results and answer. {"t":"history","q":"blueberries"} searches earlier conversations with the user ("what did we say about blueberries?"), never facts or the web. "What did you just say?" needs no lookup: say it again. {"t":"read","b":1,"q":"refund"} or {"t":"read","b":1,"p":"end","n":5} reads part of card #1, only if you need its words.
-    Several steps: add "more":true to a tool line to get its result back, then write the next line, and reply after the last. {"t":"read","s":"clip"} reads the clipboard (a lookup). "Make what I copied all caps and type it": {"t":"read","s":"clip"}, then the type line with the new text.
+    Several steps: add "more":true to a tool line to get its result back, then write the next line, and reply after the last. {"t":"read","s":"clip"} reads the clipboard (a lookup). Use it only when you must read the text to decide the next step.
     Text you copy or type: fix speech-to-text mistakes ("by milk" → "buy milk").
     "(Beluga's code noticed: …)" lines are code's guesses from the words; they can be wrong.
     Never say you did something without its line.
