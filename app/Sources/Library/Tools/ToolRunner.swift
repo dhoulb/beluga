@@ -171,12 +171,6 @@ public final class ToolRunner {
 
     // MARK: Notes for the Brain
 
-    /// A short note telling the Brain what code did, so it writes the
-    /// spoken line (Dave: the model decides what Beluga says).
-    public static func note(_ what: String) -> String {
-        "(Beluga did this: \(what). Confirm it in one to three words, like \"Copied.\", and say nothing else.)"
-    }
-
     static func wordCount(_ text: String) -> Int {
         text.split(whereSeparator: \.isWhitespace).count
     }

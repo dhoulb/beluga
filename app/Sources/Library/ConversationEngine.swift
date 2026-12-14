@@ -964,8 +964,8 @@ extension ConversationEngine {
         // Code reads the words (`plan`), but only the Brain decides to act
         // (Dave, 2026-12-14: code fast paths guess wrong). Code's reading goes
         // to the Brain as a hint with the facts it found; the Brain writes the
-        // tool line and the text, code checks it and acts. Only "stop" said
-        // alone and stopping a ringing timer act at once.
+        // tool line and the text, code checks it and acts. Only the hotkey
+        // acts with no model.
         var expected: Set<ToolCall.Tool> = []
         var fallbackText = ""
         var sends = false
@@ -984,8 +984,8 @@ extension ConversationEngine {
             brainQuestion = question + "\n" + (await timerHint(command))
         case .dismissTimers:
             draft = nil
-            await MainActor.run { self.timers?.dismissRinging() }
-            brainQuestion = ToolRunner.note("stopped the ringing timer")
+            expected = [.timer]
+            brainQuestion = question + "\n" + ToolPrompts.hint("a timer is ringing now. To stop it, use {\"t\":\"timer\",\"x\":\"dismiss\"} and a one to three word confirmation.")
         case .recall(let query):
             // Read only: code searches, the Brain answers from the hits.
             draft = nil
@@ -1009,8 +1009,8 @@ extension ConversationEngine {
             brainQuestion = question + "\n" + ToolPrompts.copyBackHint(text, last: source == .last)
         case .stop:
             draft = nil
-            await MainActor.run { self.stopAfterAnswer = true }
-            brainQuestion = ToolRunner.note("stopped listening, as the user asked")
+            expected = [.stop]
+            brainQuestion = question + "\n" + ToolPrompts.hint("this sounds like the user wants Beluga to stop listening. If so, use {\"t\":\"stop\"} and a one to three word goodbye.")
         case .keys(let chords):
             draft = nil
             expected = [.keys]
@@ -1033,11 +1033,6 @@ extension ConversationEngine {
         var spokenBefore = ""
         var call: ToolCall?
         var badTool = false
-        let mayUseTools: Bool
-        switch plan {
-        case .stop, .dismissTimers: mayUseTools = false
-        default: mayUseTools = true
-        }
 
         func handle(_ events: [BrainEvent]) async {
             for event in events {
@@ -1049,7 +1044,7 @@ extension ConversationEngine {
                     // if the user's words back it up.
                     // A tool code also read from the words ("copy this…") is
                     // backed by them even if worded as a question.
-                    guard mayUseTools, call == nil,
+                    guard call == nil,
                           let checked = ToolRunner.validate(suggested, transcript: checkText, app: app)
                             ?? (expected.contains(suggested.tool) && suggested.tool != .keys ? suggested : nil) else {
                         latencyLog.log("Tool line ignored")
@@ -1098,7 +1093,7 @@ extension ConversationEngine {
             var spoken = (spokenBefore + parser.spokenText).trimmingCharacters(in: .whitespacesAndNewlines)
             // The Brain wrote "---" and text but skipped the tool line:
             // code infers the tool from the user's words, so "Copied." is true.
-            if call == nil, mayUseTools, let inferred = ToolRunner.inferredCall(body: parser.bodyText, transcript: checkText),
+            if call == nil, let inferred = ToolRunner.inferredCall(body: parser.bodyText, transcript: checkText),
                let checked = ToolRunner.validate(inferred, transcript: checkText, app: app) {
                 latencyLog.log("Tool inferred from the text block")
                 call = checked
@@ -1224,6 +1219,10 @@ extension ConversationEngine {
         case .emoji, .find, .read:
             return (nil, nil)
         case .timer:
+            if call.change.lowercased() == "dismiss" {
+                await MainActor.run { self.timers?.dismissRinging() }
+                return (nil, "(stopped the ringing timer)")
+            }
             if call.change.lowercased() == "cancel" {
                 let label = call.label.trimmingCharacters(in: .whitespacesAndNewlines)
                 let all = label.isEmpty || label.lowercased() == "all"
