@@ -451,8 +451,10 @@ public final class ConversationEngine {
     /// cached again. Also learns this Mac's speed from the timing.
     private func prewarmHistory() {
         guard let stack, !memory.exchanges.isEmpty else { return }
-        var messages = Self.brainMessages(question: "", history: memory.exchanges)
-        messages.removeLast()
+        // A placeholder question after the history: a history that ends on
+        // Beluga's answer is laid out differently at the end, which left
+        // about 40 tokens to read again (122 ms against 55 ms, measured).
+        let messages = Self.brainMessages(question: "ok", history: memory.exchanges)
         let system = config.mainPrompt
         latencyLog.log("History trimmed to \(self.memory.tokenCount) tokens; pre-warming")
         Task.detached(priority: .utility) {
