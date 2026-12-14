@@ -16,6 +16,10 @@ public enum TurnPlan: Equatable {
     case stop
     /// "Press enter".
     case keys([KeyChord])
+    /// "Set a timer for 5 minutes", "cancel my alarm", "how long is left?".
+    case timer(TimerCommand)
+    /// "Stop" while a timer rings.
+    case dismissTimers
 
     /// A note, unless it opens with an instruction ("copy this in all caps:
     /// …"): then the Brain makes the text, with the tool hint.
@@ -29,10 +33,12 @@ public enum TurnPlan: Equatable {
     /// Decides the plan for the final words of a turn. `dictation`: the turn
     /// was already a note (from a pause). `lastAnswer`: Beluga's last answer.
     public static func decide(final text: String, dictation: (kind: NoteKind, command: String)?,
-                              lastAnswer: String?, names: [String] = ["beluga"]) -> TurnPlan {
+                              lastAnswer: String?, names: [String] = ["beluga"],
+                              ringing: Bool = false, now: Date = Date()) -> TurnPlan {
         if let dictation {
             return notePlan(dictation.kind, command: dictation.command, text: text)
         }
+        if ringing, TimerCommands.isDismiss(text, names: names) { return .dismissTimers }
         switch CommandMatcher.match(text, names: names) {
         case .startDictation(let kind, let command):
             return notePlan(kind, command: command, text: text)
@@ -47,6 +53,7 @@ public enum TurnPlan: Equatable {
         case .keys(let chords, _):
             return .keys(chords)
         case .none:
+            if let command = TimerCommands.parse(text, now: now) { return .timer(command) }
             return .answer(hint: CommandMatcher.mentionsTool(text))
         }
     }
@@ -117,12 +124,48 @@ public final class ToolRunner {
                   chords.allSatisfy({ $0.isNamed(in: transcript) }) else { return nil }
             if app?.isTerminal == true, chords.count > 1 { return nil }
             return call
+        case .timer:
+            return TimerCommands.mentionsTimer(transcript) ? call : nil
         case .stop:
             let text = spokenWords(transcript).joined(separator: " ")
-            let asks = text.contains("stop listening") || text.contains("end listening") || text.contains("that's all")
-                || text.contains("bye") || text.contains("stop now")
+            // The Brain decides from the context ("turn off the lights" is not
+            // a stop); code only checks that the user said a stop-like word.
+            let words = Set(spokenWords(transcript))
+            let asks = !words.isDisjoint(with: CommandMatcher.stopWords) || text.contains("that's all")
             return asks ? call : nil
         }
+    }
+
+    /// A tool for a reply that has a text block (after "---") but no tool
+    /// line: type it if the user said type/write here/insert, else copy it
+    /// if they said copy. nil if the words ask for neither.
+    public static func inferredCall(body: String, transcript: String) -> ToolCall? {
+        guard !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        let words = Set(spokenWords(transcript))
+        if !words.isDisjoint(with: ["type", "insert"]) { return ToolCall(tool: .type, source: .none) }
+        if !words.isDisjoint(with: ["copy", "clipboard"]) { return ToolCall(tool: .copy, source: .none) }
+        return nil
+    }
+
+    /// The text to copy when the Brain wrote it as its spoken line instead of
+    /// after "---": the spoken words without "Copied." and the like. The 4B
+    /// Brain does not always follow the format, so code accepts both shapes.
+    public static func textFromSpoken(_ spoken: String) -> String {
+        let confirmations: Set<String> = ["copied", "done", "typed", "sent", "here you go", "ok", "okay", "edited",
+                                          "copied to your clipboard", "copied it", "all done"]
+        var sentences = spoken.components(separatedBy: CharacterSet(charactersIn: ".!\n"))
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+        while let last = sentences.last, confirmations.contains(spokenWords(last).joined(separator: " ")) { sentences.removeLast() }
+        while let first = sentences.first, confirmations.contains(spokenWords(first).joined(separator: " ")) { sentences.removeFirst() }
+        guard !sentences.isEmpty else { return "" }
+        // Put the original punctuation back by cutting the original text.
+        guard let start = spoken.range(of: sentences.first!), let end = spoken.range(of: sentences.last!, options: .backwards) else {
+            return sentences.joined(separator: ". ")
+        }
+        var text = String(spoken[start.lowerBound..<end.upperBound])
+        if let mark = spoken[end.upperBound...].first, ".!".contains(mark) { text.append(mark) }
+        return text
     }
 
     // MARK: Notes for the Brain

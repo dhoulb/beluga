@@ -54,6 +54,18 @@ struct SettingsView: View {
                             .foregroundColor(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Picker("Remember conversation", selection: $model.memoryMinutes) {
+                            ForEach(ConversationMemory.memoryChoices, id: \.self) { minutes in
+                                Text(ConversationMemory.memoryLabel(minutes: minutes)).tag(minutes)
+                            }
+                        }
+                        Text("Start listening again within this time and Beluga carries on the conversation. Quit always forgets it.")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
 
                 Section("Wake word") {

@@ -43,7 +43,10 @@ public struct ModelStack {
         let hello = [["role": "user", "content": "Hi"]]
         await withTaskGroup(of: Void.self) { group in
             group.addTask {
-                _ = try? await client.chat(model: brain, messages: hello, system: mainPrompt, maxTokens: 1)
+                // The system prompt is about 400 tokens: enough to learn this Mac's speed.
+                if let timing = try? await client.warm(model: brain, messages: hello, system: mainPrompt) {
+                    PromptSpeed.shared.record(timing)
+                }
             }
             if let emotion {
                 group.addTask {

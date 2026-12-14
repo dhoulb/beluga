@@ -42,10 +42,9 @@ struct MenuBarIcon: View {
 // Application delegate for handling app lifecycle. Owns the model, so the
 // menu, the windows and the notch overlay share it for the whole app run.
 class AppDelegate: NSObject, NSApplicationDelegate {
-    /// `--snapshot` works on a copy of the settings, so switching runner for
-    /// its screenshots never touches the user's choice.
-    let model = VoiceAssistantModel(defaults: Snapshot.directory() != nil ? Snapshot.scratchDefaults() : .standard)
+    let model = Snapshot.directory() != nil ? Snapshot.makeModel() : VoiceAssistantModel()
     private var notchOverlay: NotchOverlayController?
+    private var timerOverlay: TimerOverlayController?
     private var hotKey: GlobalHotKey?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -117,6 +116,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         notchOverlay = NotchOverlayController(model: model)
+        timerOverlay = TimerOverlayController(timers: model.timers)
+        model.timers.start()
         model.errorPresenter = { message, heard in BelugaWindows.showError(message: message, heard: heard) }
         let hotKey = GlobalHotKey(
             keyCode: model.hotkey.keyCode,

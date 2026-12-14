@@ -35,6 +35,8 @@ public struct ConversationConfig {
     public var startedByWakeWord = false
     /// The wake word, skipped at the start of a turn by the turn rules.
     public var wakeWord = WakeWord.defaultWord
+    /// "Remember conversation": minutes the history is kept after listening stops.
+    public var memoryMinutes = 2
 
     /// With the wake word and "Respond after pauses" Off, this much silence
     /// ends a turn, so a wake word conversation always ends turns by itself:
@@ -43,7 +45,8 @@ public struct ConversationConfig {
     public static let wakeWordBackupSilence: TimeInterval = 4
 
     public init(mode: ListeningMode, detectEndOfTurn: Bool, mainPrompt: String, emotionPrompt: String,
-                timings: PauseTimings, keepListening: Bool = true, wakeWord: String = WakeWord.defaultWord) {
+                timings: PauseTimings, keepListening: Bool = true, wakeWord: String = WakeWord.defaultWord,
+                memoryMinutes: Int = 2) {
         self.mode = mode
         self.detectEndOfTurn = detectEndOfTurn
         self.mainPrompt = mainPrompt
@@ -51,6 +54,7 @@ public struct ConversationConfig {
         self.timings = timings
         self.keepListening = keepListening
         self.wakeWord = wakeWord
+        self.memoryMinutes = memoryMinutes
     }
 
     /// The pause timings in use: a wake word conversation with "Respond
@@ -178,6 +182,8 @@ public final class ConversationEngine {
     public var tools: ToolRunner = .system()
     /// Beluga's last answer from History, for "copy your last answer".
     public var lastAnswerProvider: (() -> String?)?
+    /// Timers, alarms and reminders (owned by the model, so they outlive a conversation).
+    public var timers: TimerStore?
 
     public init(configProvider: @escaping () -> ConversationConfig, stackProvider: @escaping () async throws -> ModelStack) {
         self.configProvider = configProvider
@@ -234,8 +240,9 @@ public final class ConversationEngine {
                 guard self.phase == .starting else { return }
                 self.stack = stack
                 self.speaker = makeSpeaker(for: stack.voice, speed: stack.speed)
-                // Within 2 minutes of the last conversation, carry on from it.
-                self.memory.forgetIfStale()
+                // Within "Remember conversation" (2 minutes by default) of the
+                // last conversation, carry on from it.
+                self.memory.forgetIfStale(keepFor: TimeInterval(self.configProvider().memoryMinutes * 60))
                 self.transcriber.usesSpeechRecognizer = stack.listening == .mac
                 // Start the microphone, then take the wake word audio (which
                 // stops the wake word listener) and record on from there, so
@@ -422,7 +429,8 @@ public final class ConversationEngine {
             let names = await MainActor.run { ["beluga", self.config.wakeWord] }
             let plan = await MainActor.run {
                 TurnPlan.decide(final: finalQuestion, dictation: self.dictation,
-                                lastAnswer: self.lastAnswerProvider?() ?? self.lastAssistant, names: names)
+                                lastAnswer: self.lastAnswerProvider?() ?? self.lastAssistant, names: names,
+                                ringing: self.timers?.isRinging ?? false)
             }
             await self.respond(to: finalQuestion, plan: plan, early: early, stack: stack, system: system,
                                history: history, turnGeneration: turnGeneration, keepGoing: keepGoing)
@@ -437,6 +445,27 @@ public final class ConversationEngine {
             beginTurn()
         } else {
             stop()
+        }
+    }
+
+    // MARK: - History pre-warm
+
+    /// After a trim the runner has not seen the new start of the history, so
+    /// the next turn would read all of it (about 1 ms a token). Reading it
+    /// now, while Beluga speaks and the user thinks, makes the next turn
+    /// cached again. Also learns this Mac's speed from the timing.
+    private func prewarmHistory() {
+        guard let stack, !memory.exchanges.isEmpty else { return }
+        // A placeholder question after the history: a history that ends on
+        // Beluga's answer is laid out differently at the end, which left
+        // about 40 tokens to read again (122 ms against 55 ms, measured).
+        let messages = Self.brainMessages(question: "ok", history: memory.exchanges)
+        let system = config.mainPrompt
+        latencyLog.log("History trimmed to \(self.memory.tokenCount) tokens; pre-warming")
+        Task.detached(priority: .utility) {
+            if let timing = try? await stack.client.warm(model: stack.brain, messages: messages, system: system) {
+                PromptSpeed.shared.record(timing)
+            }
         }
     }
 
@@ -466,9 +495,8 @@ public final class ConversationEngine {
         // A pause after "and", "so" or "the" never ends the turn, so its
         // answer would always be thrown away.
         if let last = spokenWords(question).last, EmotionModel.hangingWords.contains(last) { return }
-        // A turn that mentions a tool gets the tool hint at the end of the
-        // turn; a draft without it would be thrown away too.
-        if CommandMatcher.mentionsTool(question) { return }
+        // Code runs this command itself, so a Brain answer would be thrown away.
+        if CommandMatcher.match(question) != .none { return }
         let messages = Self.brainMessages(question: question, history: memory.exchanges)
         draft = AnswerDraft(
             question: question,
@@ -766,6 +794,10 @@ extension ConversationEngine {
                 setNoteSilence(for: note.isEmpty ? "" : text)
             }
             return true
+        case .stop(let command) where CommandMatcher.aloneStops.contains(command):
+            // "Turn off…" may go on ("…the lights"): the turn ends as normal,
+            // and the plan at the end checks the whole turn again.
+            return false
         case .copyBack, .stop, .keys:
             // Code knows what to do: end the turn now, no model needed.
             latencyLog.log("Turn ended by a command")
@@ -821,10 +853,15 @@ extension ConversationEngine {
 
         switch plan {
         case .answer(let hint):
-            if hint {
-                brainQuestion = question + "\n\n" + ToolPrompts.hint
-                draft = nil
-            }
+            // The tools are in the cached system prompt: nothing is added here.
+            _ = hint
+        case .timer(let command):
+            draft = nil
+            (brainQuestion, historyNote) = await runTimerCommand(command)
+        case .dismissTimers:
+            draft = nil
+            await MainActor.run { self.timers?.dismissRinging() }
+            brainQuestion = ToolRunner.note("stopped the ringing timer")
         case .note(let kind, let text):
             draft = nil
             // "Take a note" writes into the focused text field if there is one.
@@ -861,7 +898,7 @@ extension ConversationEngine {
         var call: ToolCall?
         var badTool = false
         let mayUseTools: Bool
-        if case .answer(true) = plan { mayUseTools = true } else { mayUseTools = false }
+        if case .answer = plan { mayUseTools = true } else { mayUseTools = false }
 
         func handle(_ events: [BrainEvent]) async {
             for event in events {
@@ -899,8 +936,16 @@ extension ConversationEngine {
             if Task.isCancelled { return }
 
             var spoken = parser.spokenText.trimmingCharacters(in: .whitespacesAndNewlines)
+            // The Brain wrote "---" and text but skipped the tool line:
+            // code infers the tool from the user's words, so "Copied." is true.
+            if call == nil, mayUseTools, let inferred = ToolRunner.inferredCall(body: parser.bodyText, transcript: question),
+               let checked = ToolRunner.validate(inferred, transcript: question, app: app) {
+                latencyLog.log("Tool inferred from the text block")
+                call = checked
+            }
             if let call {
-                let outcome = await runBrainTool(call, body: parser.bodyText, question: question, app: app, stack: stack)
+                let outcome = await runBrainTool(call, body: parser.bodyText.isEmpty ? ToolRunner.textFromSpoken(parser.spokenText) : parser.bodyText,
+                                                 question: question, app: app, stack: stack)
                 if let line = outcome.line {
                     await MainActor.run { self.speak([line], generation: turnGeneration) }
                     spoken += (spoken.isEmpty ? "" : " ") + line
@@ -921,7 +966,9 @@ extension ConversationEngine {
             await MainActor.run {
                 guard self.generation == turnGeneration else { return }
                 // History keeps only what was said, never tool lines or copied text.
-                self.memory.add(user: question, assistant: finalSpoken)
+                if self.memory.add(user: question, assistant: finalSpoken, msPerToken: PromptSpeed.shared.msPerToken) {
+                    self.prewarmHistory()
+                }
                 if keepGoing && !self.stopAfterAnswer {
                     self.isFollowUp = true
                     self.beginTurn()
@@ -979,6 +1026,33 @@ extension ConversationEngine {
         return (ToolRunner.note(note), "(\(note))")
     }
 
+    /// Runs a timer command that code understood. Returns the note for the
+    /// Brain (which writes the spoken line) and for History.
+    private func runTimerCommand(_ command: TimerCommand) async -> (String, String?) {
+        await MainActor.run { () -> (String, String?) in
+            guard let timers = self.timers else { return (ToolRunner.note("timers are not available"), nil) }
+            switch command {
+            case .set(let request):
+                let item = timers.add(request)
+                self.onEmoji?(OverlayEmoji.timer, .reaction)
+                let what = "set \(request.kind.rawValue) \"\(item.label)\" for \(TimerCommands.clockText(item.fireDate)), in \(TimerCommands.remaining(until: item.fireDate))"
+                return (ToolRunner.note(what), "(\(what))")
+            case .cancel(let label, let all):
+                let cancelled = timers.cancel(label: label, all: all)
+                if cancelled.isEmpty {
+                    let list = timers.summary()
+                    let what = list.isEmpty ? "found no timers to cancel" : "did not know which to cancel. Timers: \(list)"
+                    return (ToolRunner.note(what), nil)
+                }
+                let what = "cancelled " + cancelled.map(\.label).joined(separator: ", ")
+                return (ToolRunner.note(what), "(\(what))")
+            case .list:
+                let list = timers.summary()
+                return (ToolRunner.note(list.isEmpty ? "checked: there are no timers" : "checked the timers: \(list)"), nil)
+            }
+        }
+    }
+
     /// Runs a tool the Brain asked for, after its reply has streamed.
     /// Returns a line to speak only when something went wrong, and a note
     /// for History.
@@ -988,6 +1062,22 @@ extension ConversationEngine {
         switch call.tool {
         case .emoji:
             return (nil, nil)
+        case .timer:
+            let now = Date()
+            let date: Date?
+            if let seconds = call.seconds, seconds >= 1 {
+                date = now.addingTimeInterval(seconds)
+            } else {
+                date = TimeParser.parse("at " + call.at, now: now)?.date
+            }
+            guard let date else { return ("Sorry, I couldn't work out the time.", nil) }
+            let label = call.label.trimmingCharacters(in: .whitespacesAndNewlines)
+            let request = TimerRequest(kind: .timer, label: label.isEmpty ? "Timer" : label, fireDate: date)
+            await MainActor.run {
+                self.timers?.add(request)
+                self.onEmoji?(OverlayEmoji.timer, .reaction)
+            }
+            return (nil, "(timer: \(request.label) at \(TimerCommands.clockText(date)))")
         case .stop:
             await MainActor.run { self.stopAfterAnswer = true }
             return (nil, "(stopped listening)")

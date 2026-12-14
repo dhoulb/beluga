@@ -18,18 +18,24 @@ enum Snapshot {
         return URL(fileURLWithPath: path, isDirectory: true)
     }
 
-    /// A copy of the user's settings in a separate domain. The snapshot run
-    /// switches runner for its second Models shot; doing that in the real
-    /// settings briefly changed the running Beluga's runner, and showed the
-    /// Ollama window on screen (2026-12-14).
-    static func scratchDefaults() -> UserDefaults {
+    /// A model on a copy of the user's settings, with no history or timer
+    /// files, so switching runner for a shot never changes what the user's
+    /// own Beluga uses.
+    static func makeModel() -> VoiceAssistantModel {
         let suite = "ai.beluga.app.snapshot"
-        let scratch = UserDefaults(suiteName: suite) ?? .standard
-        scratch.removePersistentDomain(forName: suite)
-        let real = UserDefaults.standard.persistentDomain(forName: Bundle.main.bundleIdentifier ?? "ai.beluga.app") ?? [:]
-        for (key, value) in real { scratch.set(value, forKey: key) }
-        return scratch
+        let defaults = UserDefaults(suiteName: suite) ?? .standard
+        defaults.removePersistentDomain(forName: suite)
+        let domain = Bundle.main.bundleIdentifier ?? "ai.beluga.app"
+        for (key, value) in UserDefaults.standard.persistentDomain(forName: domain) ?? [:] {
+            defaults.set(value, forKey: key)
+        }
+        return VoiceAssistantModel(defaults: defaults, modelSetup: ModelSetup(defaults: defaults),
+                                   history: HistoryStore(file: nil), timers: TimerStore(file: nil))
     }
+
+    /// Far off every screen: the shots are drawn without showing on the
+    /// user's display.
+    static let offScreen = NSPoint(x: -30_000, y: -30_000)
 
     static func run(model: VoiceAssistantModel, into directory: URL) {
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -58,21 +64,19 @@ enum Snapshot {
                 capture("Beluga Error", "error.png", height: 190, into: directory)
                 NSApp.windows.filter { $0.title == "Beluga Error" }.forEach { $0.close() }
                 snapshotNotch(model: model, into: directory) {
-                    print("Snapshots written to \(directory.path)")
-                    setup.shutdown()
-                    NSApp.terminate(nil)
+                    snapshotTimers(into: directory) {
+                        print("Snapshots written to \(directory.path)")
+                        setup.shutdown()
+                        NSApp.terminate(nil)
+                    }
                 }
             }
         }
     }
 
-    /// Draws the windows without showing them: a snapshot run must not pop
-    /// up windows on the user's screen. `cacheDisplay` still renders them.
+    /// Moves Beluga's windows off screen (they still draw).
     private static func hideBelugaWindows() {
-        for window in NSApp.windows where window.title.hasPrefix("Beluga ") {
-            window.alphaValue = 0
-            window.ignoresMouseEvents = true
-        }
+        NSApp.windows.filter { $0.title.hasPrefix("Beluga ") }.forEach { $0.setFrameOrigin(offScreen) }
     }
 
     /// Resizes a window so all of its form shows, then saves it.
@@ -101,9 +105,9 @@ enum Snapshot {
         let hosting = NSHostingView(rootView: NotchView(model: model, presentation: presentation))
         panel.contentView = hosting
         panel.setFrame(presentation.geometry.panelFrame(on: screen), display: true)
+        panel.setFrameOrigin(offScreen)
         // Draw on grey so the black shape's edges show in the PNG.
         panel.backgroundColor = .systemGray
-        panel.alphaValue = 0
         panel.orderFrontRegardless()
 
         func step(_ index: Int) {
@@ -115,6 +119,45 @@ enum Snapshot {
             model.overlay = state
             after(0.8) {
                 save(panel, to: directory.appendingPathComponent("\(name).png"))
+                step(index + 1)
+            }
+        }
+        step(0)
+    }
+
+    /// The timer panel beside the notch: shrunk, in full, and ringing. Uses
+    /// its own state, so the user's real timers are not touched.
+    private static func snapshotTimers(into directory: URL, then done: @escaping () -> Void) {
+        guard let screen = NotchGeometry.preferredScreen() else { return done() }
+        let geometry = NotchGeometry(screen: screen)
+        let now = Date()
+        let item = TimerItem(kind: .reminder, label: "Doctor's appointment", fireDate: now.addingTimeInterval(4 * 60 + 10))
+        let shots: [(String, (TimerOverlayState) -> Void)] = [
+            ("timer-small", { $0.next = item; $0.others = 1 }),
+            ("timer-full", { $0.next = item; $0.others = 1; $0.expandedUntil = now.addingTimeInterval(60) }),
+            ("timer-ringing", { $0.ringing = item }),
+        ]
+        let panel = TimerPanel()
+        panel.backgroundColor = .systemGray
+
+        func step(_ index: Int) {
+            guard index < shots.count else {
+                panel.orderOut(nil)
+                return done()
+            }
+            let state = TimerOverlayState()
+            state.now = now
+            state.hasNotch = geometry.hasNotch
+            shots[index].1(state)
+            panel.contentView = NSHostingView(rootView: TimerView(state: state, onClick: {}))
+            var frame = TimerOverlayController.frame(for: state, geometry: geometry, on: screen)
+            // A little grey around it, so the shape's edges show.
+            frame = frame.insetBy(dx: -8, dy: 0)
+            panel.setFrame(frame, display: true)
+            panel.setFrameOrigin(offScreen)
+            panel.orderFrontRegardless()
+            after(0.8) {
+                save(panel, to: directory.appendingPathComponent("\(shots[index].0).png"))
                 step(index + 1)
             }
         }

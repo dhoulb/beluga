@@ -192,15 +192,59 @@ final class TurnRuleTests: XCTestCase {
         XCTAssertEqual(EmotionModel.decideTurn(transcript: "", model: .respond), .continue)
     }
 
-    func testMemoryKeepsTheLastFiveExchanges() {
+    func testMemoryTrimsByTokensInBlocks() {
         var memory = ConversationMemory()
-        for index in 1...7 { memory.add(user: "Q\(index)", assistant: "A\(index)") }
-        XCTAssertEqual(memory.exchanges.map(\.user), ["Q3", "Q4", "Q5", "Q6", "Q7"])
-        memory.add(user: "  ", assistant: "ignored")
-        XCTAssertEqual(memory.exchanges.count, ConversationMemory.maxExchanges)
-        let messages = ConversationEngine.brainMessages(question: "Q8", history: memory.exchanges)
-        XCTAssertEqual(messages.count, 11)
-        XCTAssertEqual(messages.last?["content"], "Q8")
+        // About 30 tokens an exchange: 1 ms a token allows 4,000, then cuts to 2,000.
+        let long = String(repeating: "word ", count: 10)
+        var trims = 0
+        for index in 1...200 where memory.add(user: "Q\(index) " + long, assistant: "A\(index) " + long, msPerToken: 1) {
+            trims += 1
+            XCTAssertLessThanOrEqual(memory.tokenCount, 2000)
+            XCTAssertGreaterThan(memory.tokenCount, 1900)
+        }
+        XCTAssertGreaterThan(trims, 0)
+        XCTAssertLessThan(trims, 10, "The cache breaks once in a while, not every turn")
+        XCTAssertTrue(memory.exchanges.last?.user.hasPrefix("Q200") ?? false)
+        XCTAssertFalse(memory.add(user: "  ", assistant: "ignored"))
+        let messages = ConversationEngine.brainMessages(question: "Next", history: memory.exchanges)
+        XCTAssertEqual(messages.count, memory.exchanges.count * 2 + 1)
+        XCTAssertEqual(messages.last?["content"], "Next")
+    }
+
+    func testTrimSizeFollowsTheMacsSpeed() {
+        XCTAssertEqual(ConversationMemory.limits(msPerToken: 1).trimTo, 2000)
+        XCTAssertEqual(ConversationMemory.limits(msPerToken: 1).limit, 4000)
+        XCTAssertEqual(ConversationMemory.limits(msPerToken: 4).trimTo, 500, "A slow Mac trims sooner")
+        XCTAssertEqual(ConversationMemory.limits(msPerToken: 0.1).trimTo, 4000, "A fast Mac still has a cap")
+        // A long exchange alone is kept: the newest exchange is never dropped.
+        var memory = ConversationMemory()
+        XCTAssertTrue(memory.add(user: String(repeating: "x", count: 30_000), assistant: "OK", msPerToken: 1))
+        XCTAssertEqual(memory.exchanges.count, 1)
+    }
+
+    func testTokenEstimate() {
+        // English is about 3.85 bytes a token; the estimate counts a little high.
+        let text = String(repeating: "The quick brown fox jumps over the lazy dog. ", count: 20)
+        let estimate = ConversationMemory.tokens(in: text)
+        XCTAssertGreaterThan(estimate, text.utf8.count / 4)
+        XCTAssertLessThan(estimate, text.utf8.count / 3)
+    }
+
+    func testPromptSpeedLearnsFromTimings() {
+        let speed = PromptSpeed()
+        XCTAssertEqual(speed.msPerToken, PromptSpeed.defaultMsPerToken)
+        speed.record(PromptTiming(tokens: 50, milliseconds: 500))
+        XCTAssertEqual(speed.msPerToken, PromptSpeed.defaultMsPerToken, "Short prompts are ignored")
+        speed.record(PromptTiming(tokens: 1000, milliseconds: 3000))
+        XCTAssertEqual(speed.msPerToken, 3, accuracy: 0.001)
+        speed.record(PromptTiming(tokens: 1000, milliseconds: 1000))
+        XCTAssertEqual(speed.msPerToken, 2, accuracy: 0.001)
+    }
+
+    func testParsePromptTiming() {
+        let data = Data(#"{"choices":[],"timings":{"prompt_n":812,"prompt_ms":845.5,"cache_n":400}}"#.utf8)
+        XCTAssertEqual(OpenAICompatibleClient.parsePromptTiming(from: data), PromptTiming(tokens: 812, milliseconds: 845.5))
+        XCTAssertNil(OpenAICompatibleClient.parsePromptTiming(from: Data(#"{"choices":[]}"#.utf8)))
     }
 
     func testMemoryLastsTwoMinutesAfterListeningStops() {
@@ -213,5 +257,15 @@ final class TurnRuleTests: XCTestCase {
         memory.stoppedListening(at: stop.addingTimeInterval(200))
         memory.forgetIfStale(at: stop.addingTimeInterval(200 + ConversationMemory.keepFor + 1))
         XCTAssertTrue(memory.exchanges.isEmpty, "After 2 minutes it starts fresh")
+
+        // "Remember conversation" set to 60 minutes.
+        memory.add(user: "Capital of Spain?", assistant: "Madrid.")
+        memory.stoppedListening(at: stop)
+        memory.forgetIfStale(at: stop.addingTimeInterval(59 * 60), keepFor: 3600)
+        XCTAssertEqual(memory.exchanges.count, 1)
+        memory.stoppedListening(at: stop)
+        memory.forgetIfStale(at: stop.addingTimeInterval(61 * 60), keepFor: 3600)
+        XCTAssertTrue(memory.exchanges.isEmpty)
+        XCTAssertEqual(ConversationMemory.memoryLabel(minutes: 60), "1 hour")
     }
 }

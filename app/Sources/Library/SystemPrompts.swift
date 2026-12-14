@@ -8,20 +8,46 @@ import Foundation
 /// Rules (see AGENTS.md → "Beluga is not human"): never tell a model to act
 /// human or to claim feelings.
 public enum SystemPrompts {
+    /// The Brain's full system prompt: the user's instruction, then the
+    /// fixed tool block. The same on every turn, so it stays cached.
+    public static func brain(_ userPrompt: String) -> String {
+        userPrompt.trimmingCharacters(in: .whitespacesAndNewlines) + "\n\n" + ToolPrompts.block
+    }
+
     /// Default instruction for the main model, which answers the user.
     public static let main = """
-    You are Beluga, a voice assistant. Your answers are spoken aloud.
-
-    Unless the user asks for more detail:
-    - Answer in one or two short sentences.
-    - State the information, then stop.
-    - Do not add greetings, filler, follow-up offers or questions back.
-    - Do not use lists, markdown, emojis or URLs. Write plain words that sound natural when read aloud.
-
-    If the user asks for a longer or more detailed answer, give it.
-
-    You are not a person. Do not claim to have feelings, a body or personal experiences.
+    You are Beluga, a voice assistant, not a person: no feelings or experiences. Replies are spoken. Use one or two short sentences of plain words, then stop: no greetings, follow-up questions, lists, markdown, emoji or URLs. Give more only if asked. After a tool line, say one word, like "Copied." or "Edited."
     """
+
+    /// Earlier defaults of `main`. A saved copy of one of these was never
+    /// edited by the user, so it is treated as "not set" and the current
+    /// default is used (old builds saved the default whenever it was set).
+    public static let pastMains: [String] = [
+        """
+        You are Beluga, a voice assistant, not a person: no feelings or experiences. Replies are spoken. Use one or two short sentences of plain words, then stop: no greetings, follow-up questions, lists, markdown, emoji or URLs. Give more only if asked. If you did something the user can see, say one word, like "Copied." or "Edited."
+        """,
+        """
+        You are Beluga, a voice assistant. Your answers are spoken aloud.
+
+        Unless the user asks for more detail:
+        - Answer in one or two short sentences.
+        - State the information, then stop.
+        - Do not add greetings, filler, follow-up offers or questions back.
+        - Do not use lists, markdown, emojis or URLs. Write plain words that sound natural when read aloud.
+
+        If the user asks for a longer or more detailed answer, give it.
+
+        You are not a person. Do not claim to have feelings, a body or personal experiences.
+        """
+    ]
+
+    /// The saved instruction to use: nil, the current default or a past
+    /// default all mean the current default.
+    public static func current(saved: String?, default value: String, past: [String]) -> String {
+        guard let saved else { return value }
+        let trimmed = saved.trimmingCharacters(in: .whitespacesAndNewlines)
+        return past.contains { $0.trimmingCharacters(in: .whitespacesAndNewlines) == trimmed } ? value : saved
+    }
 
     /// Default instruction for the emotion model, which reacts with an emoji
     /// and decides whether the user has finished their turn.
@@ -85,12 +111,24 @@ public enum OverlayEmoji {
 /// break the tool line format. Kept tiny: local models are slowest when
 /// they must read a lot, and every token here is a token less for history.
 public enum ToolPrompts {
-    /// Added to the end of the user's message only when the words mention
-    /// a tool (`CommandMatcher.mentionsTool`). Normal turns carry none of it.
-    public static let hint = """
-    [Tools. Only if the user asks you to act now: first line JSON, then one short spoken line.
-    {"t":"copy|type|keys|stop|emoji","s":"turn|last|clip|none","c":"user's exact command words","x":"change to make, or empty","k":["return"],"e":"emoji"}
-    copy/type with s none or a change: after the spoken line, a line --- then the text. Else answer normally.]
+    /// The tool block, after the user's Brain prompt in every request
+    /// (`SystemPrompts.brain`). It never changes, so llama.cpp keeps it in
+    /// its prompt cache: measured on Dave's Mac (2026-12-14), a cached
+    /// 900-token system prompt costs about 40 ms, the same as a short one.
+    /// Code still checks every tool line against the user's words.
+    public static let block = """
+    Tools: only when the user asks you to act now, start with one line of JSON, then one short spoken line.
+    {"t":"copy|type|keys|stop|emoji|timer","s":"turn|last|clip|none","c":"user's exact command words","x":"change to make, or empty","k":["return"],"e":"emoji","in":seconds,"at":"HH:MM","l":"short label"}
+    s: turn = the user's words, last = your last answer, clip = the clipboard, none = text you write. For copy or type with s none or a change, after the spoken line write a line --- then the text. timer: "in" seconds or "at" "HH:MM" (pick a sensible time for vague words like "after lunch"), with "l". Never say you did something without the JSON line. Otherwise answer normally, with no JSON.
+    Examples:
+    "write a thank you note to Ana and copy it" →
+    {"t":"copy","s":"none"}
+    Copied.
+    ---
+    Thank you so much, Ana!
+    "remind me at teatime to call Sam" →
+    {"t":"timer","at":"16:00","l":"Call Sam"}
+    Reminder set.
     """
 
     /// System prompt for cleaning up a dictated note.
@@ -122,4 +160,6 @@ extension OverlayEmoji {
     public static let dictating = "✍️"
     /// A tool finished.
     public static let done = "✅"
+    /// A timer, alarm or reminder was set.
+    public static let timer = "⏰"
 }

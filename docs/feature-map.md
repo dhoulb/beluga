@@ -4,7 +4,7 @@ The intended features of Beluga, and the status of each. Keep this file true: wh
 
 Status values: **Working** (checked on a Mac), **Built** (compiles and unit tests pass, not yet checked by real use), **Stub** (shows in the UI, does nothing yet), **Planned** (agreed, no code yet).
 
-Last checked: 2026-12-13. The app builds and all 136 unit tests pass. The Models window, Settings and the notch overlay were checked with `--snapshot`. A real spoken conversation has not been tested yet.
+Last checked: 2026-12-14. The app builds and all 162 unit tests pass. The Models window, Settings and the notch overlay were checked with `--snapshot`. A real spoken conversation has not been tested yet.
 
 ## Principles
 
@@ -57,8 +57,8 @@ Last checked: 2026-12-13. The app builds and all 136 unit tests pass. The Models
 | Emotion model on each short pause | Built | "Respond automatically" on only. JSON schema output: `turn` (continue or respond) and one `emotion` emoji |
 | Emotion model decides end of turn | Built | `respond` sends the transcript to the Brain |
 | Long silence ends the turn | Built | Detection on only. About 2.5 s (medium) |
-| Brain answers once per turn | Built | Transcript plus up to 5 earlier exchanges, streamed |
-| Conversation memory: last 5 exchanges, kept 2 minutes after listening stops | Built | A new start within 2 minutes carries on; Quit forgets. Measured on this Mac (Gemma 4 E4B): with llama.cpp's prompt cache, as in a real conversation, 5 exchanges add no measurable delay (0.093 vs 0.095 s to the first word); without the cache, about 0.03 s per exchange |
+| Brain answers once per turn | Built | Transcript plus earlier exchanges, kept until a 2-minute break, streamed. The tool block is fixed in the cached system prompt |
+| Conversation memory: kept by length in tokens, for "Remember conversation" after listening stops (2 min by default, up to 1 hour, in Settings) | Built | A new start within that time carries on; Quit forgets. Trimmed in one block past a limit sized to this Mac's speed (learned from llama.cpp timings; 4,000 tokens cut to 2,000 on Dave's Mac), then pre-warmed in the background so the next turn stays cached. Measured 2026-12-14 on Dave's Mac (Gemma 4 E4B): cached history under 100 ms to the first word up to 4,000 tokens, 0.2 s at 8,000; uncached about 1 ms a token. Compression (summary) not built: only worth it past about 8,000 tokens |
 | Models warm up at launch and when listening starts | Built | Checked on a Mac: first answer's first sentence in 0.37 s instead of 5.5 s (cold load) |
 | First spoken piece can end at a comma (4+ words) | Built | Speech starts before the first sentence is finished |
 | End of turn: plain rules first, then the emotion model | Built | Ends on a hanging word ("about", "and", "to"…) → keep listening; starts like a question or request → answer; otherwise the model decides. Gemma 3 1B alone got 8–11 of 18 test pauses right |
@@ -156,7 +156,10 @@ Beluga can act, not only talk. Code finds the common commands with plain phrase 
 | Read the clipboard, change it, put it back | Built | Clipboard text goes to a separate call with no tools, and is never spoken. Password-manager items are refused. Limit 20,000 characters |
 | Type at the cursor | Built | Accessibility insert, else paste and put the clipboard back. Only into the app that was in front when the turn started; never into password fields. Asks for Accessibility permission on first use. With Accessibility off it says so and does nothing (no copy fallback) |
 | Press keys | Built | "Press enter", "hit tab then enter", "select all", "undo". Fixed list of chords (no ⌘Q or ⌘W), at most 3 a turn, 1 in a terminal |
-| Stop listening tool: "stop listening", "end listening" | Built | Same as the menu's Stop listening |
+| Stop listening tool: "stop listening", "end listening"; "off", "turn off", "switch off" only as the whole turn ("Beluga, off") | Built | Same as the menu's Stop listening. "Turn off the lights" is not a stop; other wordings ("you can switch yourself off now") go to the Brain, which decides from the context; while a timer rings, "off" stops the ringing |
 | Emoji tool | Built | The Brain may show one emoji |
+| Timers, alarms and reminders: "set a timer for 5 minutes for the pasta", "remind me at 3 about my doctor's appointment", "wake me at 7" | Built | Code reads the time (no model). Shown beside the notch: "⏰ Doctor's appointment (4 min)" for 4 s, then a small "⏰ 4m". Rings with a sound and an orange pulse until clicked, the hotkey, or "stop". Saved in `Beluga/timers.json`, so they survive a restart. Times code cannot read ("after lunch") go to the Brain's timer tool |
+| Cancel and check timers: "cancel the pasta timer", "how long is left?" | Built | Code answers from its own list; the Brain only words the reply |
+| "This" means the selection, the focused box, the browser tab, or the last answer | Planned | After timers. Only that text goes to the Brain, and only when "this" or "that" is said |
 | "A bit more": add to or change a recent note or typed text | Planned | Next step after the Mac test. Code keeps a log of recent actions and picks the target; models only get the one line they need. Where an app hides its text from Accessibility (Chrome, Electron), the same ⌘A/⌘C and paste fallback as text box editing. With Accessibility permission off, the tool fails and Beluga says so |
 | Edit the focused text box | Planned | Next step. Read the box with Accessibility, rewrite, select all and insert so ⌘Z works. Where an app hides its text from Accessibility (Chrome, Electron), fall back to ⌘A/⌘C and paste, only in a real text field. With Accessibility permission off, the tool fails and Beluga says so |

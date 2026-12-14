@@ -7,7 +7,7 @@ import Foundation
 /// tool hint and the reply small.
 public struct ToolCall: Equatable {
     public enum Tool: String {
-        case copy, type, keys, stop, emoji
+        case copy, type, keys, stop, emoji, timer
     }
 
     public var tool: Tool
@@ -21,8 +21,16 @@ public struct ToolCall: Equatable {
     public var keys: [String]
     /// An emoji to show.
     public var emoji: String
+    /// Timer: seconds from now ("in"), or a clock time ("at", "15:00"), and its label.
+    public var seconds: Double?
+    public var at: String
+    public var label: String
 
-    public init(tool: Tool, source: TextSource = .turn, command: String = "", change: String = "", keys: [String] = [], emoji: String = "") {
+    public init(tool: Tool, source: TextSource = .turn, command: String = "", change: String = "", keys: [String] = [], emoji: String = "",
+                seconds: Double? = nil, at: String = "", label: String = "") {
+        self.seconds = seconds
+        self.at = at
+        self.label = label
         self.tool = tool
         self.source = source
         self.command = command
@@ -50,13 +58,21 @@ public struct ToolCall: Equatable {
         } else {
             keys = []
         }
+        // A clock time put in "in" ("13:00") means "at".
+        var seconds = (object["in"] as? NSNumber)?.doubleValue ?? (object["in"] as? String).flatMap(Double.init)
+        var at = (object["at"] as? String) ?? ""
+        if seconds == nil, at.isEmpty, let clock = object["in"] as? String, clock.contains(":") { at = clock }
+        if seconds != nil, seconds! <= 0 { seconds = nil }
         return ToolCall(
             tool: tool,
             source: source,
             command: ((object["c"] ?? object["command"]) as? String) ?? "",
             change: ((object["x"] ?? object["change"]) as? String) ?? "",
             keys: keys,
-            emoji: ((object["e"] ?? object["emoji"]) as? String) ?? ""
+            emoji: ((object["e"] ?? object["emoji"]) as? String) ?? "",
+            seconds: seconds,
+            at: at,
+            label: ((object["l"] ?? object["label"]) as? String) ?? ""
         )
     }
 }
@@ -117,10 +133,35 @@ public struct BrainStreamParser {
                     buffer = ""
                 }
             case .answer:
-                spokenText += rest
-                let sentences = splitter.append(rest)
+                // A model may skip the tool line but still write "---" and
+                // text: that text is never spoken. A line that could still
+                // become "---" is held back until it is complete.
+                buffer += rest
                 rest = ""
-                if !sentences.isEmpty { events.append(.speak(sentences)) }
+                var spoken = ""
+                while let newline = buffer.firstIndex(of: "\n") {
+                    let line = String(buffer[...newline])
+                    buffer = String(buffer[buffer.index(after: newline)...])
+                    if line.trimmingCharacters(in: .whitespacesAndNewlines) == "---" {
+                        state = .text
+                        rest = buffer
+                        buffer = ""
+                        break
+                    }
+                    spoken += line
+                }
+                if state == .answer {
+                    let partial = buffer.trimmingCharacters(in: .whitespaces)
+                    if partial.isEmpty || !"---".hasPrefix(partial) {
+                        spoken += buffer
+                        buffer = ""
+                    }
+                }
+                if !spoken.isEmpty {
+                    spokenText += spoken
+                    let sentences = splitter.append(spoken)
+                    if !sentences.isEmpty { events.append(.speak(sentences)) }
+                }
             case .toolLine:
                 buffer += rest
                 rest = ""
@@ -175,6 +216,10 @@ public struct BrainStreamParser {
             let rest = buffer.trimmingCharacters(in: .whitespacesAndNewlines)
             if !rest.isEmpty { spokenText += rest; events.append(.speak([rest])) }
         case .answer:
+            if !buffer.isEmpty, buffer.trimmingCharacters(in: .whitespacesAndNewlines) != "---" {
+                spokenText += buffer
+                _ = splitter.append(buffer)
+            }
             if let rest = splitter.flush() { events.append(.speak([rest])) }
         case .toolLine:
             // A reply that is only a tool line, with no newline.

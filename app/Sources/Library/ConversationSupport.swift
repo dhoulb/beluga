@@ -207,24 +207,70 @@ public struct ConversationMemory {
         public let assistant: String
     }
 
-    /// How many exchanges the Brain sees (Dave, 2026-12-13: "last few turns").
-    public static let maxExchanges = 5
-    /// How long they are kept after listening stops.
+    /// Dave (2026-12-14): keep the context until a break, unless it gets
+    /// huge. What counts is its length in tokens, not the number of turns.
+    /// Measured on Dave's Mac (Gemma 4 E4B): cached history answers in under
+    /// 100 ms up to 4,000 tokens; history the runner has not seen costs about
+    /// 1 ms a token. So the history is cut in one block (the cache breaks
+    /// once, not every turn) and then pre-warmed in the background.
+    ///
+    /// How long the background pre-warm after a trim may take. The trim size
+    /// comes from this and the Mac's own speed (`PromptSpeed`).
+    public static let warmUpBudget: Double = 2000
+    /// Trim sizes in tokens, whatever the Mac's speed.
+    public static let trimRange = 500...4000
+
+    /// The history is trimmed when it passes `limit` tokens, down to
+    /// `trimTo`. On a Mac that reads 1 token a millisecond: 4,000, then 2,000.
+    public static func limits(msPerToken: Double) -> (limit: Int, trimTo: Int) {
+        let raw = warmUpBudget / max(msPerToken, 0.01)
+        let trimTo = min(max(Int(raw), trimRange.lowerBound), trimRange.upperBound)
+        return (trimTo * 2, trimTo)
+    }
+
+    /// Estimated tokens of a text. English is about 3.85 bytes a token;
+    /// 3.5 leaves a margin, and emoji and other languages count high, which
+    /// is the safe side. Plus a few tokens for the message markers.
+    public static func tokens(in text: String) -> Int {
+        Int((Double(text.utf8.count) / 3.5).rounded(.up)) + 4
+    }
+
+    /// How long they are kept after listening stops, by default. Settings
+    /// can change it ("Remember conversation", `memoryChoices`).
     public static let keepFor: TimeInterval = 120
+    /// "Remember conversation" choices in minutes (Dave, 2026-12-14: 2 by
+    /// default, up to 60).
+    public static let memoryChoices = [2, 5, 10, 15, 30, 60]
+
+    /// "2 min", "1 hour".
+    public static func memoryLabel(minutes: Int) -> String {
+        minutes == 60 ? "1 hour" : "\(minutes) min"
+    }
 
     public private(set) var exchanges: [Exchange] = []
     private var stoppedAt: Date?
 
     public init() {}
 
-    public mutating func add(user: String, assistant: String) {
+    /// Estimated tokens of all exchanges.
+    public var tokenCount: Int {
+        exchanges.reduce(0) { $0 + Self.tokens(in: $1.user) + Self.tokens(in: $1.assistant) }
+    }
+
+    /// Adds an exchange. Returns true if the history was trimmed, so the
+    /// caller can pre-warm the new start of it.
+    @discardableResult
+    public mutating func add(user: String, assistant: String, msPerToken: Double = PromptSpeed.defaultMsPerToken) -> Bool {
         let user = user.trimmingCharacters(in: .whitespacesAndNewlines)
         let assistant = assistant.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !user.isEmpty, !assistant.isEmpty else { return }
+        guard !user.isEmpty, !assistant.isEmpty else { return false }
         exchanges.append(Exchange(user: user, assistant: assistant))
-        if exchanges.count > Self.maxExchanges {
-            exchanges.removeFirst(exchanges.count - Self.maxExchanges)
+        let limits = Self.limits(msPerToken: msPerToken)
+        guard tokenCount > limits.limit else { return false }
+        while exchanges.count > 1, tokenCount > limits.trimTo {
+            exchanges.removeFirst()
         }
+        return true
     }
 
     public mutating func stoppedListening(at date: Date = Date()) {
@@ -233,10 +279,43 @@ public struct ConversationMemory {
 
     /// At the start of a conversation: forget everything if listening
     /// stopped more than `keepFor` ago.
-    public mutating func forgetIfStale(at date: Date = Date()) {
-        if let stoppedAt, date.timeIntervalSince(stoppedAt) > Self.keepFor {
+    public mutating func forgetIfStale(at date: Date = Date(), keepFor: TimeInterval = Self.keepFor) {
+        if let stoppedAt, date.timeIntervalSince(stoppedAt) > keepFor {
             exchanges = []
         }
         stoppedAt = nil
+    }
+}
+
+// MARK: - Prompt speed
+
+/// How fast this Mac reads a prompt the runner has not cached, learned from
+/// llama.cpp's timings (Ollama gives none, so the default stays). Slower
+/// Macs trim the history sooner.
+public final class PromptSpeed {
+    public static let shared = PromptSpeed()
+    /// Measured on Dave's Mac (M-series, Gemma 4 E4B), 2026-12-14.
+    public static let defaultMsPerToken: Double = 1
+    /// Prompts shorter than this give noisy timings.
+    static let minimumTokens = 200
+
+    private let lock = NSLock()
+    private var value: Double?
+
+    public init() {}
+
+    /// Milliseconds a token, or the default before any measurement.
+    public var msPerToken: Double {
+        lock.lock(); defer { lock.unlock() }
+        return value ?? Self.defaultMsPerToken
+    }
+
+    /// Adds one measurement. The first one replaces the default; later ones
+    /// are averaged in, so one slow call does not swing it.
+    public func record(_ timing: PromptTiming) {
+        guard timing.tokens >= Self.minimumTokens, timing.milliseconds > 0 else { return }
+        let sample = timing.milliseconds / Double(timing.tokens)
+        lock.lock(); defer { lock.unlock() }
+        value = value.map { $0 * 0.5 + sample * 0.5 } ?? sample
     }
 }

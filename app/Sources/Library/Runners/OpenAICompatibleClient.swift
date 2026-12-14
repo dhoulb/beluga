@@ -78,6 +78,18 @@ public final class OpenAICompatibleClient {
         return try Self.parseChatContent(from: data)
     }
 
+    /// Sends a 1-token chat so the runner reads and caches the prompt.
+    /// Returns llama.cpp's prompt timing (nil from Ollama).
+    @discardableResult
+    public func warm(model: String, messages: [[String: String]], system: String?) async throws -> PromptTiming? {
+        let body = Self.chatBody(
+            model: model, messages: messages, system: system, stream: false,
+            jsonSchema: nil, temperature: nil, maxTokens: 1
+        )
+        let request = try makeJSONRequest(path: "v1/chat/completions", body: body, timeout: 120)
+        return Self.parsePromptTiming(from: try await send(request))
+    }
+
     /// Streams a chat reply. Yields text pieces as they arrive. Cancelling
     /// the consuming task cancels the request.
     public func streamChat(
@@ -236,6 +248,16 @@ public final class OpenAICompatibleClient {
         return content
     }
 
+    /// llama.cpp's `timings`: how many prompt tokens it had to read (not
+    /// cached) and how long that took. nil when the reply has none.
+    public static func parsePromptTiming(from data: Data) -> PromptTiming? {
+        guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let timings = object["timings"] as? [String: Any],
+              let tokens = (timings["prompt_n"] as? NSNumber)?.intValue,
+              let milliseconds = (timings["prompt_ms"] as? NSNumber)?.doubleValue else { return nil }
+        return PromptTiming(tokens: tokens, milliseconds: milliseconds)
+    }
+
     /// Reads one server-sent-events line of a streamed chat completion.
     /// Lines that are empty or not `data:` give no text.
     public static func parseStreamLine(_ line: String) throws -> (text: String?, done: Bool) {
@@ -280,5 +302,16 @@ public final class OpenAICompatibleClient {
 extension Data {
     mutating func append(_ string: String) {
         append(Data(string.utf8))
+    }
+}
+
+/// How long the runner took to read the uncached part of a prompt.
+public struct PromptTiming: Equatable {
+    public let tokens: Int
+    public let milliseconds: Double
+
+    public init(tokens: Int, milliseconds: Double) {
+        self.tokens = tokens
+        self.milliseconds = milliseconds
     }
 }

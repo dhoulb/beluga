@@ -164,6 +164,20 @@ final class CommandMatcherTests: XCTestCase {
         XCTAssertEqual(CommandMatcher.match("Why did you stop listening"), .none)
     }
 
+    func testOffStopsOnlyAlone() {
+        XCTAssertEqual(CommandMatcher.match("Off"), .stop(command: "off"))
+        XCTAssertEqual(CommandMatcher.match("Beluga, off."), .stop(command: "off"))
+        XCTAssertEqual(CommandMatcher.match("Turn off"), .stop(command: "turn off"))
+        XCTAssertEqual(CommandMatcher.match("OK Beluga, you can turn off"), .stop(command: "turn off"))
+        XCTAssertEqual(CommandMatcher.match("Turn off the lights"), .none)
+        XCTAssertEqual(CommandMatcher.match("How do I turn off"), .none)
+        XCTAssertEqual(CommandMatcher.match("Leave the heating off"), .none)
+        XCTAssertEqual(TurnPlan.decide(final: "Beluga, turn off", dictation: nil, lastAnswer: nil), .stop)
+        XCTAssertEqual(TurnPlan.decide(final: "Turn it off", dictation: nil, lastAnswer: nil, ringing: true), .dismissTimers)
+        XCTAssertNotNil(ToolRunner.validate(ToolCall(tool: .stop), transcript: "Turn off", app: nil))
+        XCTAssertNotNil(ToolRunner.validate(ToolCall(tool: .stop), transcript: "OK you can switch yourself off for now", app: nil))
+    }
+
     func testKeys() {
         let enter = KeyChord.named("return")!
         let tab = KeyChord.named("tab")!
@@ -286,6 +300,22 @@ final class BrainStreamTests: XCTestCase {
     func testToolLineOnly() {
         let result = run([#"{"t":"stop"}"#])
         XCTAssertEqual(result.events, [.tool(ToolCall(tool: .stop))])
+    }
+
+    func testTextBlockWithoutToolLineIsNotSpoken() {
+        let result = run(["Here you go.\nCopied.\n-", "--\nHappy birthday Sam!"])
+        XCTAssertEqual(spoken(result.events), "Here you go. Copied.")
+        XCTAssertEqual(result.parser.bodyText, "Happy birthday Sam!")
+        XCTAssertEqual(ToolRunner.inferredCall(body: result.parser.bodyText, transcript: "Write a birthday message for Sam and copy it"),
+                       ToolCall(tool: .copy, source: .none))
+        XCTAssertNil(ToolRunner.inferredCall(body: "", transcript: "copy it"))
+        XCTAssertNil(ToolRunner.inferredCall(body: "Hi", transcript: "Write a birthday message"))
+    }
+
+    func testTextFromSpokenLine() {
+        XCTAssertEqual(ToolRunner.textFromSpoken("Happy birthday to Sam. Copied."), "Happy birthday to Sam.")
+        XCTAssertEqual(ToolRunner.textFromSpoken("Happy birthday, Sam. Have a great day."), "Happy birthday, Sam. Have a great day.")
+        XCTAssertEqual(ToolRunner.textFromSpoken("Copied."), "")
     }
 
     func testBadToolLine() {

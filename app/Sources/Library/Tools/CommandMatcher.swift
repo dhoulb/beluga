@@ -181,9 +181,21 @@ public enum CommandMatcher {
         "that's all thank you", "thats all thanks", "goodbye beluga", "bye beluga"
     ]
 
+    /// Words the Brain's stop tool needs in the user's words. The Brain
+    /// decides from the context whether they mean "stop listening".
+    static let stopWords: Set<String> = ["stop", "off", "bye", "goodbye", "listening", "quiet", "sleep", "mute", "enough"]
+
+    /// Short stops that count only as the whole turn (after the wake word and
+    /// polite words), so "turn off the lights" or a note that ends in "off"
+    /// never stops listening.
+    static let aloneStops = [
+        "off", "turn off", "switch off", "turn yourself off", "switch yourself off"
+    ]
+
     /// Words that make a tool request possible, so the Brain gets the short
     /// tool hint. Turns without them carry no tool text at all.
-    static let toolWords: Set<String> = ["copy", "copied", "clipboard", "paste", "type", "insert", "write", "press", "listening"]
+    static let toolWords: Set<String> = ["copy", "copied", "clipboard", "paste", "type", "insert", "write", "press", "listening",
+                                           "timer", "alarm", "remind", "reminder"]
 
     /// Words that may come before a dictation start ("Hey, can you just copy this…").
     static let politeWords: Set<String> = ["can", "could", "would", "you", "please", "just", "now", "and", "also", "then"]
@@ -248,6 +260,10 @@ public enum CommandMatcher {
             if rest == target || (atEnd && !negated) {
                 return .stop(command: phrase)
             }
+        }
+        let bare = Array(rest.drop(while: politeWords.contains))
+        for phrase in aloneStops where bare == spokenWords(phrase) {
+            return .stop(command: phrase)
         }
         for (phrase, source) in copyBacks {
             let target = spokenWords(phrase)

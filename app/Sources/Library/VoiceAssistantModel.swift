@@ -41,6 +41,7 @@ public class VoiceAssistantModel: ObservableObject {
         static let wakeWordEnabled = "wakeWord.enabled"
         static let wakeWord = "wakeWord.word"
         static let keepListening = "keepListening"
+        static let memoryMinutes = "memoryMinutes"
     }
 
     private let defaults: UserDefaults
@@ -61,6 +62,11 @@ public class VoiceAssistantModel: ObservableObject {
     /// "Respond after pauses" in seconds, 0 for Off (the default).
     @Published public var respondAfterPauses: Int {
         didSet { defaults.set(respondAfterPauses, forKey: Key.respondAfterPauses) }
+    }
+    /// "Remember conversation": minutes the Brain keeps the conversation
+    /// after listening stops (2 by default, up to 60).
+    @Published public var memoryMinutes: Int {
+        didSet { defaults.set(memoryMinutes, forKey: Key.memoryMinutes) }
     }
     @Published public var listeningMode: ListeningMode {
         didSet { defaults.set(listeningMode.rawValue, forKey: Key.listeningMode) }
@@ -98,11 +104,11 @@ public class VoiceAssistantModel: ObservableObject {
 
     /// System instruction for the Brain (editable in Settings).
     @Published public var mainSystemPrompt: String {
-        didSet { defaults.set(mainSystemPrompt, forKey: Key.mainPrompt) }
+        didSet { save(mainSystemPrompt, default: SystemPrompts.main, key: Key.mainPrompt) }
     }
     /// System instruction for the emotion model (editable in Settings).
     @Published public var emotionSystemPrompt: String {
-        didSet { defaults.set(emotionSystemPrompt, forKey: Key.emotionPrompt) }
+        didSet { save(emotionSystemPrompt, default: SystemPrompts.emotion, key: Key.emotionPrompt) }
     }
 
     /// The conversation (created on first use, so tests never touch audio).
@@ -129,9 +135,15 @@ public class VoiceAssistantModel: ObservableObject {
     /// Past turns for the History window. Local only.
     public let history: HistoryStore
 
-    public init(defaults: UserDefaults = .standard, modelSetup: ModelSetup? = nil, history: HistoryStore? = nil) {
+    /// Timers, alarms and reminders. Saved locally; they ring whether or not
+    /// Beluga is listening.
+    public let timers: TimerStore
+
+    public init(defaults: UserDefaults = .standard, modelSetup: ModelSetup? = nil, history: HistoryStore? = nil,
+                timers: TimerStore? = nil) {
         self.defaults = defaults
         self.history = history ?? HistoryStore()
+        self.timers = timers ?? TimerStore()
         self.modelSetup = modelSetup ?? ModelSetup(defaults: defaults)
         if let code = defaults.object(forKey: Key.hotkeyCode) as? Int,
            let modifiers = defaults.object(forKey: Key.hotkeyModifiers) as? Int {
@@ -140,10 +152,14 @@ public class VoiceAssistantModel: ObservableObject {
             hotkey = .standard
         }
         respondAfterPauses = defaults.integer(forKey: Key.respondAfterPauses)
+        let minutes = defaults.integer(forKey: Key.memoryMinutes)
+        memoryMinutes = ConversationMemory.memoryChoices.contains(minutes) ? minutes : 2
         listeningMode = defaults.string(forKey: Key.listeningMode).flatMap(ListeningMode.init(rawValue:)) ?? .toggle
         detectEndOfTurn = defaults.object(forKey: Key.detectEndOfTurn) as? Bool ?? true
-        mainSystemPrompt = defaults.string(forKey: Key.mainPrompt) ?? SystemPrompts.main
-        emotionSystemPrompt = defaults.string(forKey: Key.emotionPrompt) ?? SystemPrompts.emotion
+        mainSystemPrompt = SystemPrompts.current(saved: defaults.string(forKey: Key.mainPrompt),
+                                                 default: SystemPrompts.main, past: SystemPrompts.pastMains)
+        emotionSystemPrompt = SystemPrompts.current(saved: defaults.string(forKey: Key.emotionPrompt),
+                                                    default: SystemPrompts.emotion, past: [])
         wakeWordEnabled = defaults.object(forKey: Key.wakeWordEnabled) as? Bool ?? false
         wakeWord = defaults.string(forKey: Key.wakeWord) ?? WakeWord.defaultWord
         keepListening = defaults.object(forKey: Key.keepListening) as? Bool ?? true
@@ -245,7 +261,7 @@ public class VoiceAssistantModel: ObservableObject {
     public func warmUpModels() {
         guard isReady else { return }
         let setup = modelSetup
-        let main = mainSystemPrompt
+        let main = SystemPrompts.brain(mainSystemPrompt)
         let emotion = emotionSystemPrompt
         Task.detached(priority: .utility) {
             guard let stack = try? await setup.makeStack() else { return }
@@ -282,6 +298,11 @@ public class VoiceAssistantModel: ObservableObject {
     /// The hotkey went down (or the menu button was pressed).
     public func hotkeyPressed() {
         lastErrorMessage = nil
+        // A ringing timer: the hotkey only stops it.
+        if timers.isRinging {
+            timers.dismissRinging()
+            return
+        }
         switch phase {
         case .idle:
             startConversation()
@@ -334,17 +355,18 @@ public class VoiceAssistantModel: ObservableObject {
         let engine = ConversationEngine(
             configProvider: { [weak self] in
                 guard let self else {
-                    return ConversationConfig(mode: .toggle, detectEndOfTurn: false, mainPrompt: SystemPrompts.main,
+                    return ConversationConfig(mode: .toggle, detectEndOfTurn: false, mainPrompt: SystemPrompts.brain(SystemPrompts.main),
                                               emotionPrompt: SystemPrompts.emotion, timings: .afterPause(seconds: 0))
                 }
                 return ConversationConfig(
                     mode: self.listeningMode,
                     detectEndOfTurn: self.isDetectionActive,
-                    mainPrompt: self.mainSystemPrompt,
+                    mainPrompt: SystemPrompts.brain(self.mainSystemPrompt),
                     emotionPrompt: self.emotionSystemPrompt,
                     timings: .afterPause(seconds: self.respondAfterPauses),
                     keepListening: self.keepListening,
-                    wakeWord: self.effectiveWakeWord
+                    wakeWord: self.effectiveWakeWord,
+                    memoryMinutes: self.memoryMinutes
                 )
             },
             stackProvider: { [weak self] in
@@ -367,6 +389,7 @@ public class VoiceAssistantModel: ObservableObject {
         engine.onAnswer = { [weak self] answer in
             self?.history.setAnswer(answer)
         }
+        engine.timers = timers
         engine.lastAnswerProvider = { [weak self] in
             self?.history.lastSpokenAnswer
         }
@@ -427,6 +450,16 @@ public class VoiceAssistantModel: ObservableObject {
     // MARK: - Settings
 
     /// Restore the default Brain system instruction.
+    /// Saves an instruction only when the user changed it, so a new default
+    /// in a later build reaches everyone who never edited it.
+    private func save(_ prompt: String, default value: String, key: String) {
+        if prompt == value {
+            defaults.removeObject(forKey: key)
+        } else {
+            defaults.set(prompt, forKey: key)
+        }
+    }
+
     public func resetMainSystemPrompt() {
         mainSystemPrompt = SystemPrompts.main
     }
