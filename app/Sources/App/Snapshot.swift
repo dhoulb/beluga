@@ -74,9 +74,15 @@ enum Snapshot {
         }
     }
 
-    /// Moves Beluga's windows off screen (they still draw).
+    /// Hides Beluga's windows (they still draw for `cacheDisplay`). macOS keeps
+    /// a titled window partly on screen, so off-screen alone left a 40 px strip:
+    /// they are also made fully transparent, with no open animation.
     private static func hideBelugaWindows() {
-        NSApp.windows.filter { $0.title.hasPrefix("Beluga ") }.forEach { $0.setFrameOrigin(offScreen) }
+        NSApp.windows.filter { $0.title.hasPrefix("Beluga ") }.forEach {
+            $0.animationBehavior = .none
+            $0.alphaValue = 0
+            $0.setFrameOrigin(offScreen)
+        }
     }
 
     /// Resizes a window so all of its form shows, then saves it.
