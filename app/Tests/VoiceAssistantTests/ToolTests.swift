@@ -493,3 +493,16 @@ extension ToolRunnerTests {
         XCTAssertFalse(grammar.unicodeScalars.contains { $0.value < 0x20 && $0 != "\n" || $0.value == 0x7F })
     }
 }
+
+// MARK: - Situation
+
+final class SituationTests: XCTestCase {
+    func testSituationLine() {
+        var parts = DateComponents()
+        parts.year = 2026; parts.month = 12; parts.day = 14; parts.hour = 4; parts.minute = 57
+        let now = Calendar.current.date(from: parts)!
+        XCTAssertEqual(Situation.text(now: now, appName: "Chrome", window: "GitHub", selected: true, timers: "Tea at 05:00, in 3 min"),
+                       #"(Now Mon 04:57; front app Chrome ("GitHub"); text is selected; timers: Tea at 05:00, in 3 min.)"#)
+        XCTAssertEqual(Situation.text(now: now, appName: nil, window: nil, selected: false, timers: ""), "(Now Mon 04:57; no timers.)")
+    }
+}

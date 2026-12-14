@@ -114,6 +114,7 @@ public enum ToolPrompts {
     Several steps: add "more":true to a tool to get its result back, then send the next "do"; say something only after the last.
     Text you copy or type: fix speech-to-text mistakes ("by milk" → "buy milk").
     "(Beluga's code noticed: …)" lines are code's guesses from the words; they can be wrong.
+    A "(Now …)" line is fact from code: the time, the front app and window, whether text is selected, the timers. Use it; it needs no tool.
     """
 
     /// GBNF for llama.cpp: the Brain's reply is always one JSON object,

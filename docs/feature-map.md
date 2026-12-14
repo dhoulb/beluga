@@ -181,6 +181,7 @@ Beluga can act, not only talk. Only the Brain decides to act (Dave, 2026-12-14: 
 
 | Feature | Status | Notes |
 | --- | --- | --- |
+| Situation line each turn: time, front app and window, selection, timers | Built | Dave, 2026-12-14: saves lookups ("how long is left", "what time is it"); A/B test with `situation.enabled` |
 | Several steps in one turn ("copy this, make it capitals, type it back") | Built | The Brain adds `"more":true` to a tool line, gets the result, and writes the next one (up to 4); `{"t":"read","s":"clip"}` reads the clipboard. Not yet checked on a Mac |
 | History search: "What was I saying about blueberries?" | Built | Code searches History (500 turns) and the Brain answers from the hits; the Brain can also search with a `history` line (never for facts; a web search is the `go` tool). 🧠 shows while it looks. Not yet checked on a Mac |
 | Long text as cards (blobs): the Brain sees a one-line card and reads only slices (search words, start, end) | Built (clipboard) | A long clipboard becomes a card when you mention the clipboard; long "this" text (selection, box, files, terminal) does too |
