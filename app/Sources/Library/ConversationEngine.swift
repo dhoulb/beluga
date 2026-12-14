@@ -657,6 +657,17 @@ public final class ConversationEngine {
     // MARK: - Early answer
 
     /// The Brain's messages: the earlier exchanges, then the question.
+    /// The situation line (`Situation`), with a new line before it, or ""
+    /// when turned off. Main thread.
+    func situationLine(app: FrontApp?) -> String {
+        guard UserDefaults.standard.object(forKey: Situation.enabledKey) as? Bool ?? true, !isScripted else { return "" }
+        let started = Date()
+        let line = Situation.text(now: Date(), appName: app?.name, window: Situation.windowTitle(of: app),
+                                  selected: Situation.hasSelection(), timers: timers?.summary() ?? "")
+        latencyLog.log("Situation read in \(Date().timeIntervalSince(started) * 1000, format: .fixed(precision: 0)) ms")
+        return "\n" + line
+    }
+
     static func brainMessages(question: String, history: [ConversationMemory.Exchange]) -> [[String: String]] {
         var messages: [[String: String]] = []
         for exchange in history {
@@ -683,7 +694,7 @@ public final class ConversationEngine {
         let words = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty else { return }
         let marker = Array(repeating: "<pause>", count: 1 + seconds / Self.pauseCheckEvery).joined(separator: " ")
-        let messages = Self.brainMessages(question: words + " " + marker, history: memory.exchanges)
+        let messages = Self.brainMessages(question: words + " " + marker + situationLine(app: FrontApp.current()), history: memory.exchanges)
         let turnGeneration = generation
         let asked = Date()
         var made: AnswerDraft?
@@ -1153,6 +1164,7 @@ extension ConversationEngine {
             trace("🧩 Code's plan: \(plan.traceName)")
         }
 
+        brainQuestion += await MainActor.run { self.situationLine(app: app) }
         var messages = Self.brainMessages(question: brainQuestion, history: history)
         var pieces = draft?.stream ?? stack.client.streamChat(model: stack.brain, messages: messages, system: system, grammar: ToolPrompts.grammar)
         var parser = BrainStreamParser()

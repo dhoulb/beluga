@@ -304,3 +304,54 @@ public final class SystemKeyboard: KeyboardActions {
         return value as? String
     }
 }
+
+
+// MARK: - Situation
+
+/// A short line of facts added after the user's words each turn (Dave,
+/// 2026-12-14), so the Brain can answer "how long is left", "what time is
+/// it" or "make this nicer" without a lookup: the time, the front app and
+/// its window title, whether text is selected, and the timers. It goes at
+/// the end, so the cached prompt is untouched; it is not kept in history.
+/// `situation.enabled` in the user defaults (default true) turns it off
+/// for A/B tests.
+public enum Situation {
+    public static let enabledKey = "situation.enabled"
+
+    /// The line, from facts code already has. Pure, for tests.
+    public static func text(now: Date, appName: String?, window: String?, selected: Bool, timers: String) -> String {
+        let clock = DateFormatter()
+        clock.locale = Locale(identifier: "en_GB")
+        clock.dateFormat = "EEE HH:mm"
+        var parts = ["Now \(clock.string(from: now))"]
+        if let appName {
+            var front = "front app \(appName)"
+            if let window, !window.isEmpty, window != appName { front += " (\"\(window.prefix(80))\")" }
+            parts.append(front)
+        }
+        if selected { parts.append("text is selected") }
+        parts.append(timers.isEmpty ? "no timers" : "timers: \(timers)")
+        return "(" + parts.joined(separator: "; ") + ".)"
+    }
+
+    /// The front window's title, read with Accessibility. Never prompts.
+    public static func windowTitle(of app: FrontApp?) -> String? {
+        guard let app, AXIsProcessTrusted(), app.name != "Beluga" else { return nil }
+        let element = AXUIElementCreateApplication(app.pid)
+        var window: AnyObject?
+        guard AXUIElementCopyAttributeValue(element, kAXFocusedWindowAttribute as CFString, &window) == .success,
+              let window, CFGetTypeID(window) == AXUIElementGetTypeID() else { return nil }
+        var title: AnyObject?
+        guard AXUIElementCopyAttributeValue(window as! AXUIElement, kAXTitleAttribute as CFString, &title) == .success else { return nil }
+        return title as? String
+    }
+
+    /// True if the focused element has selected text. Never prompts.
+    public static func hasSelection() -> Bool {
+        guard AXIsProcessTrusted(), let field = SystemKeyboard.focusedElement() else { return false }
+        var selected: AnyObject?
+        guard AXUIElementCopyAttributeValue(field, kAXSelectedTextAttribute as CFString, &selected) == .success,
+              let text = selected as? String else { return false }
+        return !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+}
