@@ -99,6 +99,9 @@ public protocol ContextReader: AnyObject {
     func read(app: FrontApp?) -> ThisContext?
     /// Selects all text in the focused box, so typing replaces it.
     func selectAllInFocus() -> Bool
+    /// Selects the `length` characters before the cursor (text Beluga just
+    /// typed), so typing replaces it.
+    func selectBeforeCursor(length: Int) -> Bool
 }
 
 /// The real reader: Accessibility for the selection and the box,
@@ -135,6 +138,18 @@ public final class SystemContextReader: ContextReader {
               let value = Self.string(field, kAXValueAttribute) else { return false }
         var range = CFRange(location: 0, length: (value as NSString).length)
         guard let axRange = AXValueCreate(.cfRange, &range) else { return false }
+        return AXUIElementSetAttributeValue(field, kAXSelectedTextRangeAttribute as CFString, axRange) == .success
+    }
+
+    public func selectBeforeCursor(length: Int) -> Bool {
+        guard AXIsProcessTrusted(), length > 0, let field = SystemKeyboard.focusedElement() else { return false }
+        var value: AnyObject?
+        guard AXUIElementCopyAttributeValue(field, kAXSelectedTextRangeAttribute as CFString, &value) == .success,
+              let current = value, CFGetTypeID(current) == AXValueGetTypeID() else { return false }
+        var range = CFRange()
+        guard AXValueGetValue(current as! AXValue, .cfRange, &range), range.length == 0, range.location >= length else { return false }
+        var back = CFRange(location: range.location - length, length: length)
+        guard let axRange = AXValueCreate(.cfRange, &back) else { return false }
         return AXUIElementSetAttributeValue(field, kAXSelectedTextRangeAttribute as CFString, axRange) == .success
     }
 

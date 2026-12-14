@@ -413,4 +413,25 @@ final class ToolRunnerTests: XCTestCase {
         XCTAssertTrue(AppTargets.isNamed("Claude Code", in: "write this in Claude Code please"))
         XCTAssertFalse(AppTargets.isNamed("Notes", in: "take a note"))
     }
+
+    // MARK: Action log
+
+    func testFollowUpWords() {
+        XCTAssertTrue(ActionLog.isFollowUp("a bit more formal"))
+        XCTAssertTrue(ActionLog.isFollowUp("Beluga, make it shorter"))
+        XCTAssertTrue(ActionLog.isFollowUp("add that I'll be late"))
+        XCTAssertFalse(ActionLog.isFollowUp("what's the weather"))
+        XCTAssertFalse(ActionLog.isFollowUp("tell me more about tea"))
+    }
+
+    func testActionLogKeepsTenMinutes() {
+        var log = ActionLog()
+        let start = Date()
+        log.add(ActionLog.Entry(kind: .copied, text: "hi", date: start, changeCount: 3))
+        XCTAssertEqual(log.last(now: start.addingTimeInterval(60))?.text, "hi")
+        XCTAssertNil(log.last(now: start.addingTimeInterval(11 * 60)))
+        let hint = ActionLog.hint(log.entries[0], now: start.addingTimeInterval(30))
+        XCTAssertTrue(hint.contains("copied to the clipboard 30 s ago"))
+        XCTAssertTrue(hint.contains("\"t\":\"copy\""))
+    }
 }

@@ -196,6 +196,8 @@ public final class ConversationEngine {
     public var tools: ToolRunner = .system()
     /// Finds what "this" means (selection, box, Finder, terminal, browser).
     public var context: ContextReader = SystemContextReader()
+    /// What Beluga did in the last minutes, for "a bit more" (main queue).
+    public var actions = ActionLog()
     /// Beluga's last answer from History, for "copy your last answer".
     public var lastAnswerProvider: (() -> String?)?
     /// Timers, alarms and reminders (owned by the model, so they outlive a conversation).
@@ -996,6 +998,7 @@ extension ConversationEngine {
         var fallbackText = ""
         var sends = false
         var thisContext: ThisContext?
+        var againEntry: ActionLog.Entry?
         switch plan {
         case .answer(let hint):
             // The tools are in the cached system prompt: nothing is added here,
@@ -1007,6 +1010,12 @@ extension ConversationEngine {
                 thisContext = found.context
                 brainQuestion = question + "\n" + found.hint
                 if found.context.isEditable, ThisContext.asksToEdit(question) { expected = [.type] }
+            } else if let entry = await followUpEntry(for: question) {
+                // "A bit more formal": change the last thing Beluga did.
+                draft = nil
+                againEntry = entry
+                expected = [entry.kind == .copied ? .copy : .type]
+                brainQuestion = question + "\n" + ActionLog.hint(entry)
             } else if let card = await clipboardCard(for: question) {
                 draft = nil
                 brainQuestion = question + "\n(Text card: " + card + ")"
@@ -1137,7 +1146,7 @@ extension ConversationEngine {
                 // own words, so input is never lost.
                 if body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { body = fallbackText }
                 let outcome = await runBrainTool(call, body: body, question: question, send: sends,
-                                                 replaceBox: thisContext?.kind == .box, this: thisContext, app: app, stack: stack)
+                                                 replaceBox: thisContext?.kind == .box, this: thisContext, again: againEntry, app: app, stack: stack)
                 if let line = outcome.line {
                     await MainActor.run { self.speak([line], generation: turnGeneration) }
                     spoken += (spoken.isEmpty ? "" : " ") + line
@@ -1235,6 +1244,19 @@ extension ConversationEngine {
         }
     }
 
+    /// The last action, when the words follow up on it ("a bit more",
+    /// "make it shorter"). A copy counts only while the clipboard still
+    /// holds it.
+    private func followUpEntry(for question: String) async -> ActionLog.Entry? {
+        guard ActionLog.isFollowUp(question) else { return nil }
+        let tools = self.tools
+        return await MainActor.run { () -> ActionLog.Entry? in
+            guard let entry = self.actions.last() else { return nil }
+            if entry.kind == .copied, entry.changeCount != tools.clipboard.changeCount { return nil }
+            return entry
+        }
+    }
+
     private func clipboardCard(for question: String) async -> String? {
         let words = Set(spokenWords(question))
         guard !words.isDisjoint(with: ["clipboard", "copied", "pasted"]) else { return nil }
@@ -1269,7 +1291,7 @@ extension ConversationEngine {
     /// Returns a line to speak only when something went wrong, and a note
     /// for History.
     private func runBrainTool(_ call: ToolCall, body: String, question: String, send: Bool = false, replaceBox: Bool = false,
-                              this: ThisContext? = nil, app: FrontApp?,
+                              this: ThisContext? = nil, again: ActionLog.Entry? = nil, app: FrontApp?,
                               stack: ModelStack) async -> (line: String?, note: String?) {
         let tools = self.tools
         switch call.tool {
@@ -1348,14 +1370,25 @@ extension ConversationEngine {
                     let selected = await MainActor.run { context.selectAllInFocus() }
                     if !selected, let all = KeyChord.named("cmd+a") { await tools.keyboard.press([all]) }
                 }
+                // "A bit more": select what Beluga just typed, so the new
+                // text replaces it. If that fails, the new text is added.
+                if let again, again.kind == .typed, again.appBundle == app?.bundleID {
+                    let context = self.context
+                    let length = (again.text as NSString).length
+                    _ = await MainActor.run { context.selectBeforeCursor(length: length) }
+                }
                 _ = await tools.keyboard.insert(result)
+                await MainActor.run {
+                    self.actions.add(ActionLog.Entry(kind: .typed, text: result, date: Date(), appBundle: app?.bundleID))
+                }
                 let send = (send || CommandMatcher.endsWithSend(question)) && app?.isTerminal != true && tools.keyboard.check(app) == nil
                 if send, let enter = KeyChord.named("return") { await tools.keyboard.press([enter]) }
                 await MainActor.run { self.onEmoji?(OverlayEmoji.done, .reaction) }
                 return (nil, "(\(send ? "typed and sent" : "typed") \(ToolRunner.wordCount(result)) words)")
             }
             await MainActor.run {
-                _ = tools.copy(result)
+                let count = tools.copy(result)
+                self.actions.add(ActionLog.Entry(kind: .copied, text: result, date: Date(), changeCount: count))
                 self.onEmoji?(OverlayEmoji.done, .reaction)
             }
             return (nil, "(\(ToolRunner.copiedNote(result)))")
