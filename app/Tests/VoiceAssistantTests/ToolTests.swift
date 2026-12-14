@@ -578,3 +578,53 @@ final class SafetyFixTests: XCTestCase {
         XCTAssertTrue(ThisContext.asksToEdit("Clear the box."))
     }
 }
+
+// MARK: - Typing guards
+
+final class TypingGuardTests: XCTestCase {
+    private let window = ThisContext(kind: .window, app: "Claude", text: "Line one\nLine two\nLine three")
+
+    /// Live bug (2026-12-14): "send crack on to this" got "w":"Krakon" with
+    /// "s":"this", and code typed the whole Claude window instead.
+    func testBrainTextWinsOverThis() {
+        let found = ToolRunner.thisText(tool: .type, body: "Krakon", this: window)
+        XCTAssertEqual(found.text, "Krakon")
+        XCTAssertNil(found.refusal)
+    }
+
+    func testWindowWordsAreNeverTyped() {
+        for kind: ThisContext.Kind in [.window, .tab, .terminal, .files] {
+            let this = ThisContext(kind: kind, app: "Claude", text: "Lots of words")
+            let found = ToolRunner.thisText(tool: .type, body: "", this: this)
+            XCTAssertNil(found.text, "\(kind)")
+            XCTAssertNotNil(found.refusal)
+        }
+    }
+
+    func testSelectionAndBoxCanBeTypedOver() {
+        for kind: ThisContext.Kind in [.selection, .box, .lastAnswer] {
+            let this = ThisContext(kind: kind, app: "TextEdit", text: "hello there")
+            XCTAssertEqual(ToolRunner.thisText(tool: .type, body: "", this: this).text, "hello there")
+        }
+    }
+
+    func testWindowWordsCanStillBeCopied() {
+        XCTAssertEqual(ToolRunner.thisText(tool: .copy, body: "", this: window).text, window.text)
+    }
+
+    func testNothingFound() {
+        XCTAssertEqual(ToolRunner.thisText(tool: .type, body: "  ", this: nil).refusal, "Nothing is selected.")
+    }
+
+    func testLongTextIsCopiedNotTyped() {
+        let long = String(repeating: "word ", count: 1_000)
+        XCTAssertNotNil(ToolRunner.copyInsteadOfTyping(long, inTerminal: false))
+        XCTAssertNil(ToolRunner.copyInsteadOfTyping("Krakon", inTerminal: false))
+        XCTAssertNil(ToolRunner.copyInsteadOfTyping("Dear Sam,\n\nSee you at six.", inTerminal: false))
+    }
+
+    func testSeveralLinesAreNeverTypedInATerminal() {
+        XCTAssertNotNil(ToolRunner.copyInsteadOfTyping("ls\nrm -rf build", inTerminal: true))
+        XCTAssertNil(ToolRunner.copyInsteadOfTyping("ls -la", inTerminal: true))
+    }
+}

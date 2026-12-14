@@ -193,11 +193,14 @@ public final class SystemKeyboard: KeyboardActions {
         }
     }
 
-    private func post(keyCode: UInt16, command: Bool) {
+    private func post(keyCode: UInt16, command: Bool, shift: Bool = false) {
         let source = CGEventSource(stateID: .hidSystemState)
         for down in [true, false] {
             guard let event = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(keyCode), keyDown: down) else { continue }
-            event.flags = command ? .maskCommand : []
+            var flags: CGEventFlags = []
+            if command { flags.insert(.maskCommand) }
+            if shift { flags.insert(.maskShift) }
+            event.flags = flags
             event.post(tap: .cghidEventTap)
         }
     }
@@ -212,12 +215,15 @@ public final class SystemKeyboard: KeyboardActions {
     }
 
     /// Types text as Unicode key events, a few characters per event (the
-    /// most macOS takes in one is 20 UTF-16 units). New lines are return.
+    /// most macOS takes in one is 20 UTF-16 units). New lines are
+    /// Shift-Return, a new line in chat boxes, never Return, which sends
+    /// (Dave, 2026-12-14: 100 lines typed into the Claude app became 100
+    /// messages). Only the send step presses Return.
     private func typeKeystrokes(_ text: String) async {
         let source = CGEventSource(stateID: .hidSystemState)
         for (index, line) in text.components(separatedBy: "\n").enumerated() {
             if index > 0 {
-                post(keyCode: UInt16(kVK_Return), command: false)
+                post(keyCode: UInt16(kVK_Return), command: false, shift: true)
                 try? await Task.sleep(nanoseconds: 10_000_000)
             }
             let units = Array(line.utf16)

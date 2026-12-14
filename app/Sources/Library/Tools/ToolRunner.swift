@@ -130,6 +130,38 @@ public final class ToolRunner {
         return call
     }
 
+    // MARK: Typing guards
+
+    /// The text a copy or type with `"s":"this"` uses. The Brain's own text
+    /// (`"w"`) wins, as it does for `"s":"turn"`. Without it, typing over
+    /// "this" only makes sense for a selection, a text box or the last
+    /// answer: a window's, page's, terminal's or Finder's words are never
+    /// typed (Dave, 2026-12-14: "send crack on to this" got `"w":"Krakon"`,
+    /// but code typed the Claude window's 1,735 words, one line at a time).
+    public static func thisText(tool: ToolCall.Tool, body: String, this: ThisContext?) -> (text: String?, refusal: String?) {
+        let own = body.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !own.isEmpty { return (body, nil) }
+        guard let this, !this.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return (nil, "Nothing is selected.")
+        }
+        if tool == .type, ![.selection, .box, .lastAnswer].contains(this.kind) {
+            return (nil, "I can only type over selected text or a text box.")
+        }
+        return (this.text, nil)
+    }
+
+    /// The most Beluga types in one go. Longer text is copied instead, so a
+    /// runaway reply can never flood a chat box.
+    public static let maxTypedCharacters = 4_000
+
+    /// Why text should be copied instead of typed, or nil to type it: too
+    /// long, or more than one line in a terminal (each line would run).
+    public static func copyInsteadOfTyping(_ text: String, inTerminal: Bool) -> String? {
+        if text.count > maxTypedCharacters { return "That's too long to type, so I copied it." }
+        if inTerminal, text.contains(where: \.isNewline) { return "That has several lines, so I copied it instead of running them." }
+        return nil
+    }
+
     // MARK: Notes for the Brain
 
     static func wordCount(_ text: String) -> Int {

@@ -1675,10 +1675,9 @@ extension ConversationEngine {
                 case .tooLarge: return ("That clipboard item is too long for me.", nil)
                 }
             case .this:
-                guard let this, !this.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                    return ("Nothing is selected.", nil)
-                }
-                text = this.text
+                let found = ToolRunner.thisText(tool: call.tool, body: body, this: this)
+                guard let thisText = found.text else { return (found.refusal ?? "Nothing is selected.", nil) }
+                text = thisText
             case .none:
                 text = body
             }
@@ -1715,6 +1714,13 @@ extension ConversationEngine {
                 }
             }
             let result = text
+            if call.tool == .type, let reason = ToolRunner.copyInsteadOfTyping(result, inTerminal: app?.isTerminal == true) {
+                await MainActor.run {
+                    let count = tools.copy(result)
+                    self.actions.add(ActionLog.Entry(kind: .copied, text: result, date: Date(), changeCount: count))
+                }
+                return (reason, "(\(ToolRunner.copiedNote(result)) instead of typing)")
+            }
             if call.tool == .type {
                 // No copy fallback: the user fixes the cause (such as Accessibility).
                 if let block = tools.keyboard.check(app) { return (Self.sentence(block.note), nil) }
