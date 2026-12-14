@@ -279,10 +279,11 @@ public enum TimerCommands {
     }
 
     /// How long until `date`, short: "45 s", "4 min", "1 h 20 min".
+    /// Whole minutes round down, like a clock (4 min 10 s is "4 min").
     public static func remaining(until date: Date, now: Date = Date()) -> String {
         let seconds = max(0, Int(date.timeIntervalSince(now).rounded(.up)))
         if seconds < 60 { return "\(seconds) s" }
-        let minutes = (seconds + 59) / 60
+        let minutes = seconds / 60
         if minutes < 60 { return "\(minutes) min" }
         let hours = minutes / 60
         let rest = minutes % 60

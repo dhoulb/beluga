@@ -94,7 +94,7 @@ final class TimerTests: XCTestCase {
 
     func testRemaining() {
         XCTAssertEqual(TimerCommands.remaining(until: now.addingTimeInterval(45), now: now), "45 s")
-        XCTAssertEqual(TimerCommands.remaining(until: now.addingTimeInterval(4 * 60 + 10), now: now), "5 min")
+        XCTAssertEqual(TimerCommands.remaining(until: now.addingTimeInterval(4 * 60 + 10), now: now), "4 min")
         XCTAssertEqual(TimerCommands.remaining(until: now.addingTimeInterval(80 * 60), now: now), "1 h 20 min")
         XCTAssertEqual(TimerItem(kind: .reminder, label: "Doctor's appointment", fireDate: now.addingTimeInterval(240)).title(now: now),
                        "Doctor's appointment (4 min)")
