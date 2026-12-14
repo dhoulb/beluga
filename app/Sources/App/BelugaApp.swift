@@ -55,6 +55,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             Snapshot.run(model: model, into: directory)
             return
         }
+        // The notch and the timer panel show in the test modes too, so a
+        // live test looks like real use.
+        notchOverlay = NotchOverlayController(model: model)
+        timerOverlay = TimerOverlayController(timers: model.timers)
+        model.timers.start()
         let args = ProcessInfo.processInfo.arguments
         if let index = args.firstIndex(of: "--talk-test"), index + 1 < args.count {
             // One real turn: listen for 7 s (play speech at the Mac meanwhile),
@@ -115,9 +120,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             }
             return
         }
-        notchOverlay = NotchOverlayController(model: model)
-        timerOverlay = TimerOverlayController(timers: model.timers)
-        model.timers.start()
         model.errorPresenter = { message, heard in BelugaWindows.showError(message: message, heard: heard) }
         let hotKey = GlobalHotKey(
             keyCode: model.hotkey.keyCode,
