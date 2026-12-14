@@ -96,7 +96,7 @@ public enum ToolPrompts {
     /// 900-token system prompt costs about 40 ms, the same as a short one.
     public static let block = """
     Reply only with one JSON object, in one of these forms:
-    {"say":"Paris."} to answer. {"do":{…},"say":"Copied."} to act on the Mac. {"wait":"👀"} while they are still talking.
+    {"say":"Paris."} to answer. {"do":{…},"say":"👍"} to act on the Mac (say what the tool below says). {"wait":"👀"} while they are still talking.
     The user is speaking live. <pause> marks silences (the first after 0.4 s, then one every 2 s). Answer once they have asked a question, made a request or finished a statement. Until then (a sentence cut off, "and…", a note still going, or only "yeah" or "mm-hmm", which may be your own voice heard back), use "wait" with one group-chat reaction emoji (never 🤔). After a long pause, answer anyway.
     "say" is spoken; emoji in it are shown, not spoken. When nothing needs saying ("thanks"), say just an emoji like "👍". Tell a joke whole: setup and punchline.
     "do" is a tool, only when the user asks you to do something on their Mac now, never for a question. Without "do" nothing happens. The tools ("w" is the exact text to copy or type):
