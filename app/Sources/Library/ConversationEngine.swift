@@ -443,6 +443,25 @@ public final class ConversationEngine {
         }
     }
 
+    // MARK: - History pre-warm
+
+    /// After a trim the runner has not seen the new start of the history, so
+    /// the next turn would read all of it (about 1 ms a token). Reading it
+    /// now, while Beluga speaks and the user thinks, makes the next turn
+    /// cached again. Also learns this Mac's speed from the timing.
+    private func prewarmHistory() {
+        guard let stack, !memory.exchanges.isEmpty else { return }
+        var messages = Self.brainMessages(question: "", history: memory.exchanges)
+        messages.removeLast()
+        let system = config.mainPrompt
+        latencyLog.log("History trimmed to \(self.memory.tokenCount) tokens; pre-warming")
+        Task.detached(priority: .utility) {
+            if let timing = try? await stack.client.warm(model: stack.brain, messages: messages, system: system) {
+                PromptSpeed.shared.record(timing)
+            }
+        }
+    }
+
     // MARK: - Early answer
 
     /// The Brain's messages: the earlier exchanges, then the question.
@@ -940,7 +959,9 @@ extension ConversationEngine {
             await MainActor.run {
                 guard self.generation == turnGeneration else { return }
                 // History keeps only what was said, never tool lines or copied text.
-                self.memory.add(user: question, assistant: finalSpoken)
+                if self.memory.add(user: question, assistant: finalSpoken, msPerToken: PromptSpeed.shared.msPerToken) {
+                    self.prewarmHistory()
+                }
                 if keepGoing && !self.stopAfterAnswer {
                     self.isFollowUp = true
                     self.beginTurn()
