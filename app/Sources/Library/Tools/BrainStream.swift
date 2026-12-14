@@ -257,6 +257,19 @@ public struct BrainStreamParser {
                         buffer = ""
                         break
                     }
+                    // "✍️ --- the text" on one line: the marker still splits.
+                    if let marker = line.range(of: "---") {
+                        let before = line[..<marker.lowerBound].trimmingCharacters(in: .whitespaces)
+                        if !before.isEmpty {
+                            spokenText += (spokenText.isEmpty ? "" : " ") + before
+                            events.append(.speak([before]))
+                        }
+                        state = .text
+                        let after = line[marker.upperBound...].trimmingCharacters(in: .whitespaces)
+                        rest = after + (buffer.isEmpty ? "" : "\n" + buffer)
+                        buffer = ""
+                        break
+                    }
                     let spoken = line.trimmingCharacters(in: .whitespaces)
                     if Self.looksLikeToolLine(spoken) {
                         events += toolEvents(spoken)
@@ -310,7 +323,16 @@ public struct BrainStreamParser {
             let rest = buffer.trimmingCharacters(in: .whitespacesAndNewlines)
             if Self.looksLikeToolLine(rest) {
                 events += toolEvents(rest)
-            } else if !rest.isEmpty, rest != "---" {
+            } else if let marker = rest.range(of: "---") {
+                let before = rest[..<marker.lowerBound].trimmingCharacters(in: .whitespaces)
+                if !before.isEmpty {
+                    spokenText += (spokenText.isEmpty ? "" : " ") + before
+                    events.append(.speak([before]))
+                }
+                let after = rest[marker.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines)
+                bodyText += after
+                if !after.isEmpty { events.append(.text(after)) }
+            } else if !rest.isEmpty {
                 spokenText += (spokenText.isEmpty ? "" : " ") + rest
                 events.append(.speak([rest]))
             }

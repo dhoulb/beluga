@@ -1473,7 +1473,7 @@ extension ConversationEngine {
                 // tools, and its reply is never parsed or spoken.
                 text = await Self.change(text, instruction: change, stack: stack) ?? text
             }
-            guard !text.isEmpty else { return ("There was nothing to copy.", nil) }
+            guard !text.isEmpty else { return (call.tool == .type ? "There was nothing to type." : "There was nothing to copy.", nil) }
             let result = text
             if call.tool == .type {
                 // No copy fallback: the user fixes the cause (such as Accessibility).

@@ -323,6 +323,12 @@ final class BrainStreamTests: XCTestCase {
         XCTAssertEqual(spoken(result.events), "Sorry.")
     }
 
+    func testTextMarkerOnTheReplyLine() {
+        let result = run([#"{"t":"type","s":"none","x":"send"}"#, "\n✍️ --- Running ten", " minutes late."])
+        XCTAssertEqual(spoken(result.events), "✍️")
+        XCTAssertEqual(result.parser.bodyText, "Running ten minutes late.")
+    }
+
     func testToolLineIsNeverSpoken() {
         // On the same line as the words.
         var result = run([#"{"t":"history","q":"Tokyo"} The capital"#, " of Japan is Tokyo."])

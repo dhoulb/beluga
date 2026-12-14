@@ -100,7 +100,11 @@ public enum ToolPrompts {
     Tools: only when the user asks you to do something on their Mac now, never for a question. Nothing happens without a tool line: the reply starts with one JSON line, alone on its line, in exactly one of these shapes, and the reply comes on the next line (line → reply):
     {"t":"copy","s":"none"} → Copied. Then a line --- and the text on the lines after it.
     {"t":"copy","s":"last"} → Copied. (copies your last answer)
-    {"t":"type","s":"none"} → ✍️ Then a line --- and the text. Types at the cursor. Add "x":"send" to press return after it, or "x":"replace" to type over "this".
+    {"t":"type","s":"none"} → ✍️ Then a line --- and the text. Types at the cursor. Add "x":"send" to press return after it, or "x":"replace" to type over "this". For example:
+    {"t":"type","s":"none","x":"send"}
+    ✍️
+    ---
+    Running ten minutes late.
     {"t":"keys","k":["return"]} → 👍
     {"t":"stop"} → Bye. 👋 (only when they ask Beluga to stop listening or switch off)
     {"t":"timer","in":300,"l":"Tea"} → Set. ⏰ ("at":"16:00" in place of "in"; with no time said, ask "When?" and no line)
