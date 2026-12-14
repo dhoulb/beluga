@@ -17,7 +17,7 @@ Status words: **Now** is in the code today (`ToolPrompts.block` in `SystemPrompt
 Rules that hold for every tool (from AGENTS.md, "Code follows, prompts decide"):
 
 - Code never rewrites the Brain's choice. It checks only what could do harm the user can't undo: keys, the front app, secure input, a locked screen, concealed clipboard items.
-- Typing goes through Beluga's input method only, and every write is read back. No keystroke typing, no paste, no fallback (Dave, 2026-12-14; see `docs/accessibility-and-what-this-means.md`).
+- Typing goes through Beluga's input method only, and every write is read back. No keystroke typing, no paste, no fallback (Dave, 2026-12-14; see `docs/focus.md`).
 - Return is pressed only when the user's own words say send, submit, post, enter or return (`KeyChord.userAsksToSend`), and never in a terminal.
 
 ## Text tools (Proposed)
