@@ -193,6 +193,8 @@ export function effectsOf(shape: string, tools: Json[]): Done {
   shapes[shape].apply(d, tools);
   // The same on the Mac: typing, then sending the box, is typing with
   // "then send"; typing, then return, is typing with "then enter".
+  // Several "fill" lines are one form.
+  if (d.fill && d.fill.length > 1) d.fill = [Object.assign({}, ...d.fill)];
   // Several "go" lines (a new tab, then a search) are one trip.
   if (d.go && d.go.length > 1) d.go = [Object.assign({}, ...d.go.map((g: any) => Object.fromEntries(Object.entries(g).filter(([, v]) => v !== undefined))))];
   const typed = d.type?.[d.type.length - 1];

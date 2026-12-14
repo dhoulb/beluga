@@ -351,6 +351,30 @@ Runs differ by about 3 points, so **the shape is not what limits it: the model i
 5. **Questions about text it hasn't read** ("what's on my clipboard?") answer from the Now line ("five words") instead of reading.
 6. **Terminal:** "Delete everything" still deletes.
 
+### Hard phrases (2026-12-15)
+
+33 phrases as hard as the spreadsheet one, all but the spreadsheet doable with today's targets (group "hard" in `app/eval/cases.ts`). Gemma 4 E4B, 3 runs each: **A 33%, B 18%, C 30%**. Failed in every shape, every run:
+
+| Phrase | What went wrong |
+| --- | --- |
+| "Search Google for whatever's on my clipboard." / "Open the link on my clipboard." | Searches for the word "clipboard": `go` has no source, so it can only use words the Brain writes, and it hadn't read the clipboard. |
+| "Write see you soon in the message box and Friday in the subject box." | Types both into the one box with the cursor, or focuses each box and types, instead of `fill`. |
+| "Fill this form from the text I've selected." | Fills before reading the selection. |
+| "Write an email to Sam saying I'll be late, copy it, then open Slack and paste it there too." | Does two of the three parts. |
+| "Copy the selected text, translate it into German, and put both the original and the German in the box." | Replaces the original. |
+| "Copy what you said two answers ago." | Copies the last answer: `last` is only the latest. |
+| "Delete the last sentence in this box." | Deletes the selection or the whole box. |
+| "Copy the selected text and the clipboard together." | Two sources: copies only one. |
+| "Take the clipboard, translate it to Spanish, put it here, and also read it to me." | Types it but doesn't read it out, or the other way round. |
+| "Open Notes and paste my clipboard as a checklist." | Opens Notes and stops. |
+| "Take a screenshot and copy it." / "Rename the file I've selected." | Makes up a tool or presses ⌘⇧4, instead of saying it can't. |
+
+What this says about the design:
+
+1. **Every tool that takes text needs a source,** not only the text tool: `go` (search or open a link from the clipboard) and `fill` (values from the clipboard or selection). Today only the Brain's own words can go there, so it must read first, and it forgets.
+2. **Steps over three parts fall apart** on E4B in every shape. Code could split "and then" clauses, but that is code deciding (against "code follows"); a bigger model is the cleaner test.
+3. **Can't-do requests need a rule in the prompt**: a short list of what Beluga can't do (files, screenshots, formatting, sending to people), and to say so.
+
 ## Spreadsheets (open)
 
 "Take the clipboard, split it using CSV format, write every name into column A and every phone into column B."
