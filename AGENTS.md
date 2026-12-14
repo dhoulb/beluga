@@ -78,6 +78,7 @@ All Swift code is in `app/`. Run all commands from `app/`.
 AGENTS.md                      This file
 CLAUDE.md                      Imports this file for Claude Code
 docs/feature-map.md            Intended features and their status (keep up to date)
+docs/accessibility-and-what-this-means.md  What Accessibility can read and write per app, the "this" rule, why typing fails in Chrome
 README.md                      Short user readme
 icon.png                       App icon source (make-app.sh makes Beluga.icns)
 menubar.png                    Menu bar icon (template image)

@@ -1,0 +1,79 @@
+# Accessibility, and what "this" means
+
+What Beluga can read and do in other apps with the macOS Accessibility permission, how it decides what "this" means, and why typing is hard in Chrome and Electron apps. Facts come from Chromium's source and a probe on Dave's Mac (2026-12-14: macOS 26.6.2, Chrome 159.0.8154.58, Claude 19.9903.1). The typing code is `SystemKeyboard` in [`SystemActions.swift`](../app/Sources/Library/Tools/SystemActions.swift); "this" is [`ThisContext.swift`](../app/Sources/Library/Tools/ThisContext.swift).
+
+## Rules
+
+- Beluga uses Accessibility only. No keystrokes and no clipboard to type (Dave, 2026-12-14).
+- Never type a new line as Return.
+- Accessibility is one permission for all apps. What Beluga can do depends on how each app supports it.
+- While the screen is locked, Accessibility shows no web content and Chrome lists no windows. Accessibility also lists only windows on the current Space.
+
+## What "this" means
+
+Check in this order. The first match wins. Focus wins over an old page selection.
+
+| What Accessibility shows | "This" is | Beluga can write back |
+| --- | --- | --- |
+| Focus in an editable area (`AXEditableAncestor` is set) and a selection longer than 0 | The selected text | Over the selection, where the box allows it (see Writing) |
+| Focus in an editable area and only a cursor (length 0) | The whole box: `AXHighestEditableAncestor` and its `AXValue` | The whole box |
+| Not in an editable area, but text is selected | The selected text, read only | No: copy it or answer about it |
+| Nothing selected | The window's document: `AXDocument` (a file path in native apps, the page URL in a browser), Finder's selected files, else the page text | No |
+
+When nothing matches, Beluga asks what "this" means and does not guess.
+
+To check: an empty box with only a cursor may mean the text around it, not the empty box.
+
+## Chrome and Electron (probe results)
+
+Before reading a Chromium or Electron app, Beluga sets `AXManualAccessibility` on the app, and `AXEnhancedUserInterface` on Chromium browsers. Without this, the app shows no web content.
+
+Tested on a page with an input, a textarea, a plain `contenteditable`, a `contenteditable` with `role="textbox"`, a ProseMirror-style box (`<p>` paragraphs), and a plain paragraph.
+
+| Ability | Attribute | Result |
+| --- | --- | --- |
+| In an editable area? | `AXEditableAncestor`, `AXHighestEditableAncestor` | Yes. Set inside every box, also on the text within it. Not set on page text. With no box focused, the focused element is the page. |
+| Read the whole text | `AXValue` | Yes, line breaks as `\n`. |
+| Read the selection | `AXSelectedText`, `AXSelectedTextRange` | Yes: the text, and its start and length. |
+| Set the selection | `AXSelectedTextRange` | Yes. Offsets match `AXValue`, across line breaks too. In a box with `<p>` paragraphs, each paragraph shifts the offset by 1: `AXValue` has a `\n` between paragraphs that the range does not count. Check with `AXStringForRange` before replacing. |
+| Focus a box | `AXFocused` | Yes, it moves the real focus. |
+| Write over the selection | `AXSelectedText` | **No.** Returns success, changes nothing, in all 5 boxes, also after 1 s. |
+| Write the whole box | `AXValue` | Yes in all 5. Shows after about 100 ms and keeps line breaks. A real editor (ProseMirror, Lexical, React) may undo it or ignore it on send: to be tested in the Claude app. |
+| Read a page selection | `AXSelectedText` on the page or focused element | Yes. |
+| Change a page selection | `AXSelectedTextRange`, `AXSelectedTextMarkerRange` on the page | No. Returns success, does nothing. |
+| The page | `AXDocument` on the window | The page URL. |
+
+Claude app: not probed yet (its window was not on screen).
+
+### Why writing fails (Chromium source)
+
+- `accessibilityIsAttributeSettable` in `browser_accessibility_cocoa.mm` never says yes to `AXSelectedText`. Its newer path maps the write to `kReplaceSelectedText`, which the page process does not handle (`NOTREACHED` in `render_accessibility_impl.cc`).
+- An `AXValue` write runs `kSetValue`. For input and textarea, Blink sets the value and sends `input` and `change` events. For `contenteditable`, it calls `setInnerText`, which replaces the box and sends no `beforeinput`.
+- The correct route is the `AXTextOperation` parameterized attribute (`TextOperationReplacePreserveCase` with a text marker range). It runs a real edit with `beforeinput`, in rich boxes too. It is behind the `MacAccessibilityTextOperation` feature, off by default. Chrome can start with `--enable-features=MacAccessibilityTextOperation`; Electron apps cannot.
+- Writes are async: they reach the page process later. A read-back must wait about 200 ms before it decides a write failed.
+
+## Other apps
+
+From research, not yet probed:
+
+| Apps | Read and select | Write |
+| --- | --- | --- |
+| Native Mac apps (Notes, TextEdit, Mail, Messages, Xcode) | Yes | Yes: `AXSelectedText` works at once |
+| Safari and WebKit | Yes, no switch needed | To test: one dictation tool reports Safari ignores writes |
+| Firefox | To test | To test |
+| VS Code | Only a hidden box around the cursor, unless screen reader mode is on | As Chromium |
+| Terminal, iTerm | Scrollback can be read | Only keys |
+| Canvas apps (Google Docs, Figma, games) | Little or nothing | No |
+| Password fields | Hidden by design | No |
+
+## Routes outside Accessibility
+
+Not used now. Recorded so they are not researched again.
+
+- **Page script** (Chrome, Safari): AppleScript `execute javascript`, then `document.execCommand("insertText", false, text)`. A real edit in any box, with undo. Needs "Allow JavaScript from Apple Events" in each browser and the Automation permission.
+- **Claude link**: `claude://claude.ai/new?q=<text>` (also `claude://code/new` and `claude://cowork/new`) opens a new chat with the box filled, up to about 14,000 characters. Never sends. New chats only.
+- **Debugging port** (Electron): start the app with `--remote-debugging-port`, then DevTools `Input.insertText`. Lets any program control the app. Not recommended.
+- **VS Code extension**: the editor API can insert, replace and read the selection, file and terminal.
+- **Input method** (like Apple Dictation): `insertText` through the text input system works in every Chromium box. Needs an input source the user adds once.
+- **Paste with the clipboard restored**: what Wispr Flow, Superwhisper, MacWhisper and TypeWhisper do. Touches the clipboard.
+- **Keystrokes**: at most about 20 characters per event, a new line is Return, can fire shortcuts. Rejected.
