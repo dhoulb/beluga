@@ -4,74 +4,86 @@ Every tool the Brain can use: its shape, what code checks, and the fixed line Be
 
 Status words: **Now** is in the code today (`ToolPrompts.block` in `SystemPrompts.swift`, run by `runBrainTool` in `ConversationEngine.swift`). **Proposed** is the design under discussion (Dave, 2026-12-14) and not built yet.
 
-## The list (v1, to agree before the golden suite)
+## The list (v2, after Dave's review of golden rows 1–56, 2026-12-15)
 
-What Beluga can do, independent of how a tool line is written (the shape is decided separately, by the eval). Each row: what it does, what it can take, what Beluga says. **Decided** rows are agreed with Dave; **To decide** rows have a recommendation.
+What Beluga can do, separate from how a tool line is written. The Brain always replies with one JSON object: `{"say":"…"}`, or `{"do":[tools…],"say":"…"}`. `do` runs in order and **a failed step stops the rest**. Send and enter are their own steps, not a `then` on the text tool (Dave). The golden suite ([golden.md](golden.md)) shows each one in use.
 
-### Capabilities
+### Tools
 
-| # | Capability | Takes | On success | Status |
+| Tool | What it does | Takes | On success | Status |
 | --- | --- | --- | --- | --- |
-| 1 | **Move text**: from a source, optionally changed, to one or more targets, then optionally send or enter | sources, change, targets (below) | an emoji (✍️ typed, 📋 copied) | Decided (shape open) |
-| 2 | **Send a draft** already in the box | – | 📨 | To decide: D3 |
-| 3 | **Press keys** the user names (enter, tab, escape, undo ⌘Z, select all) | key list | 👍 | Now |
-| 4 | **Fill a form**: values into boxes by label | values, or a source to split | ✍️ | To decide: D7 |
-| 5 | **Focus a box** by its label ("the search box") | label | none (it goes on to the next step) | Proposed |
-| 6 | **Go**: open or switch to an app, open a site, web search, new tab | app, link, search words, or a source | 🌍 | To decide: D7 |
-| 7 | **Open in an app**: Finder's selected files, or "this" saved as a file | app | 🚀 | Now |
-| 8 | **Timers**: set (in or at), cancel by name or all, stop a ringing one | time, label | ⏰ | Now |
-| 9 | **Stop listening** | – | "Bye. 👋" | Now |
-| 10 | **Read** (lookup, comes back to the Brain): clipboard, selection, box, page, files | source | (answers from it) | Now |
-| 11 | **Search past conversations** (lookup) | words | (answers from it) | Now |
-| 12 | **Say "I can't do that"** for anything outside this list | – | one short line | To decide: D10 |
-| 13 | **Copy a file** in Finder by name ("copy buy milk" with a file of that name in front) | file name | 📋 | Proposed (Dave's review, 2026-12-14) |
-| 14 | **Switch tabs**: by title across every open browser (front app first, then most recent), or next, previous, first, last, n-th | title or position | 🌍 | Proposed (Dave's review) |
+| `text` | Moves text: from one or more sources, optionally changed, to one or more targets | `from`, `change`, `to`, or `w` (its own words) | ✍️ typed, 📋 copied, 🔊 read out | Decided |
+| `data` | Finds records in text and labels them (the Brain names the fields it wants: name, phone) | `from` (or `w` with ready values), `fields`, `record`, `format` (json, csv, tsv), `to`: form (boxes by label), clip, or brain (back to the Brain) | ✍️ / 📋 | Decided (replaces fill) |
+| `send` | Presses the app's Send button (else return) and checks the box emptied | – | 📨 | Decided |
+| `keys` | Presses keys the user names (return, tab, escape, ⌘Z) | key list | 👍 | Now |
+| `go` | Goes to a **location**: an app, a tab, a box, nested (`["Chrome", {tab:"Wikipedia"}, {box:"search"}]`); or opens a link (`u`, or `from` a source holding one) | `to`, `u`, `from` | 🌍 | Decided (replaces focus and tab) |
+| `search` | Searches a site from the search sites list (Google by default) in a new tab | `q` or `from`, `in` | 🌍 | Decided |
+| `open` | Opens Finder's selected files, or "this" saved as a file, in an app | app | 🚀 | Now |
+| `copyfile` | Copies a file itself (Finder's selection, or one named in the front Finder window) | `from` or a name | 📋 | Decided |
+| `timer` | Set (in or at), cancel by name or all, stop a ringing one | time, label | ⏰ | Now |
+| `stop` | Stops listening | – | "Bye. 👋" | Now |
+| `read` | Lookup: reads a source back to the Brain (clipboard, selection, box, page, files) | `from` | (answers from it) | Now |
+| `history` | Lookup: searches past conversations | words | (answers from it) | Now |
+| (none) | "I can't do that" for anything not listed (D10) | – | one short line | Decided |
 
-### Sources (where text comes from)
+### Sources (`from`)
 
-| Source | Meaning | Status |
-| --- | --- | --- |
-| words | text the Brain writes (a reply, a message, the user's words with mishearings fixed) | Decided |
-| clipboard | text only, up to 20,000 characters; private items refused | Decided |
-| selection | the selected text, in a box or on a page | Decided |
-| box | all the text in the box with the cursor | Decided |
-| last answer | For "copy that", the Brain writes the useful part of its last answer itself ("Lima", not "The capital of Peru is Lima.") | Changed (Dave's review) |
-| page | the page's **main content** (no menus, header, footer, ads); "the whole page" gets everything; read only | Decided (main content: Dave's review) |
-| files | text of Finder's selected files | To decide: D9 |
-| an older answer | "what you said two answers ago" | To decide: D8 |
+| Source | Meaning |
+| --- | --- |
+| words (`w`) | text the Brain writes itself: a reply, a message, your words with mishearings fixed, the useful part of an earlier answer ("Lima", not "The capital of Peru is Lima.") |
+| clip | the clipboard's text (up to 20,000 characters; private items refused) |
+| selection | the selected text, in a box or on a page |
+| box | all the text in the box with the cursor |
+| page | the page's **main content** (no menus, header, footer, ads); "the whole page" gets everything |
+| files | the text of Finder's selected files |
+| several | a list (`["clip","files"]`): code reads each and gives them to the change, labelled |
 
-### Targets (where text goes)
+The Brain never re-reads its own copy: for "shorter" after a copy, it writes the new text from the conversation (Dave: the clipboard may have changed).
 
-| Target | Meaning | Status |
-| --- | --- | --- |
-| cursor | typed at the cursor, over any selection, through the input method, read back | Decided |
-| clipboard | copied | Decided |
-| selection | typed over the selected text (must be in a box) | Decided |
-| box | replaces all the text in the box | Decided |
-| end of box | added after the box's text ("add this to the end") | To decide: D6 |
-| voice | read out loud | To decide: D6 |
-| an app | opens the app, then types into its focused box | Decided |
-| file | saved as a file | To decide: D6 |
-| cells | a spreadsheet's cells | To decide: D6 |
-| then send / then enter | after typing; only when the words say so | Decided |
+### Targets (`to`)
+
+| Target | Meaning |
+| --- | --- |
+| cursor | typed at the cursor, over any selection, through the input method, read back |
+| clip | copied |
+| selection | typed over the selected text (must be in a box) |
+| box | replaces all the text in the box |
+| end | added after the box's text |
+| voice | read out loud |
+| form | `data` only: each field into the box with that label |
+| brain | `data` only: the records come back to the Brain |
+| several | a list: clipboard first, then typing, then voice (D12) |
+
+### Locations (for `go`, and for "paste it into Chrome")
+
+A location is a list from outside in: app, tab, box. Each part is a name, typed when the words say what it is (`{tab:"Wikipedia"}`, `{box:"search"}`), or a bare name when they don't ("Chrome"). Code finds a bare name by looking outward from where you are (this box, this window, this app's tabs, then open apps, then installed apps), then works back down the list. Tabs: every open browser's tabs, the front app first, then most recent; also `next`, `previous`, `first`, `last`, or a number. When code is in an app, it waits until the app is in front and a box has the cursor before the next step.
+
+**When a location isn't found, code tells the Brain what it did find** ("found Chrome; no tab called Wikipedia"), and the Brain answers or asks ("There's no Wikipedia tab. Want me to open Wikipedia?"). Your next words carry on with that context.
+
+### Search sites (Settings)
+
+A list of name and link pattern (`https://www.amazon.co.uk/s?k={q}`), one of them the default (Google). It ships with Google, Wikipedia, Amazon, eBay, YouTube, GitHub, Maps and DuckDuckGo, and you can add your own. An unknown site is never guessed: "I don't know how to search Zillow. You can add it in Settings." Links and searches open the Mac's own way (`NSWorkspace.open`) in the default browser.
 
 ### Decisions
 
-| # | Question | Recommendation |
-| --- | --- | --- |
-| D1 | Line breaks that go missing when typed (read-back shows it) | Fail: "I couldn't type the line breaks here." Never retype as one paragraph without saying. |
-| D2 | "Send" where the app has no Send button | Press return, then check the box emptied; "I didn't see it send." if not. |
-| D3 | "Send this" / "send it" with a draft in the box and no new words | Send the draft. Never type the words "send this". |
-| D4 | What Beluga says when a tool works | Only an emoji, shown on the notch, nothing spoken. Failures are spoken with the fixed line and show the error window. |
-| D5 | When to ask instead of act | Ask (one short question) only when a detail only the user knows is missing: who, what text, which box when there is none. Never ask what the clipboard or selection says: code reads it. |
-| D6 | Targets in v1 | cursor, clipboard, selection, box, an app, then send/enter. Add **end of box** and **voice** (cheap, asked for in tests). Leave **file** and **cells** for later. |
-| D7 | Can go and fill take a source ("search for what I copied", "fill this from my clipboard")? | Yes: every tool that takes text takes a source, and code reads it. Fill splits it with one small Brain call that sees the text and the labels. |
-| D8 | Older answers | No new source: "two answers ago" is a past-conversations lookup, then words. |
-| D9 | Files as a source | Yes, read only (Finder's selected text and PDF files, as "this" does today). |
-| D10 | Can't-do list in the prompt | Files (rename, move, delete), screenshots, formatting (bold), sending to a person, settings, buying, anything in a terminal except typing exact words. |
-| D11 | Terminal | Type only exact words the user spells out; never send, delete or run. |
-| D13 | Context decides ambiguous words (Dave's review) | "Copy buy milk" in Finder with a matching file copies the file; "copy the text …" or "copy the file …" settles it. The Brain decides from the Now line, which lists Finder's files. |
-| D12 | Several targets order | Clipboard first, then typing, then voice, so a failed write still leaves the text copied; the failure line says which part failed. |
+| # | Decision |
+| --- | --- |
+| D1 | A line break that goes missing when typed (the read-back shows it): fail, "I couldn't type the line breaks here." |
+| D2 | `send` with no Send button: press return, then check the box emptied; "I didn't see it send." if not. |
+| D3 | "Send it" with a draft in the box: `send` alone. Never type the words "send it". |
+| D4 | A tool that works: only an emoji on the notch, nothing spoken. |
+| D5 | Ask only when a detail only you know is missing (who, what text, which box). Never ask what the clipboard says. Later, a memory of your own details (email, phone) answers some of these. |
+| D6 | Targets in v1: cursor, clip, selection, box, end, voice, form, brain, an app. Files and spreadsheet cells later. |
+| D7 | Every tool that takes text also takes a source (`search` from clip, `go` from clip, `data` from clip). |
+| D8 | "What you said two answers ago": the Brain writes it from the conversation it sees; `history` only for older talk. |
+| D9 | Finder's selected files are a source (read only). With a file selected, "copy" copies the file; "copy the text of this" copies its text; "give me a summary of this" says it. |
+| D10 | Can't do: rename, move or delete files, screenshots, formatting, sending to someone other than the open chat (the window title in the Now line says whose chat is open), settings, buying. |
+| D11 | Terminal: type only exact words you spell out; never send, delete or run. |
+| D12 | Several targets: clipboard first, then typing, then voice. |
+| D13 | Context decides ambiguous words: "copy buy milk" in Finder with a matching file copies the file; "copy the text…" or "copy the file…" settles it. |
+| D14 | Translate: a box with the cursor means type it there; selected text that isn't in a box means read it out; "…and copy it" or "…on my clipboard" means copy. No language named means English. |
+| D15 | "Do that again" repeats the last tool line from the conversation. |
+| D16 | Failures: **location failures go back to the Brain** (so it can ask). Hard failures (empty clipboard, password box, typing not set up, private clipboard item) say their fixed line and show the error window. *(To confirm.)* |
 
 ## How a tool runs
 
