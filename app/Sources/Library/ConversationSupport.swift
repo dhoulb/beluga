@@ -20,19 +20,23 @@ public struct PauseTimings: Equatable {
     /// Brain alone decides, on the pause checks.)
     public static let automatic = PauseTimings(longSilence: nil)
 
-    /// Seconds between pause checks while the silence goes on: each check
-    /// after the first adds one `<pause>`.
-    public static let checkEvery = 2
-    /// At most this many pause checks per run of silence (the last at about
-    /// 8.4 s); new words start over. After that nothing is sent, but the
-    /// words and the turn stay open as long as it takes, and the hotkey
-    /// still sends. The Brain stays loaded (llama-server never sleeps unless
-    /// told to) and its prompt cache holds the words from the last check,
-    /// so a late "What do you think?" answers at once.
-    public static let maxChecks = 5
+    /// Seconds of silence at which the Brain is asked while words wait for
+    /// an answer: the micro pause, then backing off, then every minute, with
+    /// no end (Dave, 2026-12-14). New words start over.
+    public static func checkTimes(after count: Int) -> TimeInterval {
+        let start: [TimeInterval] = [0.4, 2, 5, 10, 20, 40]
+        return count < start.count ? start[count] : start.last! + Double(count - start.count + 1) * 60
+    }
+
+    /// The tag after the words: "<pause 0.4s>", "<pause 5s>". One tag, last,
+    /// so the words before it stay in the prompt cache.
+    public static func tag(seconds: TimeInterval) -> String {
+        let text = seconds < 1 ? String(format: "%.1f", seconds) : String(Int(seconds.rounded()))
+        return "<pause \(text)s>"
+    }
 
     /// The Settings description of "Respond automatically".
-    public static let respondDescription = "On each micro pause (0.4 s), the Brain decides whether you've finished: a question (\u{201C}What fruit has its seeds on the outside?\u{201D}) or a request (\u{201C}Tell me how to prepare an avocado\u{201D}). While you're quiet it checks again every 2 s, so take your time: it never cuts you off."
+    public static let respondDescription = "On each micro pause (0.4 s), the Brain decides whether you've finished: a question (\u{201C}What fruit has its seeds on the outside?\u{201D}) or a request (\u{201C}Tell me how to prepare an avocado\u{201D}). While you're quiet it checks again now and then, so take your time: it never cuts you off."
 }
 
 // MARK: - Pause Detector

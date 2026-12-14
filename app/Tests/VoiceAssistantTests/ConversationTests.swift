@@ -96,8 +96,9 @@ final class PauseDetectorTests: XCTestCase {
 
     func testAutomaticPauses() {
         XCTAssertNil(PauseTimings.automatic.longSilence, "Only the Brain ends a turn on a pause")
-        XCTAssertEqual(PauseTimings.checkEvery, 2)
-        XCTAssertEqual(PauseTimings.maxChecks, 5)
+        XCTAssertEqual((0..<8).map { PauseTimings.checkTimes(after: $0) }, [0.4, 2, 5, 10, 20, 40, 100, 160], "Backs off, then every minute, no end")
+        XCTAssertEqual(PauseTimings.tag(seconds: 0.4), "<pause 0.4s>")
+        XCTAssertEqual(PauseTimings.tag(seconds: 20), "<pause 20s>")
         XCTAssertEqual(ConversationMemory.memoryLabel(minutes: 0), "Off")
         XCTAssertEqual(ConversationMemory.memoryChoices.prefix(2), [0, 1])
     }
@@ -144,7 +145,7 @@ final class SentenceSplitterTests: XCTestCase {
 
 final class PromptTests: XCTestCase {
     func testBrainKnowsThePauseMarks() {
-        XCTAssertTrue(ToolPrompts.block.contains("<pause>"))
+        XCTAssertTrue(ToolPrompts.block.contains("<pause 5s>"))
         XCTAssertTrue(ToolPrompts.block.contains("never 🤔"))
     }
 }

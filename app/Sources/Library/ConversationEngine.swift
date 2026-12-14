@@ -727,22 +727,21 @@ public final class ConversationEngine {
         return messages
     }
 
-    /// On a pause, the Brain gets the words so far and "<pause>": one on the
-    /// first short pause and, with "Respond after pauses" on, one more every
-    /// 2 s while the silence goes on (Dave, 2026-12-14). Each check adds only
+    /// On a pause, the Brain gets the words so far and a tag with the
+    /// silence so far ("<pause 5s>", Dave 2026-12-14). Each check adds only
     /// a few tokens to cached text. It either waits (a line "… 👀": the emoji
     /// shows as a reaction and the turn goes on) or starts its answer, which
     /// ends the turn and is used as the answer if the words are the same.
     /// The history and the words are cached, so each check costs only the
     /// new tokens (measured 2026-12-14: decision in about 230 ms, better
     /// than the emotion model it replaced: 9 of 10 against 4 of 10).
-    private func checkPause(after seconds: Int = 0) {
+    private func checkPause(count: Int = 0) {
         dropDraft()
         guard config.checksPauses, let stack, dictation == nil,
               stack.listening == .mac || transcriptIsCurrent else { return }
         let words = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty else { return }
-        let marker = Array(repeating: "<pause>", count: 1 + seconds / PauseTimings.checkEvery).joined(separator: " ")
+        let marker = PauseTimings.tag(seconds: PauseTimings.checkTimes(after: count))
         let messages = Self.brainMessages(question: situationPrefix + words + " " + marker, history: memory.exchanges)
         let turnGeneration = generation
         let asked = Date()
@@ -760,7 +759,7 @@ public final class ConversationEngine {
                     latencyLog.log("Brain waits \(marker, privacy: .public) in \(Date().timeIntervalSince(asked), format: .fixed(precision: 2)) s")
                     if !emoji.isEmpty { self.onEmoji?(emoji, .reaction) }
                     self.dropDraft()
-                    self.scheduleNextCheck(after: seconds)
+                    self.scheduleNextCheck(after: count)
                 case .answer:
                     self.trace("💭 Brain answers \(marker) in \(Self.seconds(since: asked))")
                     latencyLog.log("Brain answers \(marker, privacy: .public) in \(Date().timeIntervalSince(asked), format: .fixed(precision: 2)) s")
@@ -772,18 +771,20 @@ public final class ConversationEngine {
         draft = check
     }
 
-    /// The Brain waited: asks again after 2 more seconds of silence, with
-    /// one more `<pause>`, until the Brain answers, new words come (a new
-    /// micro pause starts over), or `maxChecks` checks were made.
-    private func scheduleNextCheck(after seconds: Int) {
+    /// The Brain waited: asks again at the next of `PauseTimings.checkTimes`
+    /// (2, 5, 10, 20, 40 s of silence, then every minute), with no end. The
+    /// Brain stays loaded (llama-server never sleeps unless told to) and the
+    /// last check left the words in its prompt cache, so a late "What do you
+    /// think?" answers at once. New words start over on their micro pause.
+    private func scheduleNextCheck(after count: Int) {
         nextPauseCheck?.cancel()
-        let next = seconds + PauseTimings.checkEvery
-        guard next / PauseTimings.checkEvery < PauseTimings.maxChecks, let pauseAt else { return }
-        let delay = max(0, pauseAt.addingTimeInterval(TimeInterval(next)).timeIntervalSinceNow)
+        guard let pauseAt else { return }
+        let next = count + 1
+        let delay = max(0, pauseAt.addingTimeInterval(PauseTimings.checkTimes(after: next) - config.effectiveTimings.shortPause).timeIntervalSinceNow)
         let turnGeneration = generation
         let work = DispatchWorkItem { [weak self] in
             guard let self, self.generation == turnGeneration, self.phase == .listening, self.isPaused else { return }
-            self.checkPause(after: next)
+            self.checkPause(count: next)
         }
         nextPauseCheck = work
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
