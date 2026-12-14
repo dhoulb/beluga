@@ -385,6 +385,40 @@ public final class ConversationEngine {
     }
 
     /// Speaks a fixed line in Beluga's voice (a demo announcement).
+    /// The turn that set a timer and up to two before it (memory only holds
+    /// the last few minutes), for the Brain's line when it rings.
+    static func timerContext(question: String, history: [ConversationMemory.Exchange]) -> String {
+        var lines = history.suffix(2).flatMap { ["User: \($0.user)", "Beluga: \($0.assistant)"] }
+        lines.append("User: \(question)")
+        return lines.joined(separator: "\n")
+    }
+
+    /// The question for the Brain when a timer rings.
+    static func ringQuestion(_ item: TimerItem) -> String {
+        let set = item.context.map { "It was set in this conversation:\n\($0)\n" } ?? ""
+        return "(Beluga's \(item.kind.rawValue) \"\(item.label)\" just went off. \(set)Say one short spoken line that fits, like what to do now. No JSON line.)"
+    }
+
+    /// A timer rang: the Brain says one short line that fits the turn that
+    /// set it ("Pasta's done, drain it now."), over the ringing sound. Only
+    /// when no conversation runs; the ringing goes on until stopped. If the
+    /// line asks something, Beluga does not listen (yet): the user answers
+    /// with the hotkey or the wake word.
+    public func announceTimer(_ item: TimerItem) async {
+        let ready = await MainActor.run { self.phase == .idle }
+        guard ready, let stack = try? await stackProvider() else { return }
+        let system = await MainActor.run { self.configProvider().mainPrompt }
+        let reply = try? await stack.client.chat(model: stack.brain,
+                                                 messages: [["role": "user", "content": Self.ringQuestion(item)]],
+                                                 system: system)
+        var parser = BrainStreamParser()
+        _ = parser.append(reply ?? "")
+        _ = parser.finish()
+        let line = parser.spokenText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !line.isEmpty else { return }
+        try? await say(line)
+    }
+
     public func say(_ text: String) async throws {
         let ready = await MainActor.run { self.phase == .idle }
         guard ready else { return }
@@ -1340,7 +1374,9 @@ extension ConversationEngine {
             }
             guard let date else { return ("Sorry, I couldn't work out the time.", nil) }
             let label = call.label.trimmingCharacters(in: .whitespacesAndNewlines)
-            let request = TimerRequest(kind: TimerCommands.kind(of: question), label: label.isEmpty ? "Timer" : label, fireDate: date)
+            let context = await MainActor.run { Self.timerContext(question: question, history: self.memory.exchanges) }
+            let request = TimerRequest(kind: TimerCommands.kind(of: question), label: label.isEmpty ? "Timer" : label,
+                                       fireDate: date, context: context)
             await MainActor.run {
                 self.timers?.add(request)
                 self.onEmoji?(OverlayEmoji.timer, .reaction)

@@ -124,6 +124,16 @@ public class VoiceAssistantModel: ObservableObject {
         demo.play(item)
     }
 
+    /// When a timer rings, the Brain says a line that fits why it was set
+    /// (Dave, 2026-12-14). The app calls this at launch; tests do not.
+    public func announceTimersWhenTheyRing() {
+        timers.onRing = { [weak self] item in
+            guard let self, !self.demo.isPlaying else { return }
+            let engine = self.conversation
+            Task { await engine.announceTimer(item) }
+        }
+    }
+
     /// The conversation (created on first use, so tests never touch audio).
     public private(set) lazy var conversation: ConversationEngine = makeConversation()
 

@@ -149,4 +149,25 @@ final class TimerTests: XCTestCase {
         XCTAssertNotNil(ToolRunner.validate(ToolCall(tool: .timer, seconds: 300), transcript: "remind me after lunch", app: nil))
         XCTAssertNil(ToolRunner.validate(ToolCall(tool: .timer, seconds: 300), transcript: "tell me a joke", app: nil))
     }
+
+    func testRingingTimerKeepsItsConversation() {
+        let store = TimerStore(file: nil)
+        var rang: [TimerItem] = []
+        store.onRing = { rang.append($0) }
+        let now = Date()
+        store.add(TimerRequest(kind: .timer, label: "Pasta", fireDate: now.addingTimeInterval(60), context: "User: pasta timer for 10 minutes"))
+        store.tick(now: now.addingTimeInterval(61))
+        XCTAssertEqual(rang.map(\.label), ["Pasta"])
+        XCTAssertEqual(rang.first?.context, "User: pasta timer for 10 minutes")
+        let question = ConversationEngine.ringQuestion(rang[0])
+        XCTAssertTrue(question.contains("\"Pasta\" just went off"))
+        XCTAssertTrue(question.contains("pasta timer for 10 minutes"))
+    }
+
+    func testTimerContextKeepsTwoTurnsBefore() {
+        let history = [ConversationMemory.Exchange(user: "a", assistant: "A"), ConversationMemory.Exchange(user: "b", assistant: "B"),
+                       ConversationMemory.Exchange(user: "c", assistant: "C")]
+        XCTAssertEqual(ConversationEngine.timerContext(question: "timer", history: history),
+                       "User: b\nBeluga: B\nUser: c\nBeluga: C\nUser: timer")
+    }
 }

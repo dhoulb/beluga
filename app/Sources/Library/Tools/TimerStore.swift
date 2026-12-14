@@ -8,12 +8,16 @@ public struct TimerItem: Codable, Equatable, Identifiable {
     public var kind: TimerKind
     public var label: String
     public var fireDate: Date
+    /// The turns that set it (Dave, 2026-12-14): when it rings, the Brain
+    /// gets them and says a line that fits. Optional, so older files load.
+    public var context: String?
 
-    public init(id: UUID = UUID(), kind: TimerKind, label: String, fireDate: Date) {
+    public init(id: UUID = UUID(), kind: TimerKind, label: String, fireDate: Date, context: String? = nil) {
         self.id = id
         self.kind = kind
         self.label = label
         self.fireDate = fireDate
+        self.context = context
     }
 
     /// "Doctor's appointment (4 min)".
@@ -34,6 +38,8 @@ public final class TimerStore: ObservableObject {
     @Published public private(set) var ringing: [TimerItem] = []
     /// When a timer was last added, so the notch can show it in full for a moment.
     @Published public private(set) var lastAdded: Date?
+    /// A timer started ringing (the app has the Brain say a line).
+    public var onRing: ((TimerItem) -> Void)?
 
     /// A timer that rang while Beluga was quit still rings at launch if it is
     /// this recent; older ones are dropped.
@@ -72,11 +78,12 @@ public final class TimerStore: ObservableObject {
         items.removeAll { $0.fireDate <= now }
         ringing.append(contentsOf: due)
         save()
+        due.forEach { onRing?($0) }
     }
 
     @discardableResult
     public func add(_ request: TimerRequest, now: Date = Date()) -> TimerItem {
-        let item = TimerItem(kind: request.kind, label: request.label, fireDate: request.fireDate)
+        let item = TimerItem(kind: request.kind, label: request.label, fireDate: request.fireDate, context: request.context)
         items.append(item)
         items.sort { $0.fireDate < $1.fireDate }
         lastAdded = now

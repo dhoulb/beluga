@@ -60,6 +60,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         notchOverlay = NotchOverlayController(model: model)
         timerOverlay = TimerOverlayController(timers: model.timers)
         model.timers.start()
+        model.announceTimersWhenTheyRing()
         let args = ProcessInfo.processInfo.arguments
         if let index = args.firstIndex(of: "--talk-test"), index + 1 < args.count {
             // One real turn: listen for 7 s (play speech at the Mac meanwhile),

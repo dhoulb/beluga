@@ -22,11 +22,14 @@ public struct TimerRequest: Equatable {
     public var kind: TimerKind
     public var label: String
     public var fireDate: Date
+    /// The conversation that set it, for the Brain's line when it rings.
+    public var context: String?
 
-    public init(kind: TimerKind, label: String, fireDate: Date) {
+    public init(kind: TimerKind, label: String, fireDate: Date, context: String? = nil) {
         self.kind = kind
         self.label = label
         self.fireDate = fireDate
+        self.context = context
     }
 }
 
