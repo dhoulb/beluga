@@ -488,6 +488,7 @@ struct ReplyJSON {
     private var inString = false
     private var toolText = ""
     private var waitText = ""
+    private var stringClosed = false
 
     /// A tool object that never closed, for the error log.
     var openTool: String? { place == .inTool ? toolText : nil }
@@ -517,9 +518,12 @@ struct ReplyJSON {
                 if depth == 0 { place = .afterValue }
             }
         case .inSay:
-            if let text = decode(char, closing: { self.place = .afterValue }) { return .said(text) }
+            let text = decode(char)
+            if stringClosed { place = .afterValue }
+            if let text { return .said(text) }
         case .inWait:
-            if let text = decode(char, closing: { self.place = .afterValue }) { waitText += text }
+            if let text = decode(char) { waitText += text }
+            if stringClosed { place = .afterValue }
             if place == .afterValue { return .wait(PauseWords.sanitizeEmoji(waitText)) }
         case .inTool:
             toolText.append(char)
@@ -555,8 +559,9 @@ struct ReplyJSON {
     }
 
     /// One character of a JSON string: the decoded text, or nil (inside an
-    /// escape, or the closing quote, which calls `closing`).
-    private mutating func decode(_ char: Character, closing: () -> Void) -> String? {
+    /// escape, or the closing quote, which sets `stringClosed`).
+    private mutating func decode(_ char: Character) -> String? {
+        stringClosed = false
         if var hex = unicode {
             hex.append(char)
             guard hex.count == 4 else { unicode = hex; return nil }
@@ -580,7 +585,7 @@ struct ReplyJSON {
             }
         }
         if char == "\\" { escaped = true; return nil }
-        if char == "\"" { closing(); return nil }
+        if char == "\"" { stringClosed = true; return nil }
         return String(char)
     }
 }

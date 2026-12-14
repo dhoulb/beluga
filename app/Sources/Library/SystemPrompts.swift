@@ -128,7 +128,7 @@ public enum ToolPrompts {
     field ::= """ [a-z]+ "":" sp value
     value ::= string | number | "true" | "false" | "[" sp ( string ( "," sp string )* )? sp "]"
     string ::= """ char* """
-    char ::= [^"\ -] | "\" ( ["\/bfnrt] | "u" [0-9a-fA-F] [0-9a-fA-F] [0-9a-fA-F] [0-9a-fA-F] )
+    char ::= [^"\\\x7F\x00-\x1F] | "\" ( ["\/bfnrt] | "u" [0-9a-fA-F] [0-9a-fA-F] [0-9a-fA-F] [0-9a-fA-F] )
     number ::= "-"? [0-9]+ ( "." [0-9]+ )?
     sp ::= " "?
     """#
