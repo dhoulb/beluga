@@ -172,3 +172,11 @@ Beluga can act, not only talk. Code finds the common commands with plain phrase 
 | One Beluga window with Settings, Models, History and Learn tabs; the menu items open their tab | Built | Not yet checked on a Mac |
 | Learn tab: each feature with an example line and "Demo it!"; "Demo all" (Stop while playing) | Built | Beluga announces each demo, a second voice of the other gender says the line, Beluga hears it with its real listening model and answers live with your settings. Demo turns stay out of History; demo timers are removed. Not yet checked on a Mac |
 
+## Lookups and long text
+
+| Feature | Status | Notes |
+| --- | --- | --- |
+| History search: "What was I saying about blueberries?" | Built | Code searches History (500 turns) and the Brain answers from the hits; the Brain can also search with a `find` line. 🧠 shows while it looks. Not yet checked on a Mac |
+| Long text as cards (blobs): the Brain sees a one-line card and reads only slices (search words, start, end) | Built (clipboard) | A long clipboard becomes a card when you mention the clipboard. Files, selections and pages come with "this". History chips not built yet |
+| "Read me all of it" straight to the voice; chunked summary of very long text | Planned | |
+

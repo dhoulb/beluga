@@ -8,6 +8,10 @@ import Foundation
 public struct ToolCall: Equatable {
     public enum Tool: String {
         case copy, type, keys, stop, emoji, timer
+        /// Lookups: code runs them and the Brain carries on with the results.
+        case find, read
+
+        public var isLookup: Bool { self == .find || self == .read }
     }
 
     public var tool: Tool
@@ -25,6 +29,12 @@ public struct ToolCall: Equatable {
     public var seconds: Double?
     public var at: String
     public var label: String
+    /// Lookups: search words ("q"), a blob number ("b"), a part ("p":
+    /// "start" or "end") and a line count ("n").
+    public var query = ""
+    public var blob: Int?
+    public var part = ""
+    public var count: Int?
 
     public init(tool: Tool, source: TextSource = .turn, command: String = "", change: String = "", keys: [String] = [], emoji: String = "",
                 seconds: Double? = nil, at: String = "", label: String = "") {
@@ -63,7 +73,7 @@ public struct ToolCall: Equatable {
         var at = (object["at"] as? String) ?? ""
         if seconds == nil, at.isEmpty, let clock = object["in"] as? String, clock.contains(":") { at = clock }
         if seconds != nil, seconds! <= 0 { seconds = nil }
-        return ToolCall(
+        var call = ToolCall(
             tool: tool,
             source: source,
             command: ((object["c"] ?? object["command"]) as? String) ?? "",
@@ -74,6 +84,23 @@ public struct ToolCall: Equatable {
             at: at,
             label: ((object["l"] ?? object["label"]) as? String) ?? ""
         )
+        call.query = ((object["q"] ?? object["query"]) as? String) ?? ""
+        call.blob = (object["b"] as? NSNumber)?.intValue ?? (object["b"] as? String).flatMap { Int($0.trimmingCharacters(in: CharacterSet(charactersIn: "# "))) }
+        call.part = ((object["p"] ?? object["part"]) as? String)?.lowercased() ?? ""
+        call.count = (object["n"] as? NSNumber)?.intValue
+        return call
+    }
+
+    /// The lookup as a tool line, for the conversation sent back to the Brain.
+    public var lookupLine: String {
+        var object: [String: Any] = ["t": tool.rawValue]
+        if !query.isEmpty { object["q"] = query }
+        if let blob { object["b"] = blob }
+        if !part.isEmpty { object["p"] = part }
+        if let count { object["n"] = count }
+        guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]),
+              let line = String(data: data, encoding: .utf8) else { return "{\"t\":\"\(tool.rawValue)\"}" }
+        return line
     }
 }
 

@@ -194,6 +194,12 @@ public final class ConversationEngine {
     public var lastAnswerProvider: (() -> String?)?
     /// Timers, alarms and reminders (owned by the model, so they outlive a conversation).
     public var timers: TimerStore?
+    /// Past turns, newest first, for history search.
+    public var historyProvider: (() -> [HistoryEntry])?
+    /// Long text held by code; the Brain sees only cards (see `BlobStore`).
+    private var blobs = BlobStore()
+    /// The most lookups (find, read) in one answer.
+    static let maxLookups = 3
 
     public init(configProvider: @escaping () -> ConversationConfig, stackProvider: @escaping () async throws -> ModelStack) {
         self.configProvider = configProvider
@@ -957,8 +963,13 @@ extension ConversationEngine {
 
         switch plan {
         case .answer(let hint):
-            // The tools are in the cached system prompt: nothing is added here.
+            // The tools are in the cached system prompt: nothing is added here,
+            // except a card for long clipboard text the user talks about.
             _ = hint
+            if let card = await clipboardCard(for: question) {
+                draft = nil
+                brainQuestion = question + "\n(Text card: " + card + ")"
+            }
         case .timer(let command):
             draft = nil
             (brainQuestion, historyNote) = await runTimerCommand(command)
@@ -966,6 +977,13 @@ extension ConversationEngine {
             draft = nil
             await MainActor.run { self.timers?.dismissRinging() }
             brainQuestion = ToolRunner.note("stopped the ringing timer")
+        case .recall(let query):
+            draft = nil
+            await MainActor.run { self.onEmoji?(OverlayEmoji.lookup, .thinking) }
+            var find = ToolCall(tool: .find)
+            find.query = query
+            let found = await lookup(find)
+            brainQuestion = question + "\n\n" + found
         case .note(let kind, let text):
             draft = nil
             // "Take a note" writes into the focused text field if there is one.
@@ -1004,9 +1022,11 @@ extension ConversationEngine {
         } else {
             checkText = question
         }
-        let messages = Self.brainMessages(question: brainQuestion, history: history)
-        let pieces = draft?.stream ?? stack.client.streamChat(model: stack.brain, messages: messages, system: system)
+        var messages = Self.brainMessages(question: brainQuestion, history: history)
+        var pieces = draft?.stream ?? stack.client.streamChat(model: stack.brain, messages: messages, system: system)
         var parser = BrainStreamParser()
+        var lookups = 0
+        var spokenBefore = ""
         var call: ToolCall?
         var badTool = false
         let mayUseTools: Bool
@@ -1040,14 +1060,32 @@ extension ConversationEngine {
         }
 
         do {
-            for try await piece in pieces {
+            while true {
+                for try await piece in pieces {
+                    if Task.isCancelled { return }
+                    await handle(parser.append(piece))
+                }
+                await handle(parser.finish())
                 if Task.isCancelled { return }
-                await handle(parser.append(piece))
+                // A lookup: code runs it, then the Brain carries on with the
+                // results at the end of the same cached conversation.
+                guard let lookupCall = call, lookupCall.tool.isLookup else { break }
+                call = nil
+                guard lookups < Self.maxLookups else { break }
+                lookups += 1
+                await MainActor.run { self.onEmoji?(OverlayEmoji.lookup, .thinking) }
+                let found = await lookup(lookupCall)
+                latencyLog.log("Lookup \(lookupCall.tool.rawValue, privacy: .public): \(found.count) characters")
+                spokenBefore += parser.spokenText.isEmpty ? "" : parser.spokenText + " "
+                messages.append(["role": "assistant", "content": lookupCall.lookupLine])
+                messages.append(["role": "user", "content": found + "\n(Now answer: " + question + ")"])
+                pieces = stack.client.streamChat(model: stack.brain, messages: messages, system: system)
+                parser = BrainStreamParser()
+                badTool = false
             }
-            await handle(parser.finish())
-            if Task.isCancelled { return }
+            if call?.tool.isLookup == true { call = nil }
 
-            var spoken = parser.spokenText.trimmingCharacters(in: .whitespacesAndNewlines)
+            var spoken = (spokenBefore + parser.spokenText).trimmingCharacters(in: .whitespacesAndNewlines)
             // The Brain wrote "---" and text but skipped the tool line:
             // code infers the tool from the user's words, so "Copied." is true.
             if call == nil, mayUseTools, let inferred = ToolRunner.inferredCall(body: parser.bodyText, transcript: checkText),
@@ -1106,6 +1144,42 @@ extension ConversationEngine {
                 guard self.generation == turnGeneration else { return }
                 self.fail(error)
             }
+        }
+    }
+
+    // MARK: - Lookups
+
+    /// Runs a lookup: a history search, or a slice of a text card. Returns
+    /// the results for the Brain, kept short.
+    private func lookup(_ call: ToolCall) async -> String {
+        switch call.tool {
+        case .find:
+            let entries = await MainActor.run { self.historyProvider?() ?? [] }
+            let found = HistorySearch.results(for: call.query, in: entries)
+            return found.isEmpty ? "(Nothing in past conversations about \"\(call.query)\".)" : "Past conversations:\n" + found
+        case .read:
+            let blob = await MainActor.run { () -> BlobStore.Blob? in
+                if let number = call.blob { return self.blobs.blob(number) }
+                return self.blobs.blobs.last
+            }
+            guard let blob else { return "(There is no text card like that.)" }
+            return "From #\(blob.number):\n" + BlobStore.slice(blob.text, query: call.query, part: call.part, count: call.count)
+        default:
+            return ""
+        }
+    }
+
+    /// When the user talks about the clipboard and it holds long text, the
+    /// text becomes a card (see `BlobStore`) and the Brain gets only the card.
+    private func clipboardCard(for question: String) async -> String? {
+        let words = Set(spokenWords(question))
+        guard !words.isDisjoint(with: ["clipboard", "copied", "pasted"]) else { return nil }
+        let tools = self.tools
+        guard case .text(let text) = await MainActor.run(body: { tools.clipboard.readText() }),
+              text.count > BlobStore.threshold else { return nil }
+        return await MainActor.run { () -> String? in
+            let number = self.blobs.add(text, source: "clipboard")
+            return self.blobs.blob(number).map(BlobStore.card)
         }
     }
 
@@ -1191,7 +1265,7 @@ extension ConversationEngine {
                               stack: ModelStack) async -> (line: String?, note: String?) {
         let tools = self.tools
         switch call.tool {
-        case .emoji:
+        case .emoji, .find, .read:
             return (nil, nil)
         case .timer:
             let now = Date()

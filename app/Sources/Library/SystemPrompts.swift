@@ -128,6 +128,7 @@ public enum ToolPrompts {
     public static let block = """
     Tools: only when the user asks you to act now, start with one line of JSON, then one short spoken line.
     {"t":"copy|type|keys|stop|emoji|timer","s":"turn|last|clip|none","c":"user's exact command words","x":"change to make, or empty","k":["return"],"e":"emoji","in":seconds,"at":"HH:MM","l":"short label"}
+    Lookups, write only the JSON line, then you get the results and answer: {"t":"find","q":"words"} searches past conversations (for "what did I say about…"). {"t":"read","b":1,"q":"words"} reads the lines about those words in text card #1; "p":"start" or "end" with "n" lines reads a part. Read a card only if the answer needs its content.
     s: turn = the user's words, last = your last answer, clip = the clipboard, none = text you write. For copy or type with s none or a change, after the spoken line write a line --- then the text. timer: "in" seconds or "at" "HH:MM" (pick a sensible time for vague words like "after lunch"), with "l". Never say you did something without the JSON line. Otherwise answer normally, with no JSON.
     Examples:
     "write a thank you note to Ana and copy it" →
@@ -177,4 +178,6 @@ extension OverlayEmoji {
     public static let done = "✅"
     /// A timer, alarm or reminder was set.
     public static let timer = "⏰"
+    /// The Brain is looking something up (history search, reading a card).
+    public static let lookup = "🧠"
 }

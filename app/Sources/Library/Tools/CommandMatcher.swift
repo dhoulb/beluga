@@ -175,6 +175,28 @@ public enum CommandMatcher {
         return cleanUpBacks.contains { Array(words.prefix(spokenWords($0).count)) == spokenWords($0) }
     }
 
+    /// Openings that ask about an earlier conversation; the words after them
+    /// are what to search for.
+    static let recallStarts = [
+        "what was i saying about", "what was i just saying about", "what did i say about", "what did i just say about",
+        "what did we say about", "what were we saying about", "what were we talking about", "what did i tell you about",
+        "remind me what i said about", "what did you say about", "what was that about",
+    ]
+
+    /// The search words of "what was I saying about blueberries?", or nil.
+    public static func recallQuery(in text: String) -> String? {
+        let words = spokenWords(text)
+        let rest = Array(words.dropFirst(leadingSkip(words, names: ["beluga"])))
+        for phrase in recallStarts {
+            let target = spokenWords(phrase)
+            if let index = find(target, in: rest), index <= 2 {
+                let query = rest.dropFirst(index + target.count).filter { !["earlier", "before", "again"].contains($0) }
+                if !query.isEmpty { return query.joined(separator: " ") }
+            }
+        }
+        return nil
+    }
+
     /// Phrases that stop listening when they are the whole turn, or end it.
     static let stops = [
         "stop listening", "end listening", "you can stop listening", "that's all thanks",

@@ -20,6 +20,9 @@ public enum TurnPlan: Equatable {
     case timer(TimerCommand)
     /// "Stop" while a timer rings.
     case dismissTimers
+    /// "What was I saying about blueberries?": code searches History and the
+    /// Brain answers from the hits.
+    case recall(query: String)
 
     /// A note, unless it opens with an instruction ("copy this in all caps:
     /// …"): then the Brain makes the text, with the tool hint.
@@ -55,6 +58,7 @@ public enum TurnPlan: Equatable {
         case .none:
             // An answer to Beluga's question ("At 6 pm" after "What time?")
             // goes to the Brain, which knows what it answers.
+            if let query = CommandMatcher.recallQuery(in: text) { return .recall(query: query) }
             if !answering, let command = TimerCommands.parse(text, now: now) { return .timer(command) }
             return .answer(hint: CommandMatcher.mentionsTool(text))
         }
@@ -128,6 +132,9 @@ public final class ToolRunner {
             return call
         case .timer:
             return TimerCommands.mentionsTimer(transcript) ? call : nil
+        case .find, .read:
+            // Read only: they change nothing.
+            return call
         case .stop:
             let text = spokenWords(transcript).joined(separator: " ")
             // The Brain decides from the context ("turn off the lights" is not

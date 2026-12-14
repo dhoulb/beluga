@@ -408,6 +408,9 @@ public class VoiceAssistantModel: ObservableObject {
             self?.history.setAnswer(answer)
         }
         engine.timers = timers
+        engine.historyProvider = { [weak self] in
+            self?.history.entries ?? []
+        }
         engine.lastAnswerProvider = { [weak self] in
             self?.history.lastSpokenAnswer
         }
