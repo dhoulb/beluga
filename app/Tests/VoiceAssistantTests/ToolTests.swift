@@ -426,7 +426,7 @@ final class ToolRunnerTests: XCTestCase {
     }
 }
 
-extension ToolTests {
+extension ToolRunnerTests {
     func testOnlyKeysAreChecked() {
         XCTAssertNotNil(ToolRunner.validate(ToolCall(tool: .copy, source: .clip), app: nil))
         XCTAssertNotNil(ToolRunner.validate(ToolCall(tool: .stop), app: nil))

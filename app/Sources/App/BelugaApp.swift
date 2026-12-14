@@ -86,6 +86,29 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             }
             return
         }
+        if let index = args.firstIndex(of: "--demo-test"), index + 1 < args.count {
+            // Plays Learn demos out loud (one id, a comma list, or "all"),
+            // like pressing "Demo it!", then quits. Writes what Beluga heard.
+            let output = URL(fileURLWithPath: args[index + 1])
+            let which = index + 2 < args.count ? args[index + 2] : "all"
+            Task { @MainActor in
+                await model.modelSetup.refresh()
+                let items: [DemoItem?] = which == "all" ? [nil]
+                    : which.split(separator: ",").compactMap { id in DemoScript.items.first { $0.id == id } }
+                var report = ""
+                for item in items {
+                    model.playDemo(item)
+                    for _ in 0..<1200 where model.demo.isPlaying {
+                        try? await Task.sleep(nanoseconds: 250_000_000)
+                    }
+                    report += "\(item?.id ?? "all"): \(model.demo.errorText ?? "no error")\n"
+                }
+                try? report.write(to: output, atomically: true, encoding: .utf8)
+                model.modelSetup.shutdown()
+                NSApp.terminate(nil)
+            }
+            return
+        }
         if let index = args.firstIndex(of: "--wake-test"), index + 1 < args.count {
             // Listens for the wake word (without changing the setting), lets
             // one conversation run, then quits. Timings go to the latency log.

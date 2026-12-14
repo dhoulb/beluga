@@ -146,8 +146,8 @@ final class TimerTests: XCTestCase {
 
     func testBrainTimerTool() {
         XCTAssertEqual(ToolCall.parse(#"{"t":"timer","in":300,"l":"Tea"}"#), ToolCall(tool: .timer, seconds: 300, label: "Tea"))
-        XCTAssertNotNil(ToolRunner.validate(ToolCall(tool: .timer, seconds: 300), transcript: "remind me after lunch", app: nil))
-        XCTAssertNil(ToolRunner.validate(ToolCall(tool: .timer, seconds: 300), transcript: "tell me a joke", app: nil))
+        // Only keys are checked against the words now (284bd01).
+        XCTAssertNotNil(ToolRunner.validate(ToolCall(tool: .timer, seconds: 300), app: nil))
     }
 
     func testRingingTimerKeepsItsConversation() {
