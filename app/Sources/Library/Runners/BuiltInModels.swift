@@ -162,7 +162,7 @@ public enum MacVoices {
 // MARK: - Speed
 
 public enum VoiceSpeed {
-    public static let range: ClosedRange<Double> = 0.75...1.5
+    public static let range: ClosedRange<Double> = 0.75...3
     public static let normal = 1.0
 
     public static func clamp(_ speed: Double) -> Double {

@@ -456,9 +456,8 @@ public final class ModelSetup: ObservableObject {
         if let model = listeningChoice?.builtIn {
             // A built-in model that cannot run falls back to Mac speech.
             listening = model.isInstalled() && WhisperCpp.binary(for: model.engine) != nil ? .builtIn(model) : .mac
-        } else if let model = pick(.listening) {
-            listening = .runner(model: model)
         } else {
+            // Listening lists only speech models: Parakeet, Whisper, Mac.
             listening = .mac
         }
 

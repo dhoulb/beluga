@@ -46,8 +46,6 @@ public struct ConversationConfig {
     /// With the wake word and "Respond after pauses" Off, this much silence
     /// ends a turn, so a wake word conversation always ends turns by itself:
     /// 2 s alone, 4 s as a backup to the Brain's pause checks.
-    public static let wakeWordSilence: TimeInterval = 2
-    public static let wakeWordBackupSilence: TimeInterval = 4
 
     public init(mode: ListeningMode, detectEndOfTurn: Bool, mainPrompt: String,
                 timings: PauseTimings, keepListening: Bool = true, wakeWord: String = WakeWord.defaultWord,
@@ -62,21 +60,20 @@ public struct ConversationConfig {
         self.memoryMinutes = memoryMinutes
     }
 
-    /// The pause timings in use: a wake word conversation with "Respond
-    /// after pauses" Off and no pause checks ends turns after
-    /// `wakeWordSilence`.
-    public var effectiveTimings: PauseTimings {
-        if startedByWakeWord || answeringQuestion, timings.longSilence == nil {
-            return PauseTimings(shortPause: timings.shortPause,
-                                longSilence: detectEndOfTurn ? Self.wakeWordBackupSilence : Self.wakeWordSilence)
-        }
-        return timings
+    /// The pause timings in use. Nothing ends a turn by silence alone
+    /// (Dave, 2026-12-14); a note sets its own end (`setNoteSilence`).
+    public var effectiveTimings: PauseTimings { timings }
+
+    /// True when the Brain is asked on pauses: "Respond automatically", and
+    /// always in hands-free turns (wake word, answering Beluga's question),
+    /// which have no hotkey press to end them.
+    public var checksPauses: Bool {
+        detectEndOfTurn || startedByWakeWord || answeringQuestion
     }
 
-    /// True when something other than the hotkey can end a turn: the
-    /// Brain's pause checks or a long pause.
+    /// True when something other than the hotkey can end a turn.
     public var endsTurnsAutomatically: Bool {
-        detectEndOfTurn || effectiveTimings.longSilence != nil
+        checksPauses || effectiveTimings.longSilence != nil
     }
 
     /// True if Beluga listens again after an answer ("Keep listening"), in
@@ -741,11 +738,11 @@ public final class ConversationEngine {
     /// than the emotion model it replaced: 9 of 10 against 4 of 10).
     private func checkPause(after seconds: Int = 0) {
         dropDraft()
-        guard config.detectEndOfTurn, let stack, dictation == nil,
+        guard config.checksPauses, let stack, dictation == nil,
               stack.listening == .mac || transcriptIsCurrent else { return }
         let words = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty else { return }
-        let marker = Array(repeating: "<pause>", count: 1 + seconds / Self.pauseCheckEvery).joined(separator: " ")
+        let marker = Array(repeating: "<pause>", count: 1 + seconds / PauseTimings.checkEvery).joined(separator: " ")
         let messages = Self.brainMessages(question: situationPrefix + words + " " + marker, history: memory.exchanges)
         let turnGeneration = generation
         let asked = Date()
@@ -775,12 +772,13 @@ public final class ConversationEngine {
         draft = check
     }
 
-    /// With "Respond after pauses" on, asks again every 2 s while the silence
-    /// goes on, until its seconds end the turn anyway.
+    /// The Brain waited: asks again after 2 more seconds of silence, with
+    /// one more `<pause>`, until the Brain answers, new words come (a new
+    /// micro pause starts over), or `maxChecks` checks were made.
     private func scheduleNextCheck(after seconds: Int) {
         nextPauseCheck?.cancel()
-        let next = seconds + Self.pauseCheckEvery
-        guard let limit = config.timings.longSilence, TimeInterval(next) < limit, let pauseAt else { return }
+        let next = seconds + PauseTimings.checkEvery
+        guard next / PauseTimings.checkEvery < PauseTimings.maxChecks, let pauseAt else { return }
         let delay = max(0, pauseAt.addingTimeInterval(TimeInterval(next)).timeIntervalSinceNow)
         let turnGeneration = generation
         let work = DispatchWorkItem { [weak self] in
@@ -790,9 +788,6 @@ public final class ConversationEngine {
         nextPauseCheck = work
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
-
-    /// Seconds between pause checks while the silence goes on.
-    static let pauseCheckEvery = 2
 
     /// With a listening model (no live transcript): on a short pause,
     /// transcribe the turn so far, then ask the Brain (`checkPause`).

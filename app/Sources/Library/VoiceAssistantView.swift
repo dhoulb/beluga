@@ -13,86 +13,68 @@ struct SettingsView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            // Every description sits below its box, as a footer (Dave,
+            // 2026-12-14: one place for all of them, outside the field).
             Form {
-                Section("Listening") {
-                    Picker("Listening mode", selection: $model.listeningMode) {
+                Section {
+                    Picker("Hotkey mode", selection: $model.listeningMode) {
                         Text("Toggle").tag(ListeningMode.toggle)
                         Text("Push to talk").tag(ListeningMode.pushToTalk)
                     }
                     .pickerStyle(.radioGroup)
-                    Text(model.listeningMode == .toggle
-                         ? "Press the hotkey to start, press again to send."
-                         : "Hold the hotkey while you speak, release to send.")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                    HotKeyRecorder(model: model)
-
-                    Toggle(isOn: $model.detectEndOfTurn) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Respond automatically")
-                            Text("On each pause the Brain decides if you've finished: a question (\u{201C}What fruit has its seeds on the outside?\u{201D}) or a request (\u{201C}Tell me how to prepare an avocado\u{201D}). Off: Beluga only responds when listening stops.")
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-
-                    VStack(alignment: .leading, spacing: 2) {
-                        Picker("Respond after pauses", selection: $model.respondAfterPauses) {
-                            ForEach(PauseTimings.pauseChoices, id: \.self) { seconds in
-                                Text(PauseTimings.pauseLabel(seconds: seconds)).tag(seconds)
-                            }
-                        }
-                        Text("While you're quiet, the Brain checks again every 2 seconds whether you've finished. After this much silence, Beluga responds anyway. Off: only the first check, the hotkey or Stop listening ends your turn.")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-
-                    VStack(alignment: .leading, spacing: 2) {
-                        Picker("Remember conversation", selection: $model.memoryMinutes) {
-                            ForEach(ConversationMemory.memoryChoices, id: \.self) { minutes in
-                                Text(ConversationMemory.memoryLabel(minutes: minutes)).tag(minutes)
-                            }
-                        }
-                        Text("Start listening again within this time and Beluga carries on the conversation. Quit always forgets it.")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-
-                Section("Wake word") {
-                    Toggle(isOn: $model.wakeWordEnabled) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Listen for wake word")
-                            Text(model.wakeWordProblem ?? "Say the word, then your question. The microphone stays on while Beluga waits for it.")
-                                .font(.caption)
-                                .foregroundColor(model.wakeWordProblem == nil ? .secondary : .orange)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-                    TextField("Wake word", text: $model.wakeWord, prompt: Text(WakeWord.defaultWord))
-                        .disabled(!model.wakeWordEnabled)
-                    Toggle(isOn: $model.keepListening) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Keep listening")
-                            Text("If off, Beluga stops after every answer.")
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                        }
-                    }
+                } header: {
+                    Text("Listening")
+                } footer: {
+                    Described("Toggle: press the hotkey to start listening, press it again to send. Push to talk: hold the hotkey while you speak, let go to send.")
                 }
 
                 Section {
-                    SystemPromptEditor(title: "Brain", text: $model.mainSystemPrompt, onReset: model.resetMainSystemPrompt)
-                } header: {
-                    Text("System instructions")
+                    HotKeyRecorder(model: model)
                 } footer: {
-                    Text("Instructions the Brain follows. Edit or add to them; Reset restores the default.")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Described(model.hotkeyError ?? "Starts and stops listening from any app. To change it, click it, then press a new shortcut with ⌘, ⌥ or ⌃ (Esc cancels).",
+                              warning: model.hotkeyError != nil)
+                }
+
+                Section {
+                    Toggle("Enable wake word", isOn: $model.wakeWordEnabled)
+                    TextField("Wake word", text: $model.wakeWord, prompt: Text(WakeWord.defaultWord))
+                        .disabled(!model.wakeWordEnabled)
+                } footer: {
+                    Described(model.wakeWordProblem ?? "Say the wake word to start listening, like pressing the hotkey: \u{201C}\(model.wakeWord.isEmpty ? WakeWord.defaultWord : model.wakeWord), what time is it?\u{201D} The microphone stays on while Beluga waits for it.",
+                              warning: model.wakeWordProblem != nil)
+                }
+
+                Section {
+                    Toggle("Respond automatically", isOn: $model.detectEndOfTurn)
+                } header: {
+                    Text("Responding")
+                } footer: {
+                    Described(PauseTimings.respondDescription)
+                }
+
+                Section {
+                    Toggle("Stop listening after responses", isOn: Binding(
+                        get: { !model.keepListening }, set: { model.keepListening = !$0 }))
+                } footer: {
+                    Described("After answering, Beluga listens again for your next question, in Toggle mode and after the wake word. Turn this on to stop after every answer instead. Push to talk always stops.")
+                }
+
+                Section {
+                    SystemPromptEditor(title: "System instructions", text: $model.mainSystemPrompt, onReset: model.resetMainSystemPrompt)
+                } header: {
+                    Text("Brain")
+                } footer: {
+                    Described("Instructions the Brain follows on every turn. Edit or add to them; Reset to default puts back the original.")
+                }
+
+                Section {
+                    Picker("Remember conversation", selection: $model.memoryMinutes) {
+                        ForEach(ConversationMemory.memoryChoices, id: \.self) { minutes in
+                            Text(ConversationMemory.memoryLabel(minutes: minutes)).tag(minutes)
+                        }
+                    }
+                } footer: {
+                    Described("Keep your current conversation so you can ask follow-ups: \u{201C}What is the capital of Australia?\u{201D} \u{201C}What about New Zealand?\u{201D} Beluga forgets it this long after listening stops, and always when it quits.")
                 }
             }
             .formStyle(.grouped)
@@ -106,6 +88,28 @@ struct SettingsView: View {
             .padding(12)
         }
         .frame(minWidth: 480, minHeight: 520)
+    }
+}
+
+// MARK: - Description
+
+/// A setting's description, below its box.
+struct Described: View {
+    let text: String
+    var warning = false
+
+    init(_ text: String, warning: Bool = false) {
+        self.text = text
+        self.warning = warning
+    }
+
+    var body: some View {
+        Text(text)
+            .font(.caption)
+            .foregroundColor(warning ? .orange : .secondary)
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -203,15 +207,6 @@ struct HotKeyRecorder: View {
                     .disabled(model.hotkey == .standard && model.hotkeyError == nil)
                 }
             }
-            if let error = model.hotkeyError {
-                Text(error)
-                    .font(.caption)
-                    .foregroundColor(.red)
-            } else if isRecording {
-                Text("Press the new shortcut with ⌘, ⌥ or ⌃. Esc cancels.")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-            }
         }
         .onDisappear { stop() }
     }
@@ -274,14 +269,12 @@ struct ModelsView: View {
                     }
                 }
 
-                runnerSection
-
                 roleSection(.listening, title: "Listening",
-                            detail: "Turns your speech into text. Your Mac's built-in recognition works, but a local speech model is more accurate.")
+                            detail: "Turns your speech into text. Parakeet and Whisper are more accurate than your Mac's built-in recognition. Automatic picks the best one you have downloaded.")
                 roleSection(.brain, title: "Brain",
-                            detail: "Reacts while you speak, decides when you've finished, and writes the spoken answer.")
+                            detail: "Understands what you say, decides when you've finished, and writes the answer. It runs in llama.cpp or Ollama, apps that run AI models on your Mac. Cloud services such as OpenAI are coming soon.")
                 roleSection(.voice, title: "Voice",
-                            detail: "Speaks the answer. Your Mac's built-in voice works, but a local voice model sounds more natural.")
+                            detail: "Speaks the answer. Kokoro sounds more natural than your Mac's built-in voice.")
             }
             .formStyle(.grouped)
 
@@ -312,34 +305,28 @@ struct ModelsView: View {
 
     // MARK: Runner
 
-    private var runnerSection: some View {
-        Section {
-            Picker("Runner", selection: $setup.runnerKind) {
-                Text("llama.cpp (local)").tag(RunnerKind.llamaCpp)
-                Text("Ollama (local)").tag(RunnerKind.ollama)
-            }
-            .pickerStyle(.radioGroup)
-            Text("OpenAI and other cloud services, coming soon (needs internet)")
-                .foregroundColor(.secondary)
-            HStack {
-                Text(setup.isRunnerInstalled ? "\(setup.runnerKind.displayName) is installed." : "\(setup.runnerKind.displayName) is not installed.")
+    /// The Brain's runner and whether it is installed (Dave, 2026-12-14:
+    /// only the Brain needs a runner, so it sits in the Brain section).
+    @ViewBuilder
+    private var runnerRows: some View {
+        Picker("Runner", selection: $setup.runnerKind) {
+            Text("llama.cpp (local)").tag(RunnerKind.llamaCpp)
+            Text("Ollama (local)").tag(RunnerKind.ollama)
+        }
+        .pickerStyle(.radioGroup)
+        HStack {
+            if let transfer = setup.transfers[ModelSetup.runnerTransferKey] {
+                Spacer()
+                TransferView(progress: transfer)
+            } else if setup.isRunnerInstalled {
+                Label("\(setup.runnerKind.displayName) is installed", systemImage: "checkmark.circle.fill")
+                    .foregroundColor(.green)
+            } else {
+                Text("\(setup.runnerKind.displayName) is not installed.")
                     .foregroundColor(.secondary)
                 Spacer()
-                if let transfer = setup.transfers[ModelSetup.runnerTransferKey] {
-                    TransferView(progress: transfer)
-                } else if setup.isRunnerInstalled {
-                    Label("Installed", systemImage: "checkmark.circle.fill").foregroundColor(.green)
-                } else {
-                    Button(setup.runnerKind == .ollama ? "Install…" : "Install") { setup.installRunner() }
-                }
+                Button(setup.runnerKind == .ollama ? "Install…" : "Install") { setup.installRunner() }
             }
-        } header: {
-            Text("Runner")
-        } footer: {
-            Text("Apps that run AI models on your Mac. Install one to get started.")
-                .font(.caption)
-                .foregroundColor(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -349,7 +336,10 @@ struct ModelsView: View {
         let choices = setup.choices(for: role)
         let selected = setup.selectedChoice(for: role)
         return Section {
-            Picker(role == .voice ? "Provider" : title, selection: Binding(
+            if role == .brain {
+                runnerRows
+            }
+            Picker("Model", selection: Binding(
                 get: { selected?.id ?? setup.selection(for: role) },
                 set: { setup.select($0, for: role) }
             )) {
@@ -372,10 +362,7 @@ struct ModelsView: View {
         } header: {
             Text(title)
         } footer: {
-            Text(detail)
-                .font(.caption)
-                .foregroundColor(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            Described(detail)
         }
     }
 
@@ -419,7 +406,7 @@ struct ModelsView: View {
         }
         HStack {
             Text("Speed")
-            Slider(value: $setup.speed, in: VoiceSpeed.range, step: 0.05)
+            Slider(value: $setup.speed, in: VoiceSpeed.range, step: 0.25)
             Text(VoiceSpeed.label(setup.speed))
                 .monospacedDigit()
                 .frame(width: 44, alignment: .trailing)

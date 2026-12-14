@@ -41,12 +41,12 @@ Last checked: 2026-12-14. The app builds and all 162 unit tests pass. The Models
 | Push to talk: hold the hotkey, release to send | Built | A release before the microphone is ready still sends |
 | Sending skips the pause checks and goes straight to the Brain | Built | |
 | Hotkey while Beluga thinks or speaks stops it and listens | Built | All modes |
-| "Respond automatically" | Built | On each 0.4 s pause the Brain gets the words and `<pause>`, and waits ("… 👀") or answers. No emotion model (removed 2026-12-14: the Brain decides faster and better). Not yet checked on a Mac |
-| "Respond after pauses": Off (default), 4, 8 or 12 sec | Built | While on, the Brain is asked again every 2 s of silence with one more `<pause>`; after that many seconds the turn ends anyway |
-| "Keep listening" (on by default): after an answer, listen for the next question | Built | Toggle and wake word starts, whatever ended the turn. Off, Push to talk, or Stop listening: stops after the answer. Follow-up turns stop after 10 s without words (room noise does not count) |
-| Beluga asks back: when its answer ends with a question, it listens for your answer | Built | Any mode, also push to talk, the wake word or "Keep listening" off; the answer turn ends by itself (2 s of silence, 4 s beside the pause checks) and stops after 10 s with no speech; Stop listening still stops. Code spots the final "?", so no tool line is needed. Not yet checked on a Mac |
-| Wake word ("Listen for wake word", off by default; word "Beluga", editable) | Working | Parakeet or Whisper checks the start of each burst of speech (0.3 s), then a longer burst again at its end, so the word can come anywhere ("OK so, Beluga, …"; built 2026-12-14, not yet checked on a Mac), but not as a description ("a beluga whale"). One letter of slack per 5. Audio is kept in memory only (last 10 s). Words said right after it are kept. Turns always end by themselves (2 s silence, 4 s as a backup to the pause checks). Checked on this Mac with `--wake-test` and `say`: wake, answer, follow-up, stop. Needs a downloaded Parakeet or Whisper |
-| Respond automatically off: no pause checks | Built | Only the hotkey, Stop listening or Respond after pauses ends the turn |
+| "Respond automatically" | Built | On each micro pause (0.4 s) the Brain gets the words and `<pause>`, and waits ("… 👀") or answers; while words wait for an answer, again every 2 s of silence with one more `<pause>`, at most 5 checks; then the turn waits, open, for as long as it takes. Silence never ends a turn by itself. No emotion model (removed 2026-12-14: the Brain decides faster and better). Not yet checked on a Mac |
+| "Respond after pauses" | Dropped | Dave, 2026-12-14: you sat waiting for the robot. Probe on this Mac: questions answer at the first check (0.2 to 0.4 s); "I was thinking we could…" waits through every check, so the turn stays open |
+| "Stop listening after responses" (off by default; was "Keep listening", inverted) | Built | Off: Toggle and wake word starts listen again after the answer. On, Push to talk, or Stop listening: stops after the answer. Follow-up turns stop after 10 s without words (room noise does not count) |
+| Beluga asks back: when its answer ends with a question, it listens for your answer | Built | Any mode, also push to talk, the wake word or "Keep listening" off; the answer turn runs the pause checks and stops after 10 s with no speech; Stop listening still stops. Code spots the final "?", so no tool line is needed. Not yet checked on a Mac |
+| Wake word ("Listen for wake word", off by default; word "Beluga", editable) | Working | Parakeet or Whisper checks the start of each burst of speech (0.3 s), then a longer burst again at its end, so the word can come anywhere ("OK so, Beluga, …"; built 2026-12-14, not yet checked on a Mac), but not as a description ("a beluga whale"). One letter of slack per 5. Audio is kept in memory only (last 10 s). Words said right after it are kept. Its turns always run the pause checks. Checked on this Mac with `--wake-test` and `say`: wake, answer, follow-up, stop. Needs a downloaded Parakeet or Whisper |
+| Respond automatically off: no pause checks | Built | Only the hotkey or Stop listening ends the turn (hands-free turns still check) |
 
 ## Conversation
 
@@ -54,7 +54,7 @@ Last checked: 2026-12-14. The app builds and all 162 unit tests pass. The Models
 | --- | --- | --- |
 | Live speech to text with partial results | Built | Apple Speech, on-device when available |
 | Better transcript from a Listening model at the end of the turn | Built | Turn saved as WAV, sent to the runner (`/v1/audio/transcriptions`) or to whisper.cpp; falls back to the live transcript |
-| Pause detection from audio level | Built | Short pause (0.4 s) runs the Brain's pause check; long silence only when "Respond after pauses" is set |
+| Pause detection from audio level | Built | Short pause (0.4 s) runs the Brain's pause check; long silence only for a note's end |
 | Brain pause check on each short pause | Built | "Respond automatically" on only. A wait line ("…" and an emoji) or the answer |
 | Long silence ends the turn | Built | Detection on only. About 2.5 s (medium) |
 | Brain answers once per turn | Built | Transcript plus earlier exchanges, kept until a 2-minute break, streamed. The tool block is fixed in the cached system prompt |
@@ -106,24 +106,24 @@ Last checked: 2026-12-14. The app builds and all 162 unit tests pass. The Models
 | --- | --- | --- |
 | Beluga's llama-server stops when Beluga quits, is killed, or crashed last time | Built | Checked on a Mac: quit and `kill` both stop it; pid file catches crashes (only servers whose Beluga is gone) |
 | Pick the runner that's ready: until the user picks a runner, Ollama is chosen when it already has a Brain model and llama.cpp has none | Built | `RunnerKind.readyKind`, run at launch; the automatic pick is not saved |
-| Runner: llama.cpp (local, default) or Ollama (local) | Working | Checked with `--snapshot`; both detected on this Mac |
+| Runner: llama.cpp (local, default) or Ollama (local), in the Brain section | Working | Only the Brain needs it (Dave, 2026-12-14). Checked with `--snapshot`; both detected on this Mac |
 | llama.cpp is the default, unless only Ollama is installed | Built | |
 | Beluga starts and stops its own llama.cpp server | Working | Router mode on a free port; seen starting and stopping with the app |
 | Install llama.cpp from GitHub releases | Built | Newest release with a macOS archive, into Application Support. Not yet run for real |
 | Install Ollama | Built | Opens ollama.com/download |
-| "OpenAI and other cloud services, coming soon (needs internet)" | Stub | Shown, not selectable |
+| Cloud services for the Brain "coming soon" | Stub | A line in the Brain description |
 | Banner until a runner and Brain are installed | Working | Checked with `--snapshot` |
-| Listening: Mac speech recognition (local), or a speech model | Built | Ollama models with the `audio` capability; llama.cpp by name. Default download Gemma 4 E2B |
+| Listening: only speech models (Automatic, Mac speech, Parakeet, Whisper) | Built | Dave, 2026-12-14: chat models that take audio (Gemma E2B) are no longer listed |
 | Listening: Parakeet, Whisper Large v3 Turbo, Whisper Small (English), always listed whatever the runner | Built | Run by whisper.cpp (`parakeet-cli`, `whisper-cli`) bundled in Beluga.app (pinned 1.9.6, about 11 MB; checked working with Homebrew blocked); weights downloaded on demand into `Beluga/speech/`. CLI checked on this Mac: Parakeet 0.3 to 0.6 s, Whisper Turbo 0.8 to 1.1 s per clip including load. Not yet used in a real conversation |
 | Brain: any chat model | Working | Catalog of 8 to 9 models (Gemma 4 default), always listed, plus other installed chat models; shows Downloaded with Ollama on this Mac |
-| Voice: Provider (Mac voice, Kokoro, runner voice models such as Phonon) | Built | Checked with `--snapshot` |
+| Voice: Model (Mac voice, Kokoro, voice-only runner models such as Phonon) | Built | Checked with `--snapshot` |
 | Voice: Kokoro (local), always listed whatever the runner | Built | Runs in Beluga's own llama-server (needs llama.cpp 1.1.1 or newer; this Mac has 1.0.0, so not yet heard). 270 MB from ggml-org, downloaded on demand. Shows "Kokoro needs llama.cpp 1.1.1 or newer" when too old |
 | Voice picker per provider | Built | Mac voices by name with (Enhanced)/(Premium), 28 English Kokoro voices ("Heart (US, female)"), Phonon voices from `/api/show` |
-| Speed slider, 0.75× to 1.5× | Built | Mac `rate`; `speed` in `/v1/audio/speech` for model voices |
+| Speed slider, 0.75× to 3× | Built | Steps of 0.25. The Mac voice tops out at 2×. Mac `rate`; `speed` in `/v1/audio/speech` for model voices |
 | Play sample | Built | Speaks one line with the chosen provider, voice and speed |
 | Download button with size and progress | Working | Ollama `/api/pull`; llama.cpp GGUF files from Hugging Face. Gemma 3 1B downloaded for real through llama.cpp |
 | Downloads keep going when the Models window is closed | Working | Run in `ModelSetup`, not the window; quitting Beluga stops them |
-| "(local, downloaded)" label on downloaded models; no "(recommended)" labels | Built | Checked with `--snapshot` |
+| "(local, downloaded)" label on downloaded models, download size on the others ("· 5.15 GB"); no "(recommended)" labels; each model listed once | Built | Checked with `--snapshot` |
 | Delete button for downloaded models, with a confirmation | Built | Ollama `DELETE /api/delete`; llama.cpp removes Beluga's own `models/<id>/` and restarts the server. Not yet run for real |
 | Choices saved per runner | Built | |
 | Refresh | Built | |
@@ -135,8 +135,7 @@ Last checked: 2026-12-14. The app builds and all 162 unit tests pass. The Models
 | Feature | Status | Notes |
 | --- | --- | --- |
 | One full-width grouped form | Working | Checked with `--snapshot` |
-| Listening mode, hotkey, Respond automatically, Respond after pauses | Working | Checked with `--snapshot` |
-| Wake word section: Listen for wake word, Wake word, Keep listening | Working | Checked with `--snapshot` |
+| Sections (Dave, 2026-12-14): Listening (Hotkey mode, Hotkey, Enable wake word, Wake word), Responding (Respond automatically, Stop listening after responses), Brain (System instructions, Remember conversation: Off, 1 min … 1 hour) | Working | Every description below its box. Checked with `--snapshot` |
 | Editable system instruction per model, with Reset | Built | Defaults in `SystemPrompts.swift` |
 | All settings saved between launches | Built | `UserDefaults` |
 | Change the hotkey: shortcut recorder in Settings, Reset to ⇧⌘V, "already in use" error | Built | Checked with `--snapshot`; needs ⌘, ⌥ or ⌃; re-registers at once and is saved |

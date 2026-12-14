@@ -44,7 +44,24 @@ public struct CatalogModel: Equatable, Identifiable {
     /// True if an installed model id is this model. Ollama adds `:latest`
     /// to a tag with no version.
     public func matches(_ installedID: String) -> Bool {
-        installedID == id || (!id.contains(":") && installedID == id + ":latest")
+        if installedID == id || (!id.contains(":") && installedID == id + ":latest") { return true }
+        // llama.cpp can list the same files under another name: a Hugging
+        // Face repo ("ggml-org/gemma-4-E4B-it-GGUF:Q4_0") or a file name
+        // ("gemma-4-E4B-it-Q4_0"). One model must be listed once.
+        guard runner == .llamaCpp else { return false }
+        return Self.baseName(installedID) == Self.baseName(id)
+    }
+
+    /// "ggml-org/gemma-4-E4B-it-GGUF:Q4_0" → "gemma-4-e4b-it".
+    static func baseName(_ id: String) -> String {
+        var name = id.lowercased()
+        if let slash = name.lastIndex(of: "/") { name = String(name[name.index(after: slash)...]) }
+        if let colon = name.firstIndex(of: ":") { name = String(name[..<colon]) }
+        for suffix in ["-gguf", ".gguf"] where name.hasSuffix(suffix) { name.removeLast(suffix.count) }
+        if let quant = name.range(of: #"-(q\d|iq\d|f16|bf16|f32)[a-z0-9_]*$"#, options: .regularExpression) {
+            name.removeSubrange(quant)
+        }
+        return name
     }
 
     /// Download URL for one Hugging Face file.
@@ -106,7 +123,7 @@ public enum ModelCatalog {
         switch (role, runner) {
         case (.brain, .ollama):
             return [
-                ollama("gemma4", "Gemma 4", 6_580_000_000),
+                ollama("gemma4", "Gemma 4 E4B", 6_580_000_000),
                 ollama("gemma4:e2b", "Gemma 4 E2B", 4_590_000_000),
                 ollama("gemma4:12b", "Gemma 4 12B", 8_020_000_000),
                 ollama("gemma3:4b", "Gemma 3 4B", 3_350_000_000),
@@ -127,10 +144,8 @@ public enum ModelCatalog {
                 gguf("Qwen3.5-9B", "Qwen 3.5 9B", 5_680_000_000, "unsloth/Qwen3.5-9B-GGUF", ["Qwen3.5-9B-Q4_K_M.gguf"]),
                 gguf("Llama-3.2-3B-Instruct", "Llama 3.2 3B", 2_020_000_000, "unsloth/Llama-3.2-3B-Instruct-GGUF", ["Llama-3.2-3B-Instruct-Q4_K_M.gguf"])
             ]
-        case (.listening, .ollama):
-            return [ollama("gemma4:e2b", "Gemma 4 E2B", 4_590_000_000)]
-        case (.listening, .llamaCpp):
-            return [gemma4E2B]
+        case (.listening, _):
+            return []
         case (.voice, .ollama):
             // Apache 2.0. The `phonon:40m-*` tags are CC BY-NC, so not used.
             return [ollama("phonon", "Phonon", 112_000_000)]
@@ -197,22 +212,31 @@ public enum ModelCatalog {
             let isInstalled = builtInInstalled.contains(model.id)
             result.append(ModelChoice(
                 id: model.id,
-                label: model.displayName + (isInstalled ? " (local, downloaded)" : " (local)"),
+                label: label(model.displayName, installed: isInstalled, size: model.approximateSize),
                 isInstalled: isInstalled,
                 builtIn: model
             ))
         }
 
-        let suitable = installed.filter {
-            $0.capabilities.contains(role.capability) && !BuiltInModels.hiddenRunnerIDs.contains($0.id)
+        // Listening lists only speech models (Dave, 2026-12-14): chat models
+        // that also take audio (Gemma E2B) are left out. Voice lists only
+        // models that do nothing but speak (Phonon on Ollama).
+        let suitable = installed.filter { model in
+            guard !BuiltInModels.hiddenRunnerIDs.contains(model.id) else { return false }
+            switch role {
+            case .brain: return model.capabilities.contains(.chat)
+            case .listening: return false
+            case .voice: return model.capabilities == [.speech]
+            }
         }
         var listedIDs = Set<String>()
         for option in options(for: role, runner: runner) {
-            let match = suitable.first { option.matches($0.id) }
-            if let match { listedIDs.insert(match.id) }
+            let matches = suitable.filter { option.matches($0.id) }
+            listedIDs.formUnion(matches.map(\.id))
+            let match = matches.first
             result.append(ModelChoice(
                 id: match?.id ?? option.id,
-                label: option.displayName + (match == nil ? " (local)" : " (local, downloaded)"),
+                label: label(option.displayName, installed: match != nil, size: option.approximateSize),
                 isInstalled: match != nil,
                 catalog: option
             ))
@@ -221,6 +245,12 @@ public enum ModelCatalog {
             result.append(ModelChoice(id: model.id, label: "\(model.id) (local, downloaded)", isInstalled: true))
         }
         return result
+    }
+
+    /// "Gemma 4 E4B (local, downloaded)", or with the download size when it
+    /// is not downloaded yet: "Gemma 4 E4B · 5.15 GB (local)".
+    static func label(_ name: String, installed: Bool, size: Int64) -> String {
+        installed ? "\(name) (local, downloaded)" : "\(name) · \(formatSize(size)) (local)"
     }
 
     /// Formats a byte count for buttons ("5.2 GB", "112 MB").

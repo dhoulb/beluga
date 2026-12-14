@@ -9,7 +9,7 @@ final class BuiltInModelTests: XCTestCase {
             XCTAssertEqual(Array(listening.map(\.id).prefix(5)), [ModelCatalog.autoID, ModelCatalog.macID, "parakeet", "whisper-large-v3-turbo", "whisper-small-en"])
             let voice = ModelCatalog.choices(for: .voice, runner: runner, installed: [])
             XCTAssertEqual(Array(voice.map(\.id).prefix(2)), [ModelCatalog.macID, "kokoro"])
-            XCTAssertEqual(voice[1].label, "Kokoro (local)")
+            XCTAssertEqual(voice[1].label, "Kokoro · \(ModelCatalog.formatSize(BuiltInModels.kokoro.approximateSize)) (local)")
             XCTAssertEqual(voice[1].downloadSize, BuiltInModels.kokoro.approximateSize)
         }
     }
@@ -56,7 +56,7 @@ final class BuiltInModelTests: XCTestCase {
     }
 
     func testSpeed() {
-        XCTAssertEqual(VoiceSpeed.clamp(3), 1.5)
+        XCTAssertEqual(VoiceSpeed.clamp(4), 3)
         XCTAssertEqual(VoiceSpeed.clamp(0.1), 0.75)
         XCTAssertEqual(VoiceSpeed.label(1), "1×")
         XCTAssertEqual(VoiceSpeed.label(1.25), "1.25×")

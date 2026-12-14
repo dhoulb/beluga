@@ -33,7 +33,6 @@ public class VoiceAssistantModel: ObservableObject {
     enum Key {
         static let hotkeyCode = "hotkey.keyCode"
         static let hotkeyModifiers = "hotkey.modifiers"
-        static let respondAfterPauses = "respondAfterPauses"
         static let listeningMode = "listeningMode.v2"
         static let detectEndOfTurn = "detectEndOfTurn"
         static let mainPrompt = "mainSystemPrompt"
@@ -59,9 +58,6 @@ public class VoiceAssistantModel: ObservableObject {
     /// Pauses the global hotkey while Settings records a new one.
     public var onRecordingHotkey: ((Bool) -> Void)?
     /// "Respond after pauses" in seconds, 0 for Off (the default).
-    @Published public var respondAfterPauses: Int {
-        didSet { defaults.set(respondAfterPauses, forKey: Key.respondAfterPauses) }
-    }
     /// "Remember conversation": minutes the Brain keeps the conversation
     /// after listening stops (2 by default, up to 60).
     @Published public var memoryMinutes: Int {
@@ -171,8 +167,7 @@ public class VoiceAssistantModel: ObservableObject {
         } else {
             hotkey = .standard
         }
-        respondAfterPauses = defaults.integer(forKey: Key.respondAfterPauses)
-        let minutes = defaults.integer(forKey: Key.memoryMinutes)
+        let minutes = defaults.object(forKey: Key.memoryMinutes) as? Int ?? 2
         memoryMinutes = ConversationMemory.memoryChoices.contains(minutes) ? minutes : 2
         listeningMode = defaults.string(forKey: Key.listeningMode).flatMap(ListeningMode.init(rawValue:)) ?? .toggle
         detectEndOfTurn = defaults.object(forKey: Key.detectEndOfTurn) as? Bool ?? true
@@ -376,13 +371,13 @@ public class VoiceAssistantModel: ObservableObject {
             configProvider: { [weak self] in
                 guard let self else {
                     return ConversationConfig(mode: .toggle, detectEndOfTurn: false, mainPrompt: SystemPrompts.brain(SystemPrompts.main),
-                                              timings: .afterPause(seconds: 0))
+                                              timings: .automatic)
                 }
                 return ConversationConfig(
                     mode: self.listeningMode,
                     detectEndOfTurn: self.isDetectionActive,
                     mainPrompt: SystemPrompts.brain(self.mainSystemPrompt),
-                    timings: .afterPause(seconds: self.respondAfterPauses),
+                    timings: .automatic,
                     keepListening: self.keepListening,
                     wakeWord: self.effectiveWakeWord,
                     memoryMinutes: self.memoryMinutes,

@@ -6,7 +6,7 @@ final class ModelCatalogTests: XCTestCase {
 
     func testCatalogModelsAreAlwaysListed() {
         for runner in RunnerKind.allCases {
-            for role in [ModelRole.brain, .listening] {
+            for role in [ModelRole.brain] {
                 let options = ModelCatalog.options(for: role, runner: runner)
                 XCTAssertEqual(ModelCatalog.recommended(for: role, runner: runner), options.first)
                 let choices = ModelCatalog.choices(for: role, runner: runner, installed: [])
@@ -14,7 +14,7 @@ final class ModelCatalogTests: XCTestCase {
                     let entry = choices.first { $0.catalog == option }
                     XCTAssertNotNil(entry, "\(option.id) for \(role) on \(runner)")
                     XCTAssertFalse(entry!.isInstalled)
-                    XCTAssertEqual(entry!.label, "\(option.displayName) (local)")
+                    XCTAssertEqual(entry!.label, "\(option.displayName) · \(ModelCatalog.formatSize(option.approximateSize)) (local)")
                 }
                 XCTAssertFalse(choices.contains { $0.label.contains("recommended") })
             }
@@ -41,7 +41,7 @@ final class ModelCatalogTests: XCTestCase {
         let catalogIDs = ModelCatalog.options(for: .brain, runner: .ollama).map(\.id)
         XCTAssertEqual(brain.map(\.id), ["gemma4:latest"] + catalogIDs.dropFirst() + ["qwen4:latest"])
         XCTAssertTrue(brain[0].isInstalled)
-        XCTAssertEqual(brain[0].label, "Gemma 4 (local, downloaded)")
+        XCTAssertEqual(brain[0].label, "Gemma 4 E4B (local, downloaded)")
         XCTAssertFalse(brain[1].isInstalled)
         XCTAssertEqual(brain.last?.label, "qwen4:latest (local, downloaded)")
 
@@ -49,9 +49,17 @@ final class ModelCatalogTests: XCTestCase {
         let voice = ModelCatalog.choices(for: .voice, runner: .ollama, installed: installed)
         XCTAssertEqual(voice.map(\.id), [ModelCatalog.macID, "kokoro", "phonon:latest"])
 
-        // gemma4 takes audio, so it is offered for listening too.
+        // Listening offers only speech models, never a chat model that takes audio.
         let listening = ModelCatalog.choices(for: .listening, runner: .ollama, installed: installed)
-        XCTAssertTrue(listening.contains { $0.id == "gemma4:latest" })
+        XCTAssertFalse(listening.contains { $0.id == "gemma4:latest" })
+    }
+
+    func testOneModelIsListedOnce() {
+        let installed = [RunnerModel(id: "gemma-4-E4B-it", capabilities: [.chat]),
+                         RunnerModel(id: "ggml-org/gemma-4-E4B-it-GGUF:Q4_0", capabilities: [.chat])]
+        let brain = ModelCatalog.choices(for: .brain, runner: .llamaCpp, installed: installed)
+        XCTAssertEqual(brain.filter { $0.label.contains("E4B") }.count, 1)
+        XCTAssertEqual(CatalogModel.baseName("gemma-4-E4B-it-Q4_0"), "gemma-4-e4b-it")
     }
 
     func testCatalogMatching() {
@@ -117,7 +125,7 @@ final class ModelSetupTests: XCTestCase {
         setup.select("gemma4:latest", for: .listening)
         let stack = try await setup.makeStack()
         XCTAssertEqual(stack.brain, "gemma4:latest")
-        XCTAssertEqual(stack.listening, .runner(model: "gemma4:latest"))
+        XCTAssertNotEqual(stack.listening, .runner(model: "gemma4:latest"), "Listening is a speech model or Mac speech")
         guard case .model(_, let voice, let name) = stack.voice else { return XCTFail("Expected a model voice") }
         XCTAssertEqual(voice, "phonon:latest")
         XCTAssertNil(name) // The fake runner reports no voices.

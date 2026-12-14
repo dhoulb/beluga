@@ -94,16 +94,16 @@ final class PauseDetectorTests: XCTestCase {
         XCTAssertEqual(detector.process(level: 0, at: 1.3), .shortPause)
     }
 
-    func testRespondAfterPausesChoices() {
-        XCTAssertEqual(PauseTimings.pauseChoices, [0, 4, 8, 12])
-        XCTAssertNil(PauseTimings.afterPause(seconds: 0).longSilence)
-        XCTAssertEqual(PauseTimings.afterPause(seconds: 8).longSilence, 8)
-        XCTAssertEqual(PauseTimings.pauseLabel(seconds: 0), "Off")
-        XCTAssertEqual(PauseTimings.pauseLabel(seconds: 12), "12 sec")
+    func testAutomaticPauses() {
+        XCTAssertNil(PauseTimings.automatic.longSilence, "Only the Brain ends a turn on a pause")
+        XCTAssertEqual(PauseTimings.checkEvery, 2)
+        XCTAssertEqual(PauseTimings.maxChecks, 5)
+        XCTAssertEqual(ConversationMemory.memoryLabel(minutes: 0), "Off")
+        XCTAssertEqual(ConversationMemory.memoryChoices.prefix(2), [0, 1])
     }
 
     func testNoLongSilenceWhenPausesAreOff() {
-        let detector = PauseDetector(threshold: 0.1, timings: .afterPause(seconds: 0))
+        let detector = PauseDetector(threshold: 0.1, timings: .automatic)
         XCTAssertEqual(detector.process(level: 0.5, at: 0), .speechStarted)
         XCTAssertEqual(detector.process(level: 0, at: 0.5), .shortPause)
         XCTAssertNil(detector.process(level: 0, at: 60))
@@ -278,10 +278,10 @@ final class TurnRuleTests: XCTestCase {
 
     func testAnAnswerTurnEndsByItself() {
         var config = ConversationConfig(mode: .pushToTalk, detectEndOfTurn: false, mainPrompt: "",
-                                        timings: .afterPause(seconds: 0), keepListening: false)
+                                        timings: .automatic, keepListening: false)
         XCTAssertFalse(config.endsTurnsAutomatically)
         config.answeringQuestion = true
-        XCTAssertEqual(config.effectiveTimings.longSilence, ConversationConfig.wakeWordSilence)
+        XCTAssertTrue(config.checksPauses, "The Brain decides when the answer is complete")
         XCTAssertTrue(config.endsTurnsAutomatically)
     }
 }

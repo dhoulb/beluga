@@ -14,18 +14,25 @@ public struct PauseTimings: Equatable {
         self.longSilence = longSilence
     }
 
-    /// "Respond after pauses" choices in seconds; 0 is Off (the default).
-    public static let pauseChoices = [0, 4, 8, 12]
+    /// The timings for a conversation: a micro pause, and no silence that
+    /// ends a turn by itself. (Dave, 2026-12-14: "Respond after pauses" made
+    /// you sit waiting for the robot, and a forced end cut people off. The
+    /// Brain alone decides, on the pause checks.)
+    public static let automatic = PauseTimings(longSilence: nil)
 
-    /// Timings for a "Respond after pauses" choice. 0 or less is Off.
-    public static func afterPause(seconds: Int) -> PauseTimings {
-        PauseTimings(longSilence: seconds > 0 ? TimeInterval(seconds) : nil)
-    }
+    /// Seconds between pause checks while the silence goes on: each check
+    /// after the first adds one `<pause>`.
+    public static let checkEvery = 2
+    /// At most this many pause checks per run of silence (the last at about
+    /// 8.4 s); new words start over. After that nothing is sent, but the
+    /// words and the turn stay open as long as it takes, and the hotkey
+    /// still sends. The Brain stays loaded (llama-server never sleeps unless
+    /// told to) and its prompt cache holds the words from the last check,
+    /// so a late "What do you think?" answers at once.
+    public static let maxChecks = 5
 
-    /// "Off" or "4 sec".
-    public static func pauseLabel(seconds: Int) -> String {
-        seconds > 0 ? "\(seconds) sec" : "Off"
-    }
+    /// The Settings description of "Respond automatically".
+    public static let respondDescription = "On each micro pause (0.4 s), the Brain decides whether you've finished: a question (\u{201C}What fruit has its seeds on the outside?\u{201D}) or a request (\u{201C}Tell me how to prepare an avocado\u{201D}). While you're quiet it checks again every 2 s, so take your time: it never cuts you off."
 }
 
 // MARK: - Pause Detector
@@ -59,7 +66,7 @@ public final class PauseDetector {
     private var firedShort = false
     private var firedLong = false
 
-    public init(threshold: Float = 0.015, timings: PauseTimings = .afterPause(seconds: 0)) {
+    public init(threshold: Float = 0.015, timings: PauseTimings = .automatic) {
         self.threshold = threshold
         self.timings = timings
     }
@@ -240,11 +247,12 @@ public struct ConversationMemory {
     public static let keepFor: TimeInterval = 120
     /// "Remember conversation" choices in minutes (Dave, 2026-12-14: 2 by
     /// default, up to 60).
-    public static let memoryChoices = [2, 5, 10, 15, 30, 60]
+    /// 0 is Off: each start of listening begins a new conversation.
+    public static let memoryChoices = [0, 1, 2, 5, 10, 15, 30, 60]
 
-    /// "2 min", "1 hour".
+    /// "Off", "2 min", "1 hour".
     public static func memoryLabel(minutes: Int) -> String {
-        minutes == 60 ? "1 hour" : "\(minutes) min"
+        minutes == 0 ? "Off" : minutes == 60 ? "1 hour" : "\(minutes) min"
     }
 
     public private(set) var exchanges: [Exchange] = []
