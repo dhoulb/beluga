@@ -97,7 +97,7 @@ public enum ToolPrompts {
     copy: {"t":"copy","s":"turn|last|clip|none","e":"✅"} then "Copied." s: turn = the user's words (with "c" the command words to leave out), last = your last answer, clip = the clipboard, none = text you write.
     type at the cursor: {"t":"type","s":"none","e":"✍️"}, no reply. "x":"send" presses return after; "x":"replace" types over "this".
     With s none, end with a line --- then the text. "x" with other words changes the text ("clean up").
-    keys: {"t":"keys","k":["return"]}. stop listening: {"t":"stop","e":"👋"} then always "Bye."
+    keys: {"t":"keys","k":["return"]}. stop listening: {"t":"stop","e":"👋"}, no reply.
     timer: {"t":"timer","in":seconds or "at":"HH:MM","l":"label","e":"⏰"} then "Set."; cancel: "x":"cancel","l":label or "all"; stop ringing: "x":"dismiss".
     app: {"t":"app","a":"VS Code","x":"open|write|send","e":"🚀"}, for write or send --- then the text.
     go: {"t":"go","a":"Chrome"} or "u":"google.com" or "q":"web search words" or "x":"tab", with "e":"🌍".
