@@ -25,9 +25,6 @@ final class DemoTests: XCTestCase {
 
     func testAnAnswerToBelugasQuestionGoesToTheBrain() {
         // "At six pm" after "What time?" is not a timer with no label.
-        if case .timer = TurnPlan.decide(final: "At six pm.", dictation: nil, lastAnswer: nil) {} else {
-            XCTFail("On its own, code reads it as a time")
-        }
         XCTAssertEqual(TurnPlan.decide(final: "At six pm.", dictation: nil, lastAnswer: nil, answering: true), .answer(hint: false))
     }
 

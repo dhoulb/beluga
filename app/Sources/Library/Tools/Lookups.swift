@@ -26,9 +26,9 @@ public enum HistorySearch {
         guard !keys.isEmpty else { return "" }
         var scored: [(index: Int, score: Int)] = []
         for (index, entry) in entries.enumerated() {
-            let words = Set(spokenWords(entry.heard + " " + (entry.answer ?? "")))
+            let words = Set(spokenWords(entry.heard + " " + (entry.answer ?? "")).map(stem))
             // Plurals and short forms: "blueberry" finds "blueberries".
-            let score = keys.filter { key in words.contains { $0.hasPrefix(key) || key.hasPrefix($0) && $0.count > 3 } }.count
+            let score = keys.map(stem).filter { key in words.contains { $0.hasPrefix(key) || key.hasPrefix($0) && $0.count > 3 } }.count
             if score > 0 { scored.append((index, score)) }
         }
         let best = scored.sorted { $0.score != $1.score ? $0.score > $1.score : $0.index < $1.index }.prefix(limit)
@@ -44,6 +44,15 @@ public enum HistorySearch {
             }
         }
         return lines.joined(separator: "\n")
+    }
+
+    /// A word without its plural ending: "blueberries" and "blueberry" both
+    /// give "blueberr", "gardens" gives "garden".
+    static func stem(_ word: String) -> String {
+        if word.count > 4, word.hasSuffix("ies") { return String(word.dropLast(3)) }
+        if word.count > 3, word.hasSuffix("y") { return String(word.dropLast()) }
+        if word.count > 3, word.hasSuffix("s"), !word.hasSuffix("ss") { return String(word.dropLast()) }
+        return word
     }
 
     static func ago(_ date: Date, now: Date) -> String {

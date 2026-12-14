@@ -38,7 +38,7 @@ final class LookupTests: XCTestCase {
         XCTAssertEqual(find?.tool, .find)
         XCTAssertEqual(find?.query, "blueberries")
         XCTAssertEqual(find?.lookupLine, #"{"q":"blueberries","t":"find"}"#)
-        let read = ToolCall.parse(#"{"t":"read","b":"#2","p":"end","n":5}"#)
+        let read = ToolCall.parse(##"{"t":"read","b":"#2","p":"end","n":5}"##)
         XCTAssertEqual(read?.blob, 2)
         XCTAssertEqual(read?.part, "end")
         XCTAssertEqual(read?.count, 5)
