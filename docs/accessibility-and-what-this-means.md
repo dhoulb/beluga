@@ -211,6 +211,8 @@ Results, single line of text, with code reading the box back:
 - **Switching on is slow and unreliable.** After `TISSelectInputSource` the app often does not call `activateServer`: about half the time it came within 30 ms, otherwise only after switching away and back, up to 4 tries and 1.6 s, and sometimes not at all. Turning off App Nap for the input method made no difference.
 - **But a kept client works with no switch at all.** Once the input method has been activated in an app, `insertText` on that saved client goes into whatever box has focus in that app now, without selecting the input method again (Chrome: 5 of 6 boxes; once it went into the box that had focus before, which the read-back caught). So: activate once per app, keep the client, and insert directly; switch only for an app with no client yet, or when the read-back fails.
 
+Decided (Dave, 2026-12-14): the setup step (add the input method in Keyboard › Input Sources) goes in the Models window. If the input method is not added, or a write fails the read-back, Beluga says "I couldn't type here" and shows the error window. No fallback: no Accessibility rewrite, no clipboard.
+
 Open: keep one client per app in the input method; line breaks; secure fields (macOS turns input methods off there, to confirm); Electron apps other than Claude; whether a kept client goes stale when an app's window or tab changes.
 
 ## Routes outside Accessibility
