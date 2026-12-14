@@ -89,11 +89,32 @@ public enum TimeParser {
     static let durationPattern = #"(?:\b(?:in|for|after)\s+)?\b(an?|\d+(?:\.\d+)?|half an?)\s*(hours?|hrs?|minutes?|mins?|seconds?|secs?)\b(?:\s+and\s+(a half)|\s+(?:and\s+)?(\d+)\s*(minutes?|mins?|seconds?|secs?)\b)?"#
     static let clockPattern = #"(?:\b(?:at|for|by)\s+)?\b(?:(half past|quarter past|quarter to)\s+(\d{1,2})|(\d{1,2})(?:[:.](\d{2}))?\s*(a\.?m\.?|p\.?m\.?|o'?clock)|(?:at|for|by)\s+(\d{1,2})(?:[:.](\d{2}))?|(noon|midday|midnight))\b"#
 
-    /// The first time in `text`, or nil. `alarm`: "for 7" means 7 o'clock.
+    /// Vague times and the clock time they mean.
+    static let vagueTimes: [(phrase: String, hour: Int, minute: Int)] = [
+        ("after lunch", 13, 30), ("at lunchtime", 12, 30), ("at lunch", 12, 30), ("lunchtime", 12, 30),
+        ("this afternoon", 15, 0), ("in the afternoon", 15, 0), ("this evening", 19, 0), ("in the evening", 19, 0),
+        ("tonight", 20, 0), ("after dinner", 20, 0), ("before bed", 22, 0), ("tomorrow morning", 9, 0),
+        ("in the morning", 9, 0), ("this morning", 9, 0), ("end of the day", 17, 30), ("after work", 18, 0)
+    ]
+
+    /// The first time in `text`, or nil.
     public static func parse(_ text: String, now: Date = Date(), calendar: Calendar = .current) -> Match? {
         let text = digits(text)
         if let match = duration(in: text, now: now) { return match }
-        return clock(in: text, now: now, calendar: calendar)
+        if let match = clock(in: text, now: now, calendar: calendar) { return match }
+        return vague(in: text, now: now, calendar: calendar)
+    }
+
+    /// "After lunch" is 1:30 pm, "tonight" 8 pm: the next such time.
+    static func vague(in text: String, now: Date, calendar: Calendar) -> Match? {
+        let lower = " " + spokenWords(text).joined(separator: " ") + " "
+        for (phrase, hour, minute) in vagueTimes where lower.contains(" \(phrase) ") {
+            let tomorrow = phrase.hasPrefix("tomorrow") || lower.contains(" tomorrow ")
+            guard let date = nextDate(hour: hour, minute: minute, half: "fixed", dayOffset: tomorrow ? 1 : 0,
+                                      now: now, calendar: calendar) else { continue }
+            return Match(date: date, isDuration: false, phrase: phrase)
+        }
+        return nil
     }
 
     static func duration(in text: String, now: Date) -> Match? {

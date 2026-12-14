@@ -90,11 +90,15 @@ public enum ToolPrompts {
     Tools: only when the user asks you to act now, start with one line of JSON, then one short spoken line.
     {"t":"copy|type|keys|stop|emoji|timer","s":"turn|last|clip|none","c":"user's exact command words","x":"change to make, or empty","k":["return"],"e":"emoji","in":seconds,"at":"HH:MM","l":"short label"}
     s: turn = the user's words, last = your last answer, clip = the clipboard, none = text you write. For copy or type with s none or a change, after the spoken line write a line --- then the text. timer: "in" seconds or "at" "HH:MM" (pick a sensible time for vague words like "after lunch"), with "l". Never say you did something without the JSON line. Otherwise answer normally, with no JSON.
-    Example: "write a thank you note to Ana and copy it" →
+    Examples:
+    "write a thank you note to Ana and copy it" →
     {"t":"copy","s":"none"}
     Copied.
     ---
     Thank you so much, Ana!
+    "remind me at teatime to call Sam" →
+    {"t":"timer","at":"16:00","l":"Call Sam"}
+    Reminder set.
     """
 
     /// System prompt for cleaning up a dictated note.

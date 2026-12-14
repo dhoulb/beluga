@@ -58,6 +58,11 @@ public struct ToolCall: Equatable {
         } else {
             keys = []
         }
+        // A clock time put in "in" ("13:00") means "at".
+        var seconds = (object["in"] as? NSNumber)?.doubleValue ?? (object["in"] as? String).flatMap(Double.init)
+        var at = (object["at"] as? String) ?? ""
+        if seconds == nil, at.isEmpty, let clock = object["in"] as? String, clock.contains(":") { at = clock }
+        if seconds != nil, seconds! <= 0 { seconds = nil }
         return ToolCall(
             tool: tool,
             source: source,
@@ -65,8 +70,8 @@ public struct ToolCall: Equatable {
             change: ((object["x"] ?? object["change"]) as? String) ?? "",
             keys: keys,
             emoji: ((object["e"] ?? object["emoji"]) as? String) ?? "",
-            seconds: (object["in"] as? NSNumber)?.doubleValue ?? (object["in"] as? String).flatMap(Double.init),
-            at: (object["at"] as? String) ?? "",
+            seconds: seconds,
+            at: at,
             label: ((object["l"] ?? object["label"]) as? String) ?? ""
         )
     }

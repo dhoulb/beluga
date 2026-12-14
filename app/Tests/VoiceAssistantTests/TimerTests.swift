@@ -45,7 +45,7 @@ final class TimerTests: XCTestCase {
     }
 
     func testNoTime() {
-        XCTAssertNil(TimeParser.parse("after lunch", now: now, calendar: calendar))
+        XCTAssertNil(TimeParser.parse("when the match starts", now: now, calendar: calendar))
     }
 
     // MARK: Commands
@@ -77,9 +77,16 @@ final class TimerTests: XCTestCase {
         XCTAssertEqual(parse("How long is left on my timer?"), .list)
     }
 
+    func testVagueTimes() {
+        XCTAssertEqual(parse("Remind me after lunch to call Sam"),
+                       .set(TimerRequest(kind: .reminder, label: "Call Sam", fireDate: time(13, 30))))
+        XCTAssertEqual(TimeParser.parse("tonight", now: now, calendar: calendar)?.date, time(20))
+        XCTAssertEqual(TimeParser.parse("tomorrow morning", now: now, calendar: calendar)?.date, time(9, day: 15))
+    }
+
     func testUnreadableTimeGoesToTheBrain() {
-        XCTAssertNil(parse("Remind me after lunch to call Sam"))
-        XCTAssertEqual(TurnPlan.decide(final: "Remind me after lunch to call Sam", dictation: nil, lastAnswer: nil, now: now),
+        XCTAssertNil(parse("Remind me when the match starts to call Sam"))
+        XCTAssertEqual(TurnPlan.decide(final: "Remind me when the match starts to call Sam", dictation: nil, lastAnswer: nil, now: now),
                        .answer(hint: true))
         XCTAssertNil(parse("What time is it?"))
     }
@@ -130,6 +137,11 @@ final class TimerTests: XCTestCase {
         store.add(TimerRequest(kind: .alarm, label: "Alarm", fireDate: now.addingTimeInterval(3600)), now: now)
         let loaded = TimerStore(file: file, now: now)
         XCTAssertEqual(loaded.items.map(\.label), ["Alarm"])
+    }
+
+    func testClockTimeInInMeansAt() {
+        XCTAssertEqual(ToolCall.parse(#"{"t":"timer","in":"13:00","l":"Call Sam"}"#)?.at, "13:00")
+        XCTAssertNil(ToolCall.parse(#"{"t":"timer","in":"13:00","l":"Call Sam"}"#)?.seconds)
     }
 
     func testBrainTimerTool() {
