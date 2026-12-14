@@ -112,6 +112,14 @@ Also offered: `AXBlockquoteSearchKey`, `AXLiveRegionSearchKey`, font, colour and
 - `AXScrollToVisible` on an element works: "scroll to X" is exact.
 - A scroll-wheel event posted to the system at a point in the window works (5 lines = 200 px, both ways). Posted to Chrome's process only, it does nothing. It is synthetic input, like a key, so only on "scroll up/down/left/right", and it lands on whatever is under that point.
 
+### Back, forward and menu commands
+
+Not yet measured.
+
+- "Go back", "go forward": press the app's own menu item through Accessibility (the menu bar is `AXMenuBar` on the app element; Chrome: History › Back and Forward; Safari: History › Back and Forward). No keys. Else press the toolbar's Back or Forward button (`AXButton`, label "Back"), which Chrome's native toolbar shows.
+- The same menu route works in most Mac apps, Electron apps included: "new tab", "reload", "zoom in", "close tab" are menu items. Code finds an item by title and checks it is enabled (`AXEnabled`) before pressing.
+- "Go up", "go down", "scroll up", "scroll down": scrolling (below).
+
 ### Why writing fails (Chromium source)
 
 - `accessibilityIsAttributeSettable` in `browser_accessibility_cocoa.mm` never says yes to `AXSelectedText`. Its newer path maps the write to `kReplaceSelectedText`, which the page process does not handle (`NOTREACHED` in `render_accessibility_impl.cc`).
