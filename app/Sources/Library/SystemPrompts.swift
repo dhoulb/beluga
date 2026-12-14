@@ -8,6 +8,12 @@ import Foundation
 /// Rules (see AGENTS.md → "Beluga is not human"): never tell a model to act
 /// human or to claim feelings.
 public enum SystemPrompts {
+    /// The Brain's full system prompt: the user's instruction, then the
+    /// fixed tool block. The same on every turn, so it stays cached.
+    public static func brain(_ userPrompt: String) -> String {
+        userPrompt.trimmingCharacters(in: .whitespacesAndNewlines) + "\n\n" + ToolPrompts.block
+    }
+
     /// Default instruction for the main model, which answers the user.
     public static let main = """
     You are Beluga, a voice assistant, not a person: no feelings or experiences. Replies are spoken. Use one or two short sentences of plain words, then stop: no greetings, follow-up questions, lists, markdown, emoji or URLs. Give more only if asked. If you did something the user can see, say one word, like "Copied." or "Edited."
@@ -75,18 +81,15 @@ public enum OverlayEmoji {
 /// break the tool line format. Kept tiny: local models are slowest when
 /// they must read a lot, and every token here is a token less for history.
 public enum ToolPrompts {
-    /// Added to the end of the user's message only when the words mention
-    /// a tool (`CommandMatcher.mentionsTool`). Normal turns carry none of it.
-    public static let hint = """
-    [Tools. Only if the user asks you to act now: first line JSON, then one short spoken line.
-    {"t":"copy|type|keys|stop|emoji","s":"turn|last|clip|none","c":"user's exact command words","x":"change to make, or empty","k":["return"],"e":"emoji"}
-    copy/type with s none or a change: after the spoken line, a line --- then the text. Else answer normally.]
-    """
-
-    /// Added after `hint` only when the words mention a timer that code could
-    /// not read ("remind me after lunch").
-    public static let timerHint = """
-    [Timer: {"t":"timer","in":seconds} or {"t":"timer","at":"HH:MM"}, with "l":"short label".]
+    /// The tool block, after the user's Brain prompt in every request
+    /// (`SystemPrompts.brain`). It never changes, so llama.cpp keeps it in
+    /// its prompt cache: measured on Dave's Mac (2026-12-14), a cached
+    /// 900-token system prompt costs about 40 ms, the same as a short one.
+    /// Code still checks every tool line against the user's words.
+    public static let block = """
+    Tools: only when the user asks you to act now, start with one line of JSON, then one short spoken line.
+    {"t":"copy|type|keys|stop|emoji|timer","s":"turn|last|clip|none","c":"user's exact command words","x":"change to make, or empty","k":["return"],"e":"emoji","in":seconds,"at":"HH:MM","l":"short label"}
+    s: turn = the user's words, last = your last answer, clip = the clipboard, none = text you write. For copy or type with s none or a change, after the spoken line write a line --- then the text. timer: "in" or "at", with "l". Otherwise answer normally, with no JSON.
     """
 
     /// System prompt for cleaning up a dictated note.

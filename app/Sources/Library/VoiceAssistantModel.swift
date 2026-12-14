@@ -251,7 +251,7 @@ public class VoiceAssistantModel: ObservableObject {
     public func warmUpModels() {
         guard isReady else { return }
         let setup = modelSetup
-        let main = mainSystemPrompt
+        let main = SystemPrompts.brain(mainSystemPrompt)
         let emotion = emotionSystemPrompt
         Task.detached(priority: .utility) {
             guard let stack = try? await setup.makeStack() else { return }
@@ -345,13 +345,13 @@ public class VoiceAssistantModel: ObservableObject {
         let engine = ConversationEngine(
             configProvider: { [weak self] in
                 guard let self else {
-                    return ConversationConfig(mode: .toggle, detectEndOfTurn: false, mainPrompt: SystemPrompts.main,
+                    return ConversationConfig(mode: .toggle, detectEndOfTurn: false, mainPrompt: SystemPrompts.brain(SystemPrompts.main),
                                               emotionPrompt: SystemPrompts.emotion, timings: .afterPause(seconds: 0))
                 }
                 return ConversationConfig(
                     mode: self.listeningMode,
                     detectEndOfTurn: self.isDetectionActive,
-                    mainPrompt: self.mainSystemPrompt,
+                    mainPrompt: SystemPrompts.brain(self.mainSystemPrompt),
                     emotionPrompt: self.emotionSystemPrompt,
                     timings: .afterPause(seconds: self.respondAfterPauses),
                     keepListening: self.keepListening,

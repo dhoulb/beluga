@@ -469,9 +469,8 @@ public final class ConversationEngine {
         // A pause after "and", "so" or "the" never ends the turn, so its
         // answer would always be thrown away.
         if let last = spokenWords(question).last, EmotionModel.hangingWords.contains(last) { return }
-        // A turn that mentions a tool gets the tool hint at the end of the
-        // turn; a draft without it would be thrown away too.
-        if CommandMatcher.mentionsTool(question) { return }
+        // Code runs this command itself, so a Brain answer would be thrown away.
+        if CommandMatcher.match(question) != .none { return }
         let messages = Self.brainMessages(question: question, history: memory.exchanges)
         draft = AnswerDraft(
             question: question,
@@ -824,12 +823,8 @@ extension ConversationEngine {
 
         switch plan {
         case .answer(let hint):
-            if hint {
-                brainQuestion = question + "\n\n" + ToolPrompts.hint
-                // Only timer words that code could not read add the timer line.
-                if TimerCommands.mentionsTimer(question) { brainQuestion += "\n" + ToolPrompts.timerHint }
-                draft = nil
-            }
+            // The tools are in the cached system prompt: nothing is added here.
+            _ = hint
         case .timer(let command):
             draft = nil
             (brainQuestion, historyNote) = await runTimerCommand(command)
@@ -873,7 +868,7 @@ extension ConversationEngine {
         var call: ToolCall?
         var badTool = false
         let mayUseTools: Bool
-        if case .answer(true) = plan { mayUseTools = true } else { mayUseTools = false }
+        if case .answer = plan { mayUseTools = true } else { mayUseTools = false }
 
         func handle(_ events: [BrainEvent]) async {
             for event in events {

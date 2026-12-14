@@ -208,7 +208,11 @@ public struct ConversationMemory {
     }
 
     /// How many exchanges the Brain sees (Dave, 2026-12-13: "last few turns").
-    public static let maxExchanges = 5
+    public static let maxExchanges = 8
+    /// When there are more than `maxExchanges`, the oldest are dropped down
+    /// to this many at once. Dropping one a turn would change the start of
+    /// the history every turn and break llama.cpp's prompt cache.
+    public static let trimTo = 4
     /// How long they are kept after listening stops.
     public static let keepFor: TimeInterval = 120
 
@@ -223,7 +227,7 @@ public struct ConversationMemory {
         guard !user.isEmpty, !assistant.isEmpty else { return }
         exchanges.append(Exchange(user: user, assistant: assistant))
         if exchanges.count > Self.maxExchanges {
-            exchanges.removeFirst(exchanges.count - Self.maxExchanges)
+            exchanges.removeFirst(exchanges.count - Self.trimTo)
         }
     }
 

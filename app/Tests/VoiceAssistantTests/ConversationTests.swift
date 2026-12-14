@@ -192,15 +192,19 @@ final class TurnRuleTests: XCTestCase {
         XCTAssertEqual(EmotionModel.decideTurn(transcript: "", model: .respond), .continue)
     }
 
-    func testMemoryKeepsTheLastFiveExchanges() {
+    func testMemoryDropsOldExchangesInBlocks() {
         var memory = ConversationMemory()
-        for index in 1...7 { memory.add(user: "Q\(index)", assistant: "A\(index)") }
-        XCTAssertEqual(memory.exchanges.map(\.user), ["Q3", "Q4", "Q5", "Q6", "Q7"])
+        for index in 1...8 { memory.add(user: "Q\(index)", assistant: "A\(index)") }
+        XCTAssertEqual(memory.exchanges.count, 8)
+        // The 9th drops the oldest down to 4 at once, so the cache breaks
+        // once every few turns, not every turn.
+        memory.add(user: "Q9", assistant: "A9")
+        XCTAssertEqual(memory.exchanges.map(\.user), ["Q6", "Q7", "Q8", "Q9"])
         memory.add(user: "  ", assistant: "ignored")
-        XCTAssertEqual(memory.exchanges.count, ConversationMemory.maxExchanges)
-        let messages = ConversationEngine.brainMessages(question: "Q8", history: memory.exchanges)
-        XCTAssertEqual(messages.count, 11)
-        XCTAssertEqual(messages.last?["content"], "Q8")
+        XCTAssertEqual(memory.exchanges.count, 4)
+        let messages = ConversationEngine.brainMessages(question: "Q10", history: memory.exchanges)
+        XCTAssertEqual(messages.count, 9)
+        XCTAssertEqual(messages.last?["content"], "Q10")
     }
 
     func testMemoryLastsTwoMinutesAfterListeningStops() {
