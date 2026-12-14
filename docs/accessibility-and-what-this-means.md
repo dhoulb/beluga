@@ -118,7 +118,7 @@ Also offered: `AXBlockquoteSearchKey`, `AXLiveRegionSearchKey`, font, colour and
 
 Not yet measured.
 
-- "Go back", "go forward": press the app's own menu item through Accessibility (the menu bar is `AXMenuBar` on the app element; Chrome: History › Back and Forward; Safari: History › Back and Forward). No keys. Else press the toolbar's Back or Forward button (`AXButton`, label "Back"), which Chrome's native toolbar shows.
+- "Go back", "go forward" (Dave, 2026-12-14): in a browser, press the app's own menu item through Accessibility (the menu bar is `AXMenuBar` on the app element; Chrome and Safari: History › Back and Forward), else the toolbar's Back or Forward button. No keys. In other apps, the nearest button labelled back, previous or prev (forward: forward, next), then a menu item named Back or Forward, else "not found".
 - The same menu route works in most Mac apps, Electron apps included: "new tab", "reload", "zoom in", "close tab" are menu items. Code finds an item by title and checks it is enabled (`AXEnabled`) before pressing.
 - "Go up", "go down", "scroll up", "scroll down": scrolling (below).
 
