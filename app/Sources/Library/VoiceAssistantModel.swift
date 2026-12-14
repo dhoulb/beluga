@@ -402,6 +402,13 @@ public class VoiceAssistantModel: ObservableObject {
         engine.onError = { [weak self] error in
             self?.conversationFailed(error)
         }
+        engine.onToolFailed = { [weak self] message in
+            // A tool that could not act (no Accessibility, app changed…)
+            // shows the error window too, never only a spoken line.
+            guard let self else { return }
+            self.errorPresenter?(message, self.conversation.heardText)
+            self.showEmoji(OverlayEmoji.error, motion: .error)
+        }
         engine.onHeard = { [weak self] heard in
             _ = self?.history.addTurn(heard: heard)
         }

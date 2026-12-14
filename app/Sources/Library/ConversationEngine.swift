@@ -106,6 +106,9 @@ public final class ConversationEngine {
     public var onEmoji: ((String, OverlayMotion) -> Void)?
     /// Something went wrong; the conversation has stopped.
     public var onError: ((Error) -> Void)?
+    /// A tool could not act (its spoken line, such as "Beluga needs
+    /// Accessibility permission…"). The conversation goes on.
+    public var onToolFailed: ((String) -> Void)?
     /// The final words of a turn, before the Brain answers (for History).
     public var onHeard: ((String) -> Void)?
     /// The Brain's full answer to the last heard turn (for History).
@@ -1191,6 +1194,11 @@ extension ConversationEngine {
                 let body = parser.bodyText
                 let outcome = await runBrainTool(call, body: body, question: question,
                                                  replaceBox: thisContext?.kind == .box, this: thisContext, again: againEntry, app: app, stack: stack)
+                // No note means the tool did nothing: show why, not only say it.
+                if outcome.note == nil, let line = outcome.line {
+                    trace("⚠️ \(call.tool.rawValue) failed: \(line)")
+                    await MainActor.run { if !self.isScripted { self.onToolFailed?(line) } }
+                }
                 if let line = outcome.line {
                     await MainActor.run { self.speak([line], generation: turnGeneration) }
                     spoken += (spoken.isEmpty ? "" : " ") + line
