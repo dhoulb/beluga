@@ -51,6 +51,43 @@ public enum AppTargets {
     }
 }
 
+// MARK: - Go
+
+/// "Open Chrome", "go to google.com", "search for flights to Cyprus", "open
+/// a new tab" (Dave, 2026-12-14). Links and searches use the default browser.
+public enum GoTargets {
+    /// Words that ask to go somewhere.
+    public static let goWords: Set<String> = ["open", "go", "tab", "switch", "launch", "start", "show", "visit", "navigate",
+                                              "search", "google", "look", "find", "bring"]
+
+    /// A link from what the Brain wrote: "google.com" → https://google.com.
+    /// nil if it is not a web address.
+    public static func link(_ text: String) -> URL? {
+        var value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty, !value.contains(" ") else { return nil }
+        if !value.lowercased().hasPrefix("http://") && !value.lowercased().hasPrefix("https://") { value = "https://" + value }
+        guard let url = URL(string: value), let host = url.host, host.contains(".") else { return nil }
+        return url
+    }
+
+    /// A Google search for the words.
+    public static func search(_ query: String) -> URL? {
+        var parts = URLComponents(string: "https://www.google.com/search")
+        parts?.queryItems = [URLQueryItem(name: "q", value: query)]
+        return parts?.url
+    }
+
+    /// True if the user's words name the link's site ("google" for
+    /// google.com), so the Brain cannot open a site of its own choosing.
+    public static func linkIsNamed(_ url: URL, in transcript: String) -> Bool {
+        let said = Set(spokenWords(transcript))
+        let joined = spokenWords(transcript).joined()
+        let host = (url.host ?? "").lowercased().replacingOccurrences(of: "www.", with: "")
+        let name = host.split(separator: ".").first.map(String.init) ?? host
+        return said.contains(name) || joined.contains(host.replacingOccurrences(of: ".", with: "")) || joined.contains(name)
+    }
+}
+
 /// Finds and drives apps. Main queue only.
 public enum AppLauncher {
     /// The app's location, from the alias list or its name.
@@ -95,6 +132,17 @@ public enum AppLauncher {
             try? await Task.sleep(nanoseconds: 100_000_000)
         }
         return bundle == nil
+    }
+
+    /// The default web browser.
+    public static var defaultBrowser: URL? {
+        URL(string: "https://example.com").flatMap { NSWorkspace.shared.urlForApplication(toOpen: $0) }
+    }
+
+    /// Opens a link in the default browser.
+    public static func openLink(_ url: URL) async -> Bool {
+        guard let browser = defaultBrowser else { return NSWorkspace.shared.open(url) }
+        return await open(browser, files: [url])
     }
 
     /// Saves text to a file for "open this in…", in Beluga's folder.

@@ -449,4 +449,25 @@ final class ToolRunnerTests: XCTestCase {
         XCTAssertTrue(hint.contains("copied to the clipboard 30 s ago"))
         XCTAssertTrue(hint.contains("\"t\":\"copy\""))
     }
+
+    // MARK: Go
+
+    func testGoLinksAndSearches() {
+        XCTAssertEqual(GoTargets.link("google.com")?.absoluteString, "https://google.com")
+        XCTAssertEqual(GoTargets.link("https://bbc.co.uk/news")?.host, "bbc.co.uk")
+        XCTAssertNil(GoTargets.link("flights to cyprus"))
+        XCTAssertEqual(GoTargets.search("flights to Cyprus")?.absoluteString, "https://www.google.com/search?q=flights%20to%20Cyprus")
+    }
+
+    func testGoNeedsTheUsersWords() {
+        let chrome = ToolCall.parse(#"{"t":"go","a":"Chrome"}"#)!
+        XCTAssertNotNil(ToolRunner.validate(chrome, transcript: "tab to Chrome", app: nil))
+        XCTAssertNil(ToolRunner.validate(chrome, transcript: "open Safari", app: nil))
+        let site = ToolCall.parse(#"{"t":"go","u":"google.com"}"#)!
+        XCTAssertNotNil(ToolRunner.validate(site, transcript: "open google.com", app: nil))
+        XCTAssertNil(ToolRunner.validate(ToolCall.parse(#"{"t":"go","u":"evil.example"}"#)!, transcript: "open google.com", app: nil))
+        let search = ToolCall.parse(#"{"t":"go","q":"flights to Cyprus"}"#)!
+        XCTAssertNotNil(ToolRunner.validate(search, transcript: "search for flights to Cyprus", app: nil))
+        XCTAssertNil(ToolRunner.validate(search, transcript: "what's the weather in Cyprus", app: nil))
+    }
 }

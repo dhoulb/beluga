@@ -10,6 +10,9 @@ public struct ToolCall: Equatable {
         case copy, type, keys, stop, emoji, timer
         /// Open, write or send in a named app ("a").
         case app
+        /// Go somewhere: switch to or open an app ("a"), open a link ("u"),
+        /// search the web ("q"), or a new browser tab ("x":"tab").
+        case go
         /// Read a text card ("b") out loud as it is: code sends it straight
         /// to the voice, never through the Brain.
         case say
@@ -39,6 +42,8 @@ public struct ToolCall: Equatable {
     public var query = ""
     /// App tool: the app's name ("VS Code").
     public var appName = ""
+    /// Go tool: a link ("google.com").
+    public var url = ""
     public var blob: Int?
     public var part = ""
     public var count: Int?
@@ -93,6 +98,7 @@ public struct ToolCall: Equatable {
         )
         call.query = ((object["q"] ?? object["query"]) as? String) ?? ""
         call.appName = ((object["a"] ?? object["app"]) as? String) ?? ""
+        call.url = ((object["u"] ?? object["url"]) as? String) ?? ""
         call.blob = (object["b"] as? NSNumber)?.intValue ?? (object["b"] as? String).flatMap { Int($0.trimmingCharacters(in: CharacterSet(charactersIn: "# "))) }
         call.part = ((object["p"] ?? object["part"]) as? String)?.lowercased() ?? ""
         call.count = (object["n"] as? NSNumber)?.intValue
@@ -111,6 +117,7 @@ public struct ToolCall: Equatable {
         if !at.isEmpty { parts.append("at=\(at)") }
         if !label.isEmpty { parts.append("l=\"\(label)\"") }
         if !appName.isEmpty { parts.append("a=\(appName)") }
+        if !url.isEmpty { parts.append("u=\(url)") }
         if !query.isEmpty { parts.append("q=\"\(query)\"") }
         if let blob { parts.append("b=#\(blob)") }
         if !part.isEmpty { parts.append("p=\(part)") }
@@ -316,6 +323,7 @@ public struct BrainStreamParser {
         case .keys: return "Done."
         case .timer: return "Set."
         case .app: return "Done."
+        case .go: return "Opened."
         case .stop: return "Bye."
         case .emoji, .find, .read, .say: return nil
         }

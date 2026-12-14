@@ -143,6 +143,13 @@ public final class ToolRunner {
             guard AppTargets.isNamed(call.appName, in: transcript),
                   !words.isDisjoint(with: AppTargets.actionWords) else { return nil }
             return call
+        case .go:
+            guard !words.isDisjoint(with: GoTargets.goWords) else { return nil }
+            if !call.appName.isEmpty, !AppTargets.isNamed(call.appName, in: transcript) { return nil }
+            if !call.url.isEmpty {
+                guard let url = GoTargets.link(call.url), GoTargets.linkIsNamed(url, in: transcript) else { return nil }
+            }
+            return call
         case .say:
             return words.isDisjoint(with: ["read", "say", "speak"]) ? nil : call
         case .find, .read:

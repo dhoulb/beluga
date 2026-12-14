@@ -1387,6 +1387,8 @@ extension ConversationEngine {
             return (nil, nil)
         case .app:
             return await runAppTool(call, body: body, question: question, this: this)
+        case .go:
+            return await runGoTool(call)
         case .say:
             // "Read me all of it": the card's words go straight to the voice.
             let blob = await MainActor.run { () -> BlobStore.Blob? in
@@ -1496,6 +1498,32 @@ extension ConversationEngine {
             }
             return (nil, "(\(ToolRunner.copiedNote(result)))")
         }
+    }
+
+    /// "Open Chrome", "go to google.com", "search for flights to Cyprus",
+    /// "open a new tab". Links and searches open in the default browser.
+    private func runGoTool(_ call: ToolCall) async -> (line: String?, note: String?) {
+        if !call.appName.isEmpty {
+            guard let url = await MainActor.run(body: { AppLauncher.url(for: call.appName) }) else {
+                return ("I couldn't find \(call.appName).", nil)
+            }
+            guard await AppLauncher.open(url, files: []) else { return ("I couldn't open \(call.appName).", nil) }
+            return (nil, "(opened \(url.deletingPathExtension().lastPathComponent))")
+        }
+        if let link = GoTargets.link(call.url) ?? (call.query.isEmpty ? nil : GoTargets.search(call.query)) {
+            guard await AppLauncher.openLink(link) else { return ("I couldn't open that.", nil) }
+            return (nil, "(opened \(link.absoluteString))")
+        }
+        if call.change.lowercased() == "tab" {
+            guard let browser = AppLauncher.defaultBrowser, await AppLauncher.open(browser, files: []) else {
+                return ("I couldn't open the browser.", nil)
+            }
+            let front = await MainActor.run { FrontApp.current() }
+            if let block = tools.keyboard.check(front) { return (Self.sentence(block.note), nil) }
+            await tools.keyboard.press([KeyChord(name: "cmd+t", keyCode: 17, command: true, spoken: [])])
+            return (nil, "(opened a new tab)")
+        }
+        return ("I wasn't sure where to go.", nil)
     }
 
     /// "Open this in VS Code", "write this in Claude Code", "send … to
