@@ -675,8 +675,12 @@ public final class ConversationEngine {
         }
         let started = Date()
         let app = FrontApp.current()
+        // Only a word count, never the text: the Brain reads it with a tool.
+        var clipboardWords: Int?
+        if case .text(let clip) = tools.clipboard.readText() { clipboardWords = ToolRunner.wordCount(clip) }
         turnSituation = Situation.text(now: Date(), appName: app?.name, window: Situation.windowTitle(of: app),
-                                       selected: Situation.hasSelection(), timers: timers?.summary() ?? "")
+                                       selected: Situation.hasSelection(), clipboardWords: clipboardWords,
+                                       timers: timers?.summary() ?? "")
         situationAt = Date()
         latencyLog.log("Situation read in \(Date().timeIntervalSince(started) * 1000, format: .fixed(precision: 0)) ms")
         guard let stack else { return }
