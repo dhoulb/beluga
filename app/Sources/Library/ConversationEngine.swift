@@ -1128,6 +1128,13 @@ extension ConversationEngine {
                 guard let clean = await ConversationEngine.change(text, instruction: "clean up", stack: stack) else { return }
                 await MainActor.run { _ = tools.replaceCopy(clean, ifStill: changeCount) }
             }
+        } else {
+            // Exact words, but with clear mishearings fixed ("by milk" →
+            // "buy milk"), in the background like a clean-up.
+            Task.detached {
+                guard let fixed = await ConversationEngine.fixHearing(text, stack: stack) else { return }
+                await MainActor.run { _ = tools.replaceCopy(fixed, ifStill: changeCount) }
+            }
         }
         return (ToolRunner.note(ToolRunner.copiedNote(text, cleaning: cleaning)), "(\(ToolRunner.copiedNote(text)))")
     }
@@ -1256,6 +1263,28 @@ extension ConversationEngine {
 
     /// Changes text with the Brain: a clean-up, or any instruction. The
     /// text is data in a call with no tools. nil on failure.
+    /// The words with clear speech-to-text mistakes fixed, or nil when
+    /// nothing changed or the model rewrote more than a fix would.
+    static func fixHearing(_ text: String, stack: ModelStack) async -> String? {
+        let reply = try? await stack.client.chat(
+            model: stack.brain,
+            messages: [["role": "user", "content": text]],
+            system: ToolPrompts.fixHearing
+        )
+        return acceptFix(original: text, fixed: reply)
+    }
+
+    /// Keeps a fix only if it is a small change: same number of words, give
+    /// or take one, and most words the same.
+    static func acceptFix(original: String, fixed: String?) -> String? {
+        let fixed = fixed?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !fixed.isEmpty, fixed != original else { return nil }
+        let before = spokenWords(original), after = spokenWords(fixed)
+        guard abs(before.count - after.count) <= 1, !before.isEmpty else { return nil }
+        let same = zip(before, after).filter { $0 == $1 }.count
+        return Double(same) >= Double(before.count) * 0.7 ? fixed : nil
+    }
+
     static func change(_ text: String, instruction: String, stack: ModelStack) async -> String? {
         let cleanUp = ToolPrompts.isCleanUp(instruction)
         let message = cleanUp ? text : ToolPrompts.changeMessage(instruction: instruction, text: text)

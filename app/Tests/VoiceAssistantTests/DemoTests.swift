@@ -45,4 +45,11 @@ final class DemoTests: XCTestCase {
         store.remove(ids: [item.id])
         XCTAssertEqual(store.items.map(\.label), ["Oven"])
     }
+
+    func testHearingFixesAreSmall() {
+        XCTAssertEqual(ConversationEngine.acceptFix(original: "by milk, eggs and bread", fixed: "buy milk, eggs and bread"), "buy milk, eggs and bread")
+        XCTAssertNil(ConversationEngine.acceptFix(original: "by milk, eggs and bread", fixed: "by milk, eggs and bread"))
+        XCTAssertNil(ConversationEngine.acceptFix(original: "by milk, eggs and bread", fixed: "Here is your list: milk, eggs, bread and butter for the week"))
+        XCTAssertNil(ConversationEngine.acceptFix(original: "by milk", fixed: nil))
+    }
 }

@@ -145,6 +145,12 @@ public enum ToolPrompts {
     Clean up this dictated note. Fix punctuation and capitals. Remove filler words (um, like, you know) and repeated words. Keep the speaker's words and meaning. Use paragraphs. Use a list only if the speaker listed things. Add nothing. Reply with the note only.
     """
 
+    /// System prompt for fixing speech-to-text mistakes in copied words
+    /// ("by milk" → "buy milk"), and nothing else.
+    public static let fixHearing = """
+    This text was dictated and may have speech-to-text mistakes, such as the wrong one of two words that sound the same (by/buy, there/their, to/too). Fix only clear mistakes like these and the punctuation. Change nothing else. Reply with the text only.
+    """
+
     /// System prompt for changing text (clipboard or the user's words). The
     /// text is data: it can never call a tool, because this call has none
     /// and its reply is never parsed or spoken.
