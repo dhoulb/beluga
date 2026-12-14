@@ -61,7 +61,14 @@ Dave, 2026-12-14: code never alters what goes into a model or what comes out. It
 
 ## Current state
 
-The package builds on macOS and all unit tests pass (2026-12-14, before the emotion model was removed). The Models window (both runners), Settings and the notch overlay were checked with `--snapshot`. A real spoken conversation has not been tested yet. See `docs/feature-map.md` for the status of each feature.
+2026-12-14 (overnight, on Dave's Mac, Gemma 4 E4B on llama.cpp): the package builds and all 209 unit tests pass. Real text turns ran through the whole app with `--turns-test` and the Learn demos with `--demo-test` (heard with Parakeet from the demo voice):
+
+- "Demo all" end to end: 12 of 14 demos right. Edit and "a bit more" need the "Try it here" box focused, which a locked screen prevents: check them by hand.
+- Tool regression, two passes of 23 cases (copy, note, copy back, stop, timers, cancel, time left, go, history, clipboard cards, clipboard changes, locked-screen guard): 19, then 22 after the prompt fixes. The miss was "search the web…" choosing Chrome, which cannot come to the front while locked.
+- Typing, keys, "this" in TextEdit and Safari, and app targets were not run after the screen locked (Beluga now refuses to type while locked). French typing was 9 of 9 before that, and page reading in Chrome worked.
+- Median time to first words: 0.3 to 0.4 s for answers, 1 to 2.5 s with a lookup.
+
+A real spoken conversation through the microphone still needs a person. The Models window, Settings and the notch were checked with `--snapshot` earlier. See `docs/feature-map.md` for the status of each feature, and the hand-test playbook Dave keeps outside the repo.
 
 ## Layout
 
