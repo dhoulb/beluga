@@ -73,6 +73,7 @@ Last checked: 2026-12-14. The app builds and all 162 unit tests pass. The Models
 | Follow-up turns | Built | Toggle with detection only: listens again after each answer; 10 s of no speech ends the conversation |
 | Barge-in: talk over Beluga to stop it | Off for now | Needs echo cancellation, which on a Mac gives 9-channel input that speech recognition cannot read (nothing was heard). The hotkey interrupts |
 | Microphone heard and transcribed | Working | Checked on a Mac with `--listen-test`: echo cancellation off hears and transcribes; on hears nothing |
+| Beluga's own voice heard back ("Yeah." right after an answer) is ignored | Built | A one-word filler within 1.5 s of the answer ending, unless Beluga asked a question. Found in the live test on 2026-12-14 |
 | Error window on any conversation error: the plain error, what Beluga heard, "Copy input to clipboard" | Built | Checked with `--snapshot` (`error.png`); speech recognition errors included |
 | "I didn't catch that." when a turn the user ended has no words | Built | Instead of stopping silently |
 | Test set of example transcripts to compare emotion models | Planned | Runs against a runner on a Mac; not part of unit tests |

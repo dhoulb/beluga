@@ -68,4 +68,12 @@ final class DemoTests: XCTestCase {
     func testSendNoteIsATypeTool() {
         XCTAssertNotNil(ToolRunner.validate(ToolCall(tool: .type, source: .none), transcript: "send this to Ana hello", app: nil))
     }
+
+    func testEchoAfterAnswerIsIgnored() {
+        XCTAssertTrue(ConversationEngine.isLikelyEcho("Yeah.", speechAfterAnswer: 0.4, answeringQuestion: false))
+        XCTAssertFalse(ConversationEngine.isLikelyEcho("Yeah.", speechAfterAnswer: 0.4, answeringQuestion: true))
+        XCTAssertFalse(ConversationEngine.isLikelyEcho("Yeah.", speechAfterAnswer: 3, answeringQuestion: false))
+        XCTAssertFalse(ConversationEngine.isLikelyEcho("Yeah, what about Germany?", speechAfterAnswer: 0.4, answeringQuestion: false))
+        XCTAssertFalse(ConversationEngine.isLikelyEcho("Yeah.", speechAfterAnswer: nil, answeringQuestion: false))
+    }
 }

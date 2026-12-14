@@ -173,6 +173,10 @@ public final class ConversationEngine {
     /// When words were last heard. Turns of room noise with no words do not
     /// count, so a noisy room cannot keep Beluga listening forever.
     private var lastWordsAt = Date()
+    /// When Beluga's spoken answer finished, for the echo check.
+    private var answerEndedAt: Date?
+    /// When speech first started in this turn.
+    private var firstSpeechAt: Date?
     /// Gives the wake word audio for the first turn, right before the
     /// microphone starts (see `WakeWordListener.takeAudio`).
     private var takeWakeAudio: (() -> (samples: [Float], sampleRate: Double))?
@@ -417,6 +421,7 @@ public final class ConversationEngine {
         transcriptIsCurrent = false
         pauseTranscribeTask?.cancel()
         transcript = ""
+        firstSpeechAt = nil
         loudSince = nil
         turnStartTime = ProcessInfo.processInfo.systemUptime
         if let preRoll, !preRoll.samples.isEmpty {
@@ -511,7 +516,13 @@ public final class ConversationEngine {
             }
             if Task.isCancelled { return }
             latencyLog.log("Question ready after \(Date().timeIntervalSince(endedAt), format: .fixed(precision: 2)) s")
-            let finalQuestion = question
+            // Beluga's own voice heard back right after an answer ("Yeah.").
+            let echo = await MainActor.run { () -> Bool in
+                let gap = self.answerEndedAt.flatMap { ended in self.firstSpeechAt.map { $0.timeIntervalSince(ended) } }
+                return Self.isLikelyEcho(question, speechAfterAnswer: gap, answeringQuestion: self.config.answeringQuestion)
+            }
+            if echo { latencyLog.log("Ignored a likely echo of Beluga's voice") }
+            let finalQuestion = echo ? "" : question
             if !finalQuestion.isEmpty { await MainActor.run { self.lastWordsAt = Date() } }
             await MainActor.run { self.heardText = finalQuestion }
             guard !finalQuestion.isEmpty else {
@@ -543,6 +554,18 @@ public final class ConversationEngine {
     /// Beluga listens for the answer. The Brain only asks when it needs
     /// something (its prompt forbids follow-up offers), so a final "?" is
     /// the signal: no tool line or extra tokens needed.
+    /// True if a turn is probably Beluga's own voice heard back: one short
+    /// filler word ("Yeah.", "OK.") that started within `echoWindow` of the
+    /// answer ending, when Beluga did not ask a question.
+    static func isLikelyEcho(_ text: String, speechAfterAnswer: TimeInterval?, answeringQuestion: Bool) -> Bool {
+        guard !answeringQuestion, let gap = speechAfterAnswer, gap < echoWindow else { return false }
+        let words = spokenWords(text)
+        return words.count == 1 && echoWords.contains(words[0])
+    }
+
+    static let echoWindow: TimeInterval = 1.5
+    static let echoWords: Set<String> = ["yeah", "yes", "yep", "ok", "okay", "mm", "mhm", "hmm", "uh", "um", "right", "so", "oh"]
+
     static func asksUser(_ spoken: String) -> Bool {
         spoken.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "\"'”’)"))).hasSuffix("?")
     }
@@ -782,6 +805,7 @@ public final class ConversationEngine {
             if let event {
                 switch event {
                 case .speechStarted:
+                    if firstSpeechAt == nil { firstSpeechAt = Date() }
                     isPaused = false
                     dropDraft()
                     transcriptIsCurrent = false
@@ -1141,6 +1165,7 @@ extension ConversationEngine {
                 if (keepGoing || asked) && !self.stopAfterAnswer {
                     if asked { latencyLog.log("Beluga asked a question: listening for the answer") }
                     self.isFollowUp = true
+                    self.answerEndedAt = Date()
                     self.beginTurn()
                 } else {
                     self.stop()
