@@ -961,6 +961,14 @@ extension ConversationEngine {
         let tools = self.tools
         let app = await MainActor.run { self.frontApp }
 
+        // Code reads the words (`plan`), but only the Brain decides to act
+        // (Dave, 2026-12-14: code fast paths guess wrong). Code's reading goes
+        // to the Brain as a hint with the facts it found; the Brain writes the
+        // tool line and the text, code checks it and acts. Only "stop" said
+        // alone and stopping a ringing timer act at once.
+        var expected: Set<ToolCall.Tool> = []
+        var fallbackText = ""
+        var sends = false
         switch plan {
         case .answer(let hint):
             // The tools are in the cached system prompt: nothing is added here,
@@ -972,12 +980,14 @@ extension ConversationEngine {
             }
         case .timer(let command):
             draft = nil
-            (brainQuestion, historyNote) = await runTimerCommand(command)
+            expected = [.timer]
+            brainQuestion = question + "\n" + (await timerHint(command))
         case .dismissTimers:
             draft = nil
             await MainActor.run { self.timers?.dismissRinging() }
             brainQuestion = ToolRunner.note("stopped the ringing timer")
         case .recall(let query):
+            // Read only: code searches, the Brain answers from the hits.
             draft = nil
             await MainActor.run { self.onEmoji?(OverlayEmoji.lookup, .thinking) }
             var find = ToolCall(tool: .find)
@@ -988,29 +998,23 @@ extension ConversationEngine {
             draft = nil
             // "Take a note" writes into the focused text field if there is one.
             let writes = kind == .write || kind == .send || (kind == .note && tools.keyboard.focusTakesText())
-            if writes {
-                let send = kind == .send || CommandMatcher.endsWithSend(question)
-                (brainQuestion, historyNote) = await typeFromCode(text, app: app, send: send)
-            } else {
-                (brainQuestion, historyNote) = await copyFromCode(text, cleaning: kind == .cleanUp, stack: stack)
-            }
-        case .copyBack(_, let text):
+            sends = writes && (kind == .send || CommandMatcher.endsWithSend(question))
+            expected = [writes ? .type : .copy]
+            fallbackText = text
+            brainQuestion = question + "\n" + ToolPrompts.noteHint(text, type: writes, send: sends, cleanUp: kind == .cleanUp)
+        case .copyBack(let source, let text):
             draft = nil
-            (brainQuestion, historyNote) = await copyFromCode(text, cleaning: false, stack: stack)
+            expected = [.copy]
+            fallbackText = text
+            brainQuestion = question + "\n" + ToolPrompts.copyBackHint(text, last: source == .last)
         case .stop:
             draft = nil
             await MainActor.run { self.stopAfterAnswer = true }
             brainQuestion = ToolRunner.note("stopped listening, as the user asked")
         case .keys(let chords):
             draft = nil
-            if let block = tools.keyboard.check(app) {
-                brainQuestion = ToolRunner.note(block.note)
-            } else {
-                await tools.keyboard.press(chords)
-                await MainActor.run { self.onEmoji?(OverlayEmoji.done, .reaction) }
-                brainQuestion = ToolRunner.note("pressed \(ToolRunner.describe(chords))")
-                historyNote = "(pressed \(ToolRunner.describe(chords)))"
-            }
+            expected = [.keys]
+            brainQuestion = question + "\n" + ToolPrompts.keysHint(chords.map(\.name))
         }
         if draft == nil { early?.cancel() }
 
@@ -1030,7 +1034,10 @@ extension ConversationEngine {
         var call: ToolCall?
         var badTool = false
         let mayUseTools: Bool
-        if case .answer = plan { mayUseTools = true } else { mayUseTools = false }
+        switch plan {
+        case .stop, .dismissTimers: mayUseTools = false
+        default: mayUseTools = true
+        }
 
         func handle(_ events: [BrainEvent]) async {
             for event in events {
@@ -1040,8 +1047,11 @@ extension ConversationEngine {
                 case .tool(let suggested):
                     // Only on turns that mention a tool, only once, and only
                     // if the user's words back it up.
+                    // A tool code also read from the words ("copy this…") is
+                    // backed by them even if worded as a question.
                     guard mayUseTools, call == nil,
-                          let checked = ToolRunner.validate(suggested, transcript: checkText, app: app) else {
+                          let checked = ToolRunner.validate(suggested, transcript: checkText, app: app)
+                            ?? (expected.contains(suggested.tool) && suggested.tool != .keys ? suggested : nil) else {
                         latencyLog.log("Tool line ignored")
                         continue
                     }
@@ -1094,8 +1104,11 @@ extension ConversationEngine {
                 call = checked
             }
             if let call {
-                let outcome = await runBrainTool(call, body: parser.bodyText.isEmpty ? ToolRunner.textFromSpoken(parser.spokenText) : parser.bodyText,
-                                                 question: question, app: app, stack: stack)
+                var body = parser.bodyText.isEmpty ? ToolRunner.textFromSpoken(parser.spokenText) : parser.bodyText
+                // A note the Brain confirmed but did not write out: the user's
+                // own words, so input is never lost.
+                if body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { body = fallbackText }
+                let outcome = await runBrainTool(call, body: body, question: question, send: sends, app: app, stack: stack)
                 if let line = outcome.line {
                     await MainActor.run { self.speak([line], generation: turnGeneration) }
                     spoken += (spoken.isEmpty ? "" : " ") + line
@@ -1183,77 +1196,20 @@ extension ConversationEngine {
         }
     }
 
-    /// Copies text that code found (a note or "copy all of that") at once,
-    /// so it is never lost, and starts a clean-up if asked. Returns the
-    /// note for the Brain and for History.
-    private func copyFromCode(_ text: String, cleaning: Bool, stack: ModelStack) async -> (String, String?) {
-        guard !text.isEmpty else {
-            return (ToolRunner.note("found nothing to copy, so copied nothing"), nil)
-        }
-        let tools = self.tools
-        let changeCount = await MainActor.run { () -> Int in
-            let count = tools.copy(text)
-            self.onEmoji?(OverlayEmoji.done, .reaction)
-            return count
-        }
-        if cleaning {
-            // Not tied to the turn: a barge-in must not lose the clean copy.
-            Task.detached {
-                guard let clean = await ConversationEngine.change(text, instruction: "clean up", stack: stack) else { return }
-                await MainActor.run { _ = tools.replaceCopy(clean, ifStill: changeCount) }
-            }
-        } else {
-            // Exact words, but with clear mishearings fixed ("by milk" →
-            // "buy milk"), in the background like a clean-up.
-            Task.detached {
-                guard let fixed = await ConversationEngine.fixHearing(text, stack: stack) else { return }
-                await MainActor.run { _ = tools.replaceCopy(fixed, ifStill: changeCount) }
-            }
-        }
-        return (ToolRunner.note(ToolRunner.copiedNote(text, cleaning: cleaning)), "(\(ToolRunner.copiedNote(text)))")
-    }
-
-    /// Types a dictated note at the cursor. No copy fallback: if it cannot
-    /// type, the Brain says why and the user fixes it. History keeps the words.
-    private func typeFromCode(_ text: String, app: FrontApp?, send: Bool) async -> (String, String?) {
-        guard !text.isEmpty else { return (ToolRunner.note("there was nothing to type"), nil) }
-        let tools = self.tools
-        if let block = tools.keyboard.check(app) { return (ToolRunner.note(block.note), nil) }
-        guard await tools.keyboard.insert(text) else {
-            return (ToolRunner.note("the text field did not take the text"), nil)
-        }
-        // "…, send it": press return after typing, if it is still safe.
-        // Never in a terminal, where return runs the line.
-        let sent = send && app?.isTerminal != true && tools.keyboard.check(app) == nil
-        if sent, let enter = KeyChord.named("return") { await tools.keyboard.press([enter]) }
-        await MainActor.run { self.onEmoji?(OverlayEmoji.done, .reaction) }
-        let note = (sent ? "typed and sent " : "typed ") + "\(ToolRunner.wordCount(text)) words"
-        return (ToolRunner.note(note), "(\(note))")
-    }
-
-    /// Runs a timer command that code understood. Returns the note for the
-    /// Brain (which writes the spoken line) and for History.
-    private func runTimerCommand(_ command: TimerCommand) async -> (String, String?) {
-        await MainActor.run { () -> (String, String?) in
-            guard let timers = self.timers else { return (ToolRunner.note("timers are not available"), nil) }
+    /// Code's reading of a timer command, for the Brain: the exact time it
+    /// read and the timers that exist, so the Brain's timer line is right.
+    private func timerHint(_ command: TimerCommand) async -> String {
+        await MainActor.run { () -> String in
+            let list = self.timers?.summary() ?? ""
+            let existing = list.isEmpty ? "There are no timers." : "Timers now: \(list)."
             switch command {
             case .set(let request):
-                let item = timers.add(request)
-                self.onEmoji?(OverlayEmoji.timer, .reaction)
-                let what = "set \(request.kind.rawValue) \"\(item.label)\" for \(TimerCommands.clockText(item.fireDate)), in \(TimerCommands.remaining(until: item.fireDate))"
-                return (ToolRunner.note(what), "(\(what))")
-            case .cancel(let label, let all):
-                let cancelled = timers.cancel(label: label, all: all)
-                if cancelled.isEmpty {
-                    let list = timers.summary()
-                    let what = list.isEmpty ? "found no timers to cancel" : "did not know which to cancel. Timers: \(list)"
-                    return (ToolRunner.note(what), nil)
-                }
-                let what = "cancelled " + cancelled.map(\.label).joined(separator: ", ")
-                return (ToolRunner.note(what), "(\(what))")
+                let seconds = max(1, Int(request.fireDate.timeIntervalSinceNow.rounded()))
+                return ToolPrompts.hint("Code read a \(request.kind.rawValue) \"\(request.label)\" at \(TimerCommands.clockText(request.fireDate)), in \(TimerCommands.remaining(until: request.fireDate)). If that is right, use {\"t\":\"timer\",\"in\":\(seconds),\"l\":\"\(request.label)\"}. \(existing)")
+            case .cancel:
+                return ToolPrompts.hint("\(existing) To cancel one use {\"t\":\"timer\",\"x\":\"cancel\",\"l\":\"its label\"}, or \"l\":\"all\".")
             case .list:
-                let list = timers.summary()
-                return (ToolRunner.note(list.isEmpty ? "checked: there are no timers" : "checked the timers: \(list)"), nil)
+                return ToolPrompts.hint(existing + " Answer from this.")
             }
         }
     }
@@ -1261,13 +1217,20 @@ extension ConversationEngine {
     /// Runs a tool the Brain asked for, after its reply has streamed.
     /// Returns a line to speak only when something went wrong, and a note
     /// for History.
-    private func runBrainTool(_ call: ToolCall, body: String, question: String, app: FrontApp?,
+    private func runBrainTool(_ call: ToolCall, body: String, question: String, send: Bool = false, app: FrontApp?,
                               stack: ModelStack) async -> (line: String?, note: String?) {
         let tools = self.tools
         switch call.tool {
         case .emoji, .find, .read:
             return (nil, nil)
         case .timer:
+            if call.change.lowercased() == "cancel" {
+                let label = call.label.trimmingCharacters(in: .whitespacesAndNewlines)
+                let all = label.isEmpty || label.lowercased() == "all"
+                let cancelled = await MainActor.run { self.timers?.cancel(label: all ? "" : label, all: all) ?? [] }
+                if cancelled.isEmpty { return ("I couldn't find that timer.", nil) }
+                return (nil, "(cancelled " + cancelled.map(\.label).joined(separator: ", ") + ")")
+            }
             let now = Date()
             let date: Date?
             if let seconds = call.seconds, seconds >= 1 {
@@ -1277,7 +1240,7 @@ extension ConversationEngine {
             }
             guard let date else { return ("Sorry, I couldn't work out the time.", nil) }
             let label = call.label.trimmingCharacters(in: .whitespacesAndNewlines)
-            let request = TimerRequest(kind: .timer, label: label.isEmpty ? "Timer" : label, fireDate: date)
+            let request = TimerRequest(kind: TimerCommands.kind(of: question), label: label.isEmpty ? "Timer" : label, fireDate: date)
             await MainActor.run {
                 self.timers?.add(request)
                 self.onEmoji?(OverlayEmoji.timer, .reaction)
@@ -1322,7 +1285,7 @@ extension ConversationEngine {
                 // No copy fallback: the user fixes the cause (such as Accessibility).
                 if let block = tools.keyboard.check(app) { return (Self.sentence(block.note), nil) }
                 _ = await tools.keyboard.insert(result)
-                let send = CommandMatcher.endsWithSend(question) && app?.isTerminal != true && tools.keyboard.check(app) == nil
+                let send = (send || CommandMatcher.endsWithSend(question)) && app?.isTerminal != true && tools.keyboard.check(app) == nil
                 if send, let enter = KeyChord.named("return") { await tools.keyboard.press([enter]) }
                 await MainActor.run { self.onEmoji?(OverlayEmoji.done, .reaction) }
                 return (nil, "(\(send ? "typed and sent" : "typed") \(ToolRunner.wordCount(result)) words)")
@@ -1337,28 +1300,6 @@ extension ConversationEngine {
 
     /// Changes text with the Brain: a clean-up, or any instruction. The
     /// text is data in a call with no tools. nil on failure.
-    /// The words with clear speech-to-text mistakes fixed, or nil when
-    /// nothing changed or the model rewrote more than a fix would.
-    static func fixHearing(_ text: String, stack: ModelStack) async -> String? {
-        let reply = try? await stack.client.chat(
-            model: stack.brain,
-            messages: [["role": "user", "content": text]],
-            system: ToolPrompts.fixHearing
-        )
-        return acceptFix(original: text, fixed: reply)
-    }
-
-    /// Keeps a fix only if it is a small change: same number of words, give
-    /// or take one, and most words the same.
-    static func acceptFix(original: String, fixed: String?) -> String? {
-        let fixed = fixed?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        guard !fixed.isEmpty, fixed != original else { return nil }
-        let before = spokenWords(original), after = spokenWords(fixed)
-        guard abs(before.count - after.count) <= 1, !before.isEmpty else { return nil }
-        let same = zip(before, after).filter { $0 == $1 }.count
-        return Double(same) >= Double(before.count) * 0.7 ? fixed : nil
-    }
-
     static func change(_ text: String, instruction: String, stack: ModelStack) async -> String? {
         let cleanUp = ToolPrompts.isCleanUp(instruction)
         let message = cleanUp ? text : ToolPrompts.changeMessage(instruction: instruction, text: text)

@@ -93,10 +93,10 @@ Last checked: 2026-12-14. The app builds and all 162 unit tests pass. The Models
 | --- | --- | --- |
 | Black panel drops down from the MacBook notch | Working | Shape and position checked with `--snapshot`; spring animation, click-through, all Spaces not yet checked live |
 | Pill under the menu bar on screens without a notch | Built | |
-| 👂 listening, slow pulse | Built | Also shown while the runner starts. Status icons (👂 💭 🔵) are drawn smaller (17 pt) than reactions (22 pt) |
+| 👂 listening, slow pulse | Built | Also shown while the runner starts. Status icons (👂 💭 💬) are drawn smaller (17 pt) than reactions (22 pt) |
 | Reaction emoji pops to twice its size, springs back, then pulses slowly | Built | Size checked with `--snapshot`; the pop itself (an animation) still needs a look on the Mac. Off with Reduce motion |
 | 💭 thinking, faster pulse | Built | |
-| 🔵 speaking, gentle pulse | Built | |
+| 💬 speaking, gentle pulse | Built | |
 | ⚠️ error, hides after 3 s | Built | |
 | Respects "Reduce motion" | Built | Fades in place of scale animations |
 
@@ -143,24 +143,24 @@ Last checked: 2026-12-14. The app builds and all 162 unit tests pass. The Models
 
 ## Tools
 
-Beluga can act, not only talk. Code finds the common commands with plain phrase rules and runs them with no model. Only turns that mention a tool word ("copy", "clipboard", "type", "press"…) give the Brain a short tool hint (about 50 tokens); other turns carry no tool text. With the hint, the Brain's reply may start with a JSON tool line, then the line to speak. Code checks every tool line against the user's own words before it acts. The command words are never copied or typed. The model writes what Beluga says ("Copied."), not the tool.
+Beluga can act, not only talk. Only the Brain decides to act (Dave, 2026-12-14: code fast paths guess wrong). Code reads the words with plain phrase rules and gives the Brain what it noticed as a short hint after the words ("the user dictated a note to copy: …", the time it read, the timers that exist). The Brain's reply may start with a JSON tool line, then the line to speak, then `---` and the text to copy or type. Code checks every tool line against the user's own words before it acts, and copies or types exactly the Brain's text. Only "stop listening" said alone and stopping a ringing timer act at once, with no model. The command words are never copied or typed. The model writes what Beluga says ("Copied."), not the tool.
 
 | Feature | Status | Notes |
 | --- | --- | --- |
 | Tool framework: phrase rules, turn plan, tool line in the Brain's stream, command stripping, checks | Built | Code in `Sources/Library/Tools/`. History keeps the spoken line and a short note ("copied 42 words to the clipboard") |
-| Copy to clipboard: "copy all of that" at the end, middle or start of the turn; "copy your last answer" | Built | Copies at once, shows ✅ |
+| Copy to clipboard: "copy all of that" at the end, middle or start of the turn; "copy your last answer" | Built | The Brain writes the text (fixing clear mishearings, "by milk" → "buy milk"), then code copies it and shows ✅. The last answer is copied as it is |
 | Dictation: "copy this…", "take a note…", "make a note…", "jot this down…" | Built | Notch shows ✍️. Questions in the note do not end it. Ends on an end phrase ("done", "that's it"), the hotkey, Stop listening, or its own silence (2 s if the note looks finished, else 4 s), whatever "Respond after pauses" says |
 | Writing dictation: "write this…", "type this…", "write this down…" | Built | Types the words at the cursor. "Take a note…" also types when a text box has focus, else copies. The check uses Accessibility: a text field, text area, search field or combo box role, or settable selected text. Chrome and Electron apps hide their text boxes until asked, so Beluga sets `AXManualAccessibility` on the front app (Electron), then `AXEnhancedUserInterface` for a Chromium browser, and checks again |
 | Send: "send this…", or "…, send it" at the end of a writing note | Built | Types the words, then presses return. "Send it" must be its own clause at the end, so "tell him I'll send it" is not a send. Checks again before return; never in a terminal. "Send it" alone presses return |
 | Notes that open with an instruction ("copy this in all caps: …", "as a list…") | Built | Go to the Brain, which makes the text, then copies or types it |
-| Clean up, then copy | Built | The raw note is copied at once; the tidy version replaces it only if nothing else was copied since |
+| Clean up, then copy | Built | The Brain writes the tidy note, then code copies it. If the Brain confirms but writes no text, the user's own words are used |
 | Read the clipboard, change it, put it back | Built | Clipboard text goes to a separate call with no tools, and is never spoken. Password-manager items are refused. Limit 20,000 characters |
 | Type at the cursor | Built | Accessibility insert, else paste and put the clipboard back. Only into the app that was in front when the turn started; never into password fields. Asks for Accessibility permission on first use. With Accessibility off it says so and does nothing (no copy fallback) |
 | Press keys | Built | "Press enter", "hit tab then enter", "select all", "undo". Fixed list of chords (no ⌘Q or ⌘W), at most 3 a turn, 1 in a terminal |
 | Stop listening tool: "stop listening", "end listening"; "off", "turn off", "switch off" only as the whole turn ("Beluga, off") | Built | Same as the menu's Stop listening. "Turn off the lights" is not a stop; other wordings ("you can switch yourself off now") go to the Brain, which decides from the context; while a timer rings, "off" stops the ringing |
 | Emoji tool | Built | The Brain may show one emoji |
-| Timers, alarms and reminders: "set a timer for 5 minutes for the pasta", "remind me at 3 about my doctor's appointment", "wake me at 7" | Built | Code reads the time (no model). Shown beside the notch: "⏰ Doctor's appointment (4 min)" for 4 s, then a small "⏰ 4m". Rings with a sound and an orange pulse until clicked, the hotkey, or "stop". Saved in `Beluga/timers.json`, so they survive a restart. Times code cannot read ("after lunch") go to the Brain's timer tool |
-| Cancel and check timers: "cancel the pasta timer", "how long is left?" | Built | Code answers from its own list; the Brain only words the reply |
+| Timers, alarms and reminders: "set a timer for 5 minutes for the pasta", "remind me at 3 about my doctor's appointment", "wake me at 7" | Built | Code reads the time and gives it to the Brain, which sets the timer with its tool line. Shown beside the notch: "⏰ Doctor's appointment (4 min)" for 4 s, then a small "⏰ 4m". Rings with a sound and an orange pulse until clicked, the hotkey, or "stop". Saved in `Beluga/timers.json`, so they survive a restart. Times code cannot read ("after lunch") go to the Brain's timer tool |
+| Cancel and check timers: "cancel the pasta timer", "how long is left?" | Built | Code gives the Brain the timer list; the Brain answers, or cancels with `{"t":"timer","x":"cancel","l":…}` |
 | "This" means the selection, the focused box, the browser tab, or the last answer | Planned | After timers. Only that text goes to the Brain, and only when "this" or "that" is said |
 | "A bit more": add to or change a recent note or typed text | Planned | Next step after the Mac test. Code keeps a log of recent actions and picks the target; models only get the one line they need. Where an app hides its text from Accessibility (Chrome, Electron), the same ⌘A/⌘C and paste fallback as text box editing. With Accessibility permission off, the tool fails and Beluga says so |
 | Edit the focused text box | Planned | Next step. Read the box with Accessibility, rewrite, select all and insert so ⌘Z works. Where an app hides its text from Accessibility (Chrome, Electron), fall back to ⌘A/⌘C and paste, only in a real text field. With Accessibility permission off, the tool fails and Beluga says so |

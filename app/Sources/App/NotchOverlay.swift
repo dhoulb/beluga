@@ -240,7 +240,7 @@ struct NotchView: View {
         TimelineView(.animation) { context in
             let time = context.date.timeIntervalSinceReferenceDate
             Text(model.overlay.emoji)
-                // Status icons (👂 💭 🔵) are a little smaller than reactions.
+                // Status icons (👂 💭 💬) are a little smaller than reactions.
                 .font(.system(size: model.overlay.motion == .reaction ? 22 : 17))
                 .scaleEffect(pulseScale(at: time) * popScale)
                 .animation(.easeInOut(duration: 0.2), value: model.overlay.emoji)

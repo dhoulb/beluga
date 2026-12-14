@@ -91,14 +91,6 @@ public final class ToolRunner {
         clipboard.write(text, transient: false)
     }
 
-    /// Replaces our own copy with a better one (after clean-up), unless the
-    /// user copied something else meanwhile.
-    public func replaceCopy(_ text: String, ifStill changeCount: Int) -> Bool {
-        guard clipboard.changeCount == changeCount else { return false }
-        clipboard.write(text, transient: false)
-        return true
-    }
-
     // MARK: Validation
 
     /// The Brain's tool line, kept only if the user's words back it up.
@@ -118,7 +110,7 @@ public final class ToolRunner {
             return call
         case .type:
             guard !isQuestion else { return nil }
-            let asks = !words.isDisjoint(with: ["type", "paste", "insert", "write"])
+            let asks = !words.isDisjoint(with: ["type", "paste", "insert", "write", "send"])
                 || transcript.lowercased().contains("write it here") || transcript.lowercased().contains("write here")
                 || transcript.lowercased().contains("write it in")
             guard asks else { return nil }

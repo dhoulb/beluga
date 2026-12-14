@@ -43,10 +43,29 @@ final class DemoTests: XCTestCase {
         XCTAssertEqual(store.items.map(\.label), ["Oven"])
     }
 
-    func testHearingFixesAreSmall() {
-        XCTAssertEqual(ConversationEngine.acceptFix(original: "by milk, eggs and bread", fixed: "buy milk, eggs and bread"), "buy milk, eggs and bread")
-        XCTAssertNil(ConversationEngine.acceptFix(original: "by milk, eggs and bread", fixed: "by milk, eggs and bread"))
-        XCTAssertNil(ConversationEngine.acceptFix(original: "by milk, eggs and bread", fixed: "Here is your list: milk, eggs, bread and butter for the week"))
-        XCTAssertNil(ConversationEngine.acceptFix(original: "by milk", fixed: nil))
+    func testBrainHintsAskForTheToolLine() {
+        let note = ToolPrompts.noteHint("by milk", type: false, send: false, cleanUp: false)
+        XCTAssertTrue(note.contains("\"t\":\"copy\""))
+        XCTAssertTrue(note.contains("by milk"))
+        XCTAssertTrue(ToolPrompts.noteHint("hi", type: true, send: true, cleanUp: false).contains("\"t\":\"type\""))
+        XCTAssertTrue(ToolPrompts.copyBackHint("", last: true).contains("\"s\":\"last\""))
+        XCTAssertTrue(ToolPrompts.keysHint(["return"]).contains("[\"return\"]"))
+    }
+
+    func testTimerKindFromWords() {
+        XCTAssertEqual(TimerCommands.kind(of: "remind me to call Sam"), .reminder)
+        XCTAssertEqual(TimerCommands.kind(of: "wake me at 7"), .alarm)
+        XCTAssertEqual(TimerCommands.kind(of: "five minutes for the eggs"), .timer)
+    }
+
+    func testBrainCanCancelATimer() {
+        let call = ToolCall.parse(#"{"t":"timer","x":"cancel","l":"Tea"}"#)
+        XCTAssertEqual(call?.change, "cancel")
+        XCTAssertEqual(call?.label, "Tea")
+        XCTAssertNotNil(ToolRunner.validate(call!, transcript: "cancel the tea timer", app: nil))
+    }
+
+    func testSendNoteIsATypeTool() {
+        XCTAssertNotNil(ToolRunner.validate(ToolCall(tool: .type, source: .none), transcript: "send this to Ana hello", app: nil))
     }
 }

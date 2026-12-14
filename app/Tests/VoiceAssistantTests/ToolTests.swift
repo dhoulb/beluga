@@ -365,18 +365,6 @@ final class ToolRunnerTests: XCTestCase {
         XCTAssertNotNil(ToolRunner.validate(ToolCall(tool: .emoji, emoji: "🔥"), transcript: "Nice", app: nil))
     }
 
-    func testReplaceCopyOnlyIfUnchanged() {
-        let clipboard = FakeClipboard()
-        let runner = ToolRunner(clipboard: clipboard, keyboard: FakeKeyboard())
-        let count = runner.copy("raw note")
-        XCTAssertTrue(runner.replaceCopy("Clean note.", ifStill: count))
-        XCTAssertEqual(clipboard.text, "Clean note.")
-        let second = runner.copy("raw again")
-        clipboard.write("user copied something else", transient: false)
-        XCTAssertFalse(runner.replaceCopy("Clean again.", ifStill: second))
-        XCTAssertEqual(clipboard.text, "user copied something else")
-    }
-
     func testCopiedNote() {
         XCTAssertEqual(ToolRunner.copiedNote("one"), "copied 1 word to the clipboard")
         XCTAssertEqual(ToolRunner.copiedNote("buy milk now"), "copied 3 words to the clipboard")

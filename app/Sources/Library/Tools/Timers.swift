@@ -263,12 +263,19 @@ public enum TimerCommands {
 
     /// The command, or nil if the words are not a timer command code can
     /// run (the Brain then gets the tool hint).
+    /// Reminder, alarm or timer, from the user's words.
+    public static func kind(of text: String) -> TimerKind {
+        let words = spokenWords(text)
+        let lower = " " + words.joined(separator: " ") + " "
+        if words.contains(where: { $0.hasPrefix("remind") }) { return .reminder }
+        if words.contains(where: { $0.hasPrefix("alarm") }) || lower.contains(" wake me ") { return .alarm }
+        return .timer
+    }
+
     public static func parse(_ text: String, now: Date = Date(), calendar: Calendar = .current) -> TimerCommand? {
         guard mentionsTimer(text) else { return nil }
         let words = spokenWords(text)
-        let lower = " " + words.joined(separator: " ") + " "
-        let kind: TimerKind = words.contains(where: { $0.hasPrefix("remind") }) ? .reminder
-            : (words.contains(where: { $0.hasPrefix("alarm") }) || lower.contains(" wake me ")) ? .alarm : .timer
+        let kind = kind(of: text)
 
         if !cancelWords.isDisjoint(with: words), TimeParser.parse(text, now: now, calendar: calendar) == nil {
             let all = words.contains("all") || words.contains("every") || words.contains("everything")

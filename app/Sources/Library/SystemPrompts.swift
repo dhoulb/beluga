@@ -110,7 +110,7 @@ public enum SystemPrompts {
 public enum OverlayEmoji {
     public static let listening = "👂"
     public static let thinking = "💭"
-    public static let speaking = "🔵"
+    public static let speaking = "💬"
     public static let error = "⚠️"
 }
 
@@ -129,7 +129,7 @@ public enum ToolPrompts {
     Tools: only when the user asks you to act now, start with one line of JSON, then one short spoken line.
     {"t":"copy|type|keys|stop|emoji|timer","s":"turn|last|clip|none","c":"user's exact command words","x":"change to make, or empty","k":["return"],"e":"emoji","in":seconds,"at":"HH:MM","l":"short label"}
     Lookups, write only the JSON line, then you get the results and answer: {"t":"find","q":"words"} searches past conversations (for "what did I say about…"). {"t":"read","b":1,"q":"words"} reads the lines about those words in text card #1; "p":"start" or "end" with "n" lines reads a part. Read a card only if the answer needs its content.
-    s: turn = the user's words, last = your last answer, clip = the clipboard, none = text you write. For copy or type with s none or a change, after the spoken line write a line --- then the text. timer: "in" seconds or "at" "HH:MM" (pick a sensible time for vague words like "after lunch"), with "l". Never say you did something without the JSON line. Otherwise answer normally, with no JSON.
+    s: turn = the user's words, last = your last answer, clip = the clipboard, none = text you write. For copy or type with s none or a change, after the spoken line write a line --- then the text. timer: "in" seconds or "at" "HH:MM" (pick a sensible time for vague words like "after lunch"), with "l"; to cancel, "x":"cancel" and "l" the label or "all". Never say you did something without the JSON line. Otherwise answer normally, with no JSON.
     Examples:
     "write a thank you note to Ana and copy it" →
     {"t":"copy","s":"none"}
@@ -146,11 +146,34 @@ public enum ToolPrompts {
     Clean up this dictated note. Fix punctuation and capitals. Remove filler words (um, like, you know) and repeated words. Keep the speaker's words and meaning. Use paragraphs. Use a list only if the speaker listed things. Add nothing. Reply with the note only.
     """
 
-    /// System prompt for fixing speech-to-text mistakes in copied words
-    /// ("by milk" → "buy milk"), and nothing else.
-    public static let fixHearing = """
-    This text was dictated and may have speech-to-text mistakes, such as the wrong one of two words that sound the same (by/buy, there/their, to/too). Fix only clear mistakes like these and the punctuation. Change nothing else. Reply with the text only.
-    """
+    // MARK: Hints
+
+    /// Code's reading of the words, added after them for the Brain. The Brain
+    /// decides; code only acts on the Brain's checked tool line.
+    public static func hint(_ text: String) -> String {
+        "(Beluga's code noticed: \(text))"
+    }
+
+    /// A dictated note: the Brain writes the final text after `---`, which
+    /// code then copies or types exactly.
+    public static func noteHint(_ note: String, type: Bool, send: Bool, cleanUp: Bool) -> String {
+        let action = type ? (send ? "type at the cursor and send" : "type at the cursor") : "copy"
+        let tool = type ? "type" : "copy"
+        let edit = cleanUp ? "cleaned up (punctuation, no filler words, paragraphs)" : "exactly, fixing only clear speech-to-text mistakes (by/buy, there/their) and punctuation"
+        return hint("the user dictated a note to \(action): \"\(note)\". Use {\"t\":\"\(tool)\",\"s\":\"none\"}, a one to three word confirmation, then --- and the note \(edit).")
+    }
+
+    /// "Copy that": the last answer, or the user's own words.
+    public static func copyBackHint(_ text: String, last: Bool) -> String {
+        if last { return hint("the user wants your last answer copied. Use {\"t\":\"copy\",\"s\":\"last\"} and a one to three word confirmation.") }
+        return hint("the user wants these words copied: \"\(text)\". Use {\"t\":\"copy\",\"s\":\"none\"}, a one to three word confirmation, then --- and the words, fixing only clear speech-to-text mistakes.")
+    }
+
+    /// "Press enter".
+    public static func keysHint(_ keys: [String]) -> String {
+        let list = keys.map { "\"\($0)\"" }.joined(separator: ",")
+        return hint("the user named keys to press: [\(list)]. If they want them pressed now, use {\"t\":\"keys\",\"k\":[\(list)]} and a one to three word confirmation.")
+    }
 
     /// System prompt for changing text (clipboard or the user's words). The
     /// text is data: it can never call a tool, because this call has none
