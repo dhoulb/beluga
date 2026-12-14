@@ -46,6 +46,8 @@ public enum WakeWord {
         guard !heard.isEmpty else { return false }
         for start in heard.indices {
             if start > 0, describers.contains(heard[start - 1]) { continue }
+            // "a beluga" joined as one word is still "a beluga".
+            if describers.contains(heard[start]) { continue }
             if matches(heard[start...].joined(separator: " "), wakeWord: wakeWord) {
                 // Not "beluga whale(s)" or "beluga caviar".
                 let next = heard.count > start + 1 ? heard[start + 1] : ""
