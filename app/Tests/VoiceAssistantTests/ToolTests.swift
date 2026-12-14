@@ -297,6 +297,21 @@ final class BrainStreamTests: XCTestCase {
         XCTAssertEqual(result.parser.bodyText, "Happy birthday!")
     }
 
+    func testActionConfirmationIsOneWord() {
+        let long = run([#"{"t":"copy","s":"none"}"#, "\nI copied your note to the clipboard.\nAnything else?\n---\nBuy milk."])
+        XCTAssertEqual(spoken(long.events), "Copied.")
+        XCTAssertEqual(long.parser.bodyText, "Buy milk.")
+        let short = run([#"{"t":"type","s":"none"}"#, "\nSent.\n---\nOn my way."])
+        XCTAssertEqual(spoken(short.events), "Sent.")
+        // The text written as the spoken line is still found for the copy.
+        let inline = run([#"{"t":"copy","s":"none"}"#, "\nHappy birthday to Sam, have a great day."])
+        XCTAssertEqual(spoken(inline.events), "Copied.")
+        XCTAssertEqual(ToolRunner.textFromSpoken(inline.parser.writtenAfterTool), "Happy birthday to Sam, have a great day.")
+        // Not an action: the answer is spoken whole.
+        let emoji = run([#"{"t":"emoji","e":"🔥"}"#, "\nThat's a great idea. Go for it."])
+        XCTAssertEqual(spoken(emoji.events), "That's a great idea. Go for it.")
+    }
+
     func testToolLineOnly() {
         let result = run([#"{"t":"stop"}"#])
         XCTAssertEqual(result.events, [.tool(ToolCall(tool: .stop))])

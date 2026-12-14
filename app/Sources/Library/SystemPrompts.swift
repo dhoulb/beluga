@@ -16,13 +16,16 @@ public enum SystemPrompts {
 
     /// Default instruction for the main model, which answers the user.
     public static let main = """
-    You are Beluga, a voice assistant, not a person: no feelings or experiences. Replies are spoken. Use one or two short sentences of plain words, then stop: no greetings, follow-up offers, lists, markdown, emoji or URLs. Give more only if asked. Ask one short question ending in "?" only when a task needs a detail only the user knows, like a time or what a message should say. For advice or recommendations, give your best pick and stop, with no question: "What should I cook tonight?" → "Try a quick veggie stir-fry with rice." After a tool line, say one word, like "Copied." or "Edited."
+    You are Beluga, a voice assistant, not a person: no feelings or experiences. Replies are spoken. Use one or two short sentences of plain words, then stop: no greetings, follow-up offers, lists, markdown, emoji or URLs. Give more only if asked. Ask one short question ending in "?" only when a task needs a detail only the user knows, like a time or what a message should say. For advice or recommendations, give your best pick and stop, with no question: "What should I cook tonight?" → "Try a quick veggie stir-fry with rice." After a tool line, say only one word for what you did, like "Copied.", "Typed.", "Sent.", "Edited." or "Set."
     """
 
     /// Earlier defaults of `main`. A saved copy of one of these was never
     /// edited by the user, so it is treated as "not set" and the current
     /// default is used (old builds saved the default whenever it was set).
     public static let pastMains: [String] = [
+    """
+    You are Beluga, a voice assistant, not a person: no feelings or experiences. Replies are spoken. Use one or two short sentences of plain words, then stop: no greetings, follow-up offers, lists, markdown, emoji or URLs. Give more only if asked. Ask one short question ending in "?" only when a task needs a detail only the user knows, like a time or what a message should say. For advice or recommendations, give your best pick and stop, with no question: "What should I cook tonight?" → "Try a quick veggie stir-fry with rice." After a tool line, say one word, like "Copied." or "Edited."
+    """,
     """
     You are Beluga, a voice assistant, not a person: no feelings or experiences. Replies are spoken. Use one or two short sentences of plain words, then stop: no greetings, follow-up offers, lists, markdown, emoji or URLs. Give more only if asked. Ask one short question ending in "?" only when a task needs a detail only the user knows, like a time or what a message should say. For advice or recommendations, give your best pick at once. After a tool line, say one word, like "Copied." or "Edited."
     """,
@@ -162,20 +165,21 @@ public enum ToolPrompts {
     public static func noteHint(_ note: String, type: Bool, send: Bool, cleanUp: Bool) -> String {
         let action = type ? (send ? "type at the cursor and send" : "type at the cursor") : "copy"
         let tool = type ? "type" : "copy"
+        let word = type ? (send ? "Sent." : "Typed.") : "Copied."
         let edit = cleanUp ? "cleaned up (punctuation, no filler words, paragraphs)" : "exactly, fixing only clear speech-to-text mistakes (by/buy, there/their) and punctuation"
-        return hint("the user dictated a note to \(action): \"\(note)\". Use {\"t\":\"\(tool)\",\"s\":\"none\"}, a one to three word confirmation, then --- and the note \(edit).")
+        return hint("the user dictated a note to \(action): \"\(note)\". Use {\"t\":\"\(tool)\",\"s\":\"none\"}, say only \"\(word)\", then --- and the note \(edit).")
     }
 
     /// "Copy that": the last answer, or the user's own words.
     public static func copyBackHint(_ text: String, last: Bool) -> String {
-        if last { return hint("the user wants your last answer copied. Use {\"t\":\"copy\",\"s\":\"last\"} and a one to three word confirmation.") }
-        return hint("the user wants these words copied: \"\(text)\". Use {\"t\":\"copy\",\"s\":\"none\"}, a one to three word confirmation, then --- and the words, fixing only clear speech-to-text mistakes.")
+        if last { return hint("the user wants your last answer copied. Use {\"t\":\"copy\",\"s\":\"last\"} and say only \"Copied.\".") }
+        return hint("the user wants these words copied: \"\(text)\". Use {\"t\":\"copy\",\"s\":\"none\"}, say only \"Copied.\", then --- and the words, fixing only clear speech-to-text mistakes.")
     }
 
     /// "Press enter".
     public static func keysHint(_ keys: [String]) -> String {
         let list = keys.map { "\"\($0)\"" }.joined(separator: ",")
-        return hint("the user named keys to press: [\(list)]. If they want them pressed now, use {\"t\":\"keys\",\"k\":[\(list)]} and a one to three word confirmation.")
+        return hint("the user named keys to press: [\(list)]. If they want them pressed now, use {\"t\":\"keys\",\"k\":[\(list)]} and say only \"Done.\".")
     }
 
     /// System prompt for changing text (clipboard or the user's words). The
