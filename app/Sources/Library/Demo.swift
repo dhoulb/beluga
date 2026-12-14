@@ -177,7 +177,7 @@ public final class DemoPlayer: NSObject, ObservableObject {
         try await engine.say(text)
     }
 
-    @MainActor
+    /// Used from the main queue, like the rest of the class.
     private func finish() {
         task = nil
         isPlaying = false
