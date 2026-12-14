@@ -135,7 +135,7 @@ public enum ToolPrompts {
         let line = type ? (send ? #"{"t":"type","s":"none","x":"send"}"# : #"{"t":"type","s":"none"}"#)
                         : #"{"t":"copy","s":"none"}"#
         let edit = cleanUp ? "cleaned up" : "as said, with speech-to-text mistakes fixed"
-        return hint("a note to \(type ? (send ? "type and send" : "type") : "copy"): \"\(note)\". Probably \(line) with "w": the note \(edit).")
+        return hint("a note to \(type ? (send ? "type and send" : "type") : "copy"): \"\(note)\". Probably \(line) with \"w\": the note \(edit).")
     }
 
     /// "Copy that": the last answer, or the user's own words.
