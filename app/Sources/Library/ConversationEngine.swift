@@ -441,7 +441,7 @@ public final class ConversationEngine {
             for sentence in sentences {
                 let split = PauseWords.splitEmoji(sentence)
                 if let emoji = split.emoji.last { self.onEmoji?(emoji, .reaction) }
-                if !split.text.trimmingCharacters(in: .whitespaces).isEmpty { self.speaker.enqueue(split.text) }
+                if !PauseWords.isSilent(split.text) { self.speaker.enqueue(split.text) }
             }
             return self.speaker
         }
@@ -795,13 +795,14 @@ public final class ConversationEngine {
         guard generation == turnGeneration else { return }
         // Emoji in a spoken line are shown on the notch, not read out (Dave,
         // 2026-12-14: Kokoro read 🥚 as a laugh). The words go to the voice.
+        // A "… 🥚" line is a reaction in the wait-line shape: shown, not spoken.
         var sentences = sentences
         for (index, sentence) in sentences.enumerated() {
             let split = PauseWords.splitEmoji(sentence)
             if let emoji = split.emoji.last { onEmoji?(emoji, .reaction) }
             sentences[index] = split.text
         }
-        sentences.removeAll { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        sentences.removeAll { PauseWords.isSilent($0) }
         guard !sentences.isEmpty else { return }
         if phase != .speaking {
             if let turnEndedAt {
@@ -1196,7 +1197,7 @@ extension ConversationEngine {
                 trace("🧠 Lookup \(lookupCall.summary): \(found.count) characters back")
                 spokenBefore += parser.spokenText.isEmpty ? "" : parser.spokenText + " "
                 messages.append(["role": "assistant", "content": lookupCall.lookupLine])
-                messages.append(["role": "user", "content": found + "\n(Now answer: " + question + ")"])
+                messages.append(["role": "user", "content": found + "\n(Now answer from this, with no more lookups: " + question + ")"])
                 pieces = stack.client.streamChat(model: stack.brain, messages: messages, system: system)
                 parser = BrainStreamParser()
                 badTool = false

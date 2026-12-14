@@ -359,6 +359,11 @@ public enum PauseWords {
         return (tidy, emoji)
     }
 
+    /// True if a line has nothing to say: empty, or only "…" or dots.
+    public static func isSilent(_ text: String) -> Bool {
+        text.allSatisfy { $0.isWhitespace || $0 == "." || $0 == "…" }
+    }
+
     /// Returns the value if it is exactly one emoji, else the fallback.
     /// 🤔 is never shown: thinking is always 💭.
     public static func sanitizeEmoji(_ value: String) -> String {

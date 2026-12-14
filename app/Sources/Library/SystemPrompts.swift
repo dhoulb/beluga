@@ -104,7 +104,7 @@ public enum ToolPrompts {
     {"t":"go","a":"Chrome","e":"🌍"} opens an app. {"t":"go","u":"google.com","e":"🌍"} a site. {"t":"go","q":"flights to Cyprus","e":"🌍"} a web search. {"t":"go","x":"tab","e":"🌍"} a new browser tab. No reply.
     {"t":"app","a":"VS Code","x":"open","e":"🚀"} opens "this" in that app; "x":"write" or "send" types the text after --- there. No reply.
     {"t":"say","b":1} reads text card #1 out loud.
-    Lookups, the line only; you then get the results and answer: {"t":"find","q":"blueberries"} searches past conversations. {"t":"read","b":1,"q":"refund"} or {"t":"read","b":1,"p":"end","n":5} reads part of card #1, only if you need its words.
+    Lookups, the line only; you then get the results and answer: {"t":"find","q":"blueberries"} searches past conversations with the user, never for general knowledge. {"t":"read","b":1,"q":"refund"} or {"t":"read","b":1,"p":"end","n":5} reads part of card #1, only if you need its words.
     Text you copy or type: fix speech-to-text mistakes ("by milk" → "buy milk").
     "(Beluga's code noticed: …)" lines are code's guesses from the words; they can be wrong.
     Never say you did something without its line.

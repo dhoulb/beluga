@@ -22,6 +22,8 @@ final class ReactionEmojiTests: XCTestCase {
         XCTAssertEqual(split.emoji, ["🥚"])
         XCTAssertEqual(PauseWords.splitEmoji("Take 2 #1 picks").emoji, [])
         XCTAssertEqual(PauseWords.splitEmoji("🎉").text, "")
+        XCTAssertTrue(PauseWords.isSilent(PauseWords.splitEmoji("… 🥚").text))
+        XCTAssertFalse(PauseWords.isSilent("OK."))
     }
 
     func testThinkingFaceBecomesThoughtBubble() {
