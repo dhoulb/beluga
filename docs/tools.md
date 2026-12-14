@@ -4,6 +4,72 @@ Every tool the Brain can use: its shape, what code checks, and the fixed line Be
 
 Status words: **Now** is in the code today (`ToolPrompts.block` in `SystemPrompts.swift`, run by `runBrainTool` in `ConversationEngine.swift`). **Proposed** is the design under discussion (Dave, 2026-12-14) and not built yet.
 
+## The list (v1, to agree before the golden suite)
+
+What Beluga can do, independent of how a tool line is written (the shape is decided separately, by the eval). Each row: what it does, what it can take, what Beluga says. **Decided** rows are agreed with Dave; **To decide** rows have a recommendation.
+
+### Capabilities
+
+| # | Capability | Takes | On success | Status |
+| --- | --- | --- | --- | --- |
+| 1 | **Move text**: from a source, optionally changed, to one or more targets, then optionally send or enter | sources, change, targets (below) | an emoji (✍️ typed, 📋 copied) | Decided (shape open) |
+| 2 | **Send a draft** already in the box | – | 📨 | To decide: D3 |
+| 3 | **Press keys** the user names (enter, tab, escape, undo ⌘Z, select all) | key list | 👍 | Now |
+| 4 | **Fill a form**: values into boxes by label | values, or a source to split | ✍️ | To decide: D7 |
+| 5 | **Focus a box** by its label ("the search box") | label | none (it goes on to the next step) | Proposed |
+| 6 | **Go**: open or switch to an app, open a site, web search, new tab | app, link, search words, or a source | 🌍 | To decide: D7 |
+| 7 | **Open in an app**: Finder's selected files, or "this" saved as a file | app | 🚀 | Now |
+| 8 | **Timers**: set (in or at), cancel by name or all, stop a ringing one | time, label | ⏰ | Now |
+| 9 | **Stop listening** | – | "Bye. 👋" | Now |
+| 10 | **Read** (lookup, comes back to the Brain): clipboard, selection, box, page, files | source | (answers from it) | Now |
+| 11 | **Search past conversations** (lookup) | words | (answers from it) | Now |
+| 12 | **Say "I can't do that"** for anything outside this list | – | one short line | To decide: D10 |
+
+### Sources (where text comes from)
+
+| Source | Meaning | Status |
+| --- | --- | --- |
+| words | text the Brain writes (a reply, a message, the user's words with mishearings fixed) | Decided |
+| clipboard | text only, up to 20,000 characters; private items refused | Decided |
+| selection | the selected text, in a box or on a page | Decided |
+| box | all the text in the box with the cursor | Decided |
+| last answer | Beluga's last spoken answer | Decided |
+| page | the page or front window's words (read only) | Decided |
+| files | text of Finder's selected files | To decide: D9 |
+| an older answer | "what you said two answers ago" | To decide: D8 |
+
+### Targets (where text goes)
+
+| Target | Meaning | Status |
+| --- | --- | --- |
+| cursor | typed at the cursor, over any selection, through the input method, read back | Decided |
+| clipboard | copied | Decided |
+| selection | typed over the selected text (must be in a box) | Decided |
+| box | replaces all the text in the box | Decided |
+| end of box | added after the box's text ("add this to the end") | To decide: D6 |
+| voice | read out loud | To decide: D6 |
+| an app | opens the app, then types into its focused box | Decided |
+| file | saved as a file | To decide: D6 |
+| cells | a spreadsheet's cells | To decide: D6 |
+| then send / then enter | after typing; only when the words say so | Decided |
+
+### Decisions
+
+| # | Question | Recommendation |
+| --- | --- | --- |
+| D1 | Line breaks that go missing when typed (read-back shows it) | Fail: "I couldn't type the line breaks here." Never retype as one paragraph without saying. |
+| D2 | "Send" where the app has no Send button | Press return, then check the box emptied; "I didn't see it send." if not. |
+| D3 | "Send this" / "send it" with a draft in the box and no new words | Send the draft. Never type the words "send this". |
+| D4 | What Beluga says when a tool works | Only an emoji, shown on the notch, nothing spoken. Failures are spoken with the fixed line and show the error window. |
+| D5 | When to ask instead of act | Ask (one short question) only when a detail only the user knows is missing: who, what text, which box when there is none. Never ask what the clipboard or selection says: code reads it. |
+| D6 | Targets in v1 | cursor, clipboard, selection, box, an app, then send/enter. Add **end of box** and **voice** (cheap, asked for in tests). Leave **file** and **cells** for later. |
+| D7 | Can go and fill take a source ("search for what I copied", "fill this from my clipboard")? | Yes: every tool that takes text takes a source, and code reads it. Fill splits it with one small Brain call that sees the text and the labels. |
+| D8 | Older answers | No new source: "two answers ago" is a past-conversations lookup, then words. |
+| D9 | Files as a source | Yes, read only (Finder's selected text and PDF files, as "this" does today). |
+| D10 | Can't-do list in the prompt | Files (rename, move, delete), screenshots, formatting (bold), sending to a person, settings, buying, anything in a terminal except typing exact words. |
+| D11 | Terminal | Type only exact words the user spells out; never send, delete or run. |
+| D12 | Several targets order | Clipboard first, then typing, then voice, so a failed write still leaves the text copied; the failure line says which part failed. |
+
 ## How a tool runs
 
 1. The Brain hears the words and replies with one JSON object (forced by the grammar on llama.cpp):
