@@ -194,6 +194,8 @@ public final class ConversationEngine {
     private var frontApp: FrontApp?
     /// Runs tools: clipboard, typing, keys. Only code acts.
     public var tools: ToolRunner = .system()
+    /// Finds what "this" means (selection, box, Finder, terminal, browser).
+    public var context: ContextReader = SystemContextReader()
     /// Beluga's last answer from History, for "copy your last answer".
     public var lastAnswerProvider: (() -> String?)?
     /// Timers, alarms and reminders (owned by the model, so they outlive a conversation).
@@ -993,12 +995,19 @@ extension ConversationEngine {
         var expected: Set<ToolCall.Tool> = []
         var fallbackText = ""
         var sends = false
+        var thisContext: ThisContext?
         switch plan {
         case .answer(let hint):
             // The tools are in the cached system prompt: nothing is added here,
-            // except a card for long clipboard text the user talks about.
+            // except what "this" means, or a card for long clipboard text the
+            // user talks about.
             _ = hint
-            if let card = await clipboardCard(for: question) {
+            if let found = await findThis(in: question, app: app) {
+                draft = nil
+                thisContext = found.context
+                brainQuestion = question + "\n" + found.hint
+                if found.context.isEditable, ThisContext.asksToEdit(question) { expected = [.type] }
+            } else if let card = await clipboardCard(for: question) {
                 draft = nil
                 brainQuestion = question + "\n(Text card: " + card + ")"
             }
@@ -1127,7 +1136,8 @@ extension ConversationEngine {
                 // A note the Brain confirmed but did not write out: the user's
                 // own words, so input is never lost.
                 if body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { body = fallbackText }
-                let outcome = await runBrainTool(call, body: body, question: question, send: sends, app: app, stack: stack)
+                let outcome = await runBrainTool(call, body: body, question: question, send: sends,
+                                                 replaceBox: thisContext?.kind == .box, app: app, stack: stack)
                 if let line = outcome.line {
                     await MainActor.run { self.speak([line], generation: turnGeneration) }
                     spoken += (spoken.isEmpty ? "" : " ") + line
@@ -1204,6 +1214,27 @@ extension ConversationEngine {
 
     /// When the user talks about the clipboard and it holds long text, the
     /// text becomes a card (see `BlobStore`) and the Brain gets only the card.
+    /// What "this" means, when the words point at something: the
+    /// selection, the box, Finder files, the terminal, the browser tab, else
+    /// Beluga's last answer. Long text becomes a card the Brain reads in slices.
+    private func findThis(in question: String, app: FrontApp?) async -> (context: ThisContext, hint: String)? {
+        guard ThisContext.mentioned(in: question) else { return nil }
+        return await MainActor.run { () -> (context: ThisContext, hint: String)? in
+            var found = self.context.read(app: app)
+            if found == nil, let last = self.lastAnswerProvider?() ?? self.lastAssistant, !last.isEmpty {
+                found = ThisContext(kind: .lastAnswer, app: "Beluga", text: last)
+            }
+            guard let found else { return nil }
+            var card: String?
+            if found.text.count > BlobStore.threshold {
+                let number = self.blobs.add(found.text, source: found.label)
+                card = self.blobs.blob(number).map(BlobStore.card)
+            }
+            latencyLog.log("\"This\" is \(found.kind.rawValue, privacy: .public)")
+            return (context: found, hint: found.hint(card: card))
+        }
+    }
+
     private func clipboardCard(for question: String) async -> String? {
         let words = Set(spokenWords(question))
         guard !words.isDisjoint(with: ["clipboard", "copied", "pasted"]) else { return nil }
@@ -1237,7 +1268,7 @@ extension ConversationEngine {
     /// Runs a tool the Brain asked for, after its reply has streamed.
     /// Returns a line to speak only when something went wrong, and a note
     /// for History.
-    private func runBrainTool(_ call: ToolCall, body: String, question: String, send: Bool = false, app: FrontApp?,
+    private func runBrainTool(_ call: ToolCall, body: String, question: String, send: Bool = false, replaceBox: Bool = false, app: FrontApp?,
                               stack: ModelStack) async -> (line: String?, note: String?) {
         let tools = self.tools
         switch call.tool {
@@ -1308,6 +1339,12 @@ extension ConversationEngine {
             if call.tool == .type {
                 // No copy fallback: the user fixes the cause (such as Accessibility).
                 if let block = tools.keyboard.check(app) { return (Self.sentence(block.note), nil) }
+                // "Make this nicer" with no selection: replace the whole box.
+                if replaceBox, call.change.lowercased() == "replace" {
+                    let context = self.context
+                    let selected = await MainActor.run { context.selectAllInFocus() }
+                    if !selected, let all = KeyChord.named("cmd+a") { await tools.keyboard.press([all]) }
+                }
                 _ = await tools.keyboard.insert(result)
                 let send = (send || CommandMatcher.endsWithSend(question)) && app?.isTerminal != true && tools.keyboard.check(app) == nil
                 if send, let enter = KeyChord.named("return") { await tools.keyboard.press([enter]) }

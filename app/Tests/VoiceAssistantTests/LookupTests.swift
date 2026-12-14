@@ -61,4 +61,34 @@ final class LookupTests: XCTestCase {
         XCTAssertTrue(BlobStore.slice(text, query: "", part: "start", count: 2).hasPrefix("Line 1 about"))
         XCTAssertTrue(BlobStore.slice(text, query: "zebras", part: "", count: nil).hasPrefix("(No lines"))
     }
+
+    // MARK: "This"
+
+    func testThisIsMentioned() {
+        XCTAssertTrue(ThisContext.mentioned(in: "make this nicer"))
+        XCTAssertTrue(ThisContext.mentioned(in: "summarise these files"))
+        XCTAssertTrue(ThisContext.mentioned(in: "what does that error mean"))
+        XCTAssertTrue(ThisContext.mentioned(in: "translate that"))
+        XCTAssertFalse(ThisContext.mentioned(in: "I think that we should go"))
+        XCTAssertFalse(ThisContext.mentioned(in: "what's the capital of France"))
+    }
+
+    func testThisHint() {
+        let selection = ThisContext(kind: .selection, app: "Notes", text: "hi ana")
+        let hint = selection.hint(card: nil)
+        XCTAssertTrue(hint.contains("the selected text in Notes"))
+        XCTAssertTrue(hint.contains("\"hi ana\""))
+        XCTAssertTrue(hint.contains("\"x\":\"replace\""))
+        let tab = ThisContext(kind: .tab, app: "Safari", text: "Tea\nhttps://tea.example")
+        XCTAssertFalse(tab.hint(card: nil).contains("replace"))
+        XCTAssertTrue(tab.hint(card: "#1 page").contains("text card #1 page"))
+        XCTAssertTrue(ThisContext.asksToEdit("make this nicer"))
+        XCTAssertFalse(ThisContext.asksToEdit("what does this say"))
+    }
+
+    func testTerminalLastLines() {
+        let text = (1...50).map { "line \($0)" }.joined(separator: "\n") + "\n\n"
+        let last = ThisContext.lastLines(text, count: 3)
+        XCTAssertEqual(last, "line 48\nline 49\nline 50")
+    }
 }

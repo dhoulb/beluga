@@ -142,6 +142,8 @@ cat > "$CONTENTS/Info.plist" <<EOF
 	<string>Beluga uses the microphone to listen for your voice commands.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Beluga converts your spoken words to text so it can understand your request.</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>When you say "this", Beluga reads the selected Finder files, the front browser tab or the terminal's last output.</string>
 $ICON_KEY</dict>
 </plist>
 EOF
