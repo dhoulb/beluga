@@ -71,6 +71,7 @@ Both Chrome and Claude also list `AXReplaceRangeWithText` and `AXSelectTextWithC
 - Hidden elements are left out; off-screen ones are included, so filter by `AXFrame`. `tabindex` and `autofocus` are not exposed: "first" means first in page order.
 - A plain clickable `<span>` shows only as text, not as a control: code finds the text and presses its parent.
 - Rank matches: exact label first, then nearest to the focus or selection (`AXFrame`, `AXBoundsForRange`). Ties: say the matches, do not guess.
+- "Go to X" (Dave, 2026-12-14): one tool; code tries a control or link on the front page with that label first, then an app with that name. "Go to the Chrome app" makes the Brain add a hint (`"k":"app"`) that skips the page.
 - "Find X" scrolls to it and focuses or highlights it, never clicks. Clicking needs "click", "tap", "open" or "go to".
 
 ### Scrolling
