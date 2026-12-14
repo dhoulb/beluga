@@ -145,6 +145,27 @@ public final class ToolRunner {
         return nil
     }
 
+    /// The text to copy when the Brain wrote it as its spoken line instead of
+    /// after "---": the spoken words without "Copied." and the like. The 4B
+    /// Brain does not always follow the format, so code accepts both shapes.
+    public static func textFromSpoken(_ spoken: String) -> String {
+        let confirmations: Set<String> = ["copied", "done", "typed", "sent", "here you go", "ok", "okay", "edited",
+                                          "copied to your clipboard", "copied it", "all done"]
+        var sentences = spoken.components(separatedBy: CharacterSet(charactersIn: ".!\n"))
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+        while let last = sentences.last, confirmations.contains(spokenWords(last).joined(separator: " ")) { sentences.removeLast() }
+        while let first = sentences.first, confirmations.contains(spokenWords(first).joined(separator: " ")) { sentences.removeFirst() }
+        guard !sentences.isEmpty else { return "" }
+        // Put the original punctuation back by cutting the original text.
+        guard let start = spoken.range(of: sentences.first!), let end = spoken.range(of: sentences.last!, options: .backwards) else {
+            return sentences.joined(separator: ". ")
+        }
+        var text = String(spoken[start.lowerBound..<end.upperBound])
+        if let mark = spoken[end.upperBound...].first, ".!".contains(mark) { text.append(mark) }
+        return text
+    }
+
     // MARK: Notes for the Brain
 
     /// A short note telling the Brain what code did, so it writes the

@@ -298,6 +298,12 @@ final class BrainStreamTests: XCTestCase {
         XCTAssertNil(ToolRunner.inferredCall(body: "Hi", transcript: "Write a birthday message"))
     }
 
+    func testTextFromSpokenLine() {
+        XCTAssertEqual(ToolRunner.textFromSpoken("Happy birthday to Sam. Copied."), "Happy birthday to Sam.")
+        XCTAssertEqual(ToolRunner.textFromSpoken("Happy birthday, Sam. Have a great day."), "Happy birthday, Sam. Have a great day.")
+        XCTAssertEqual(ToolRunner.textFromSpoken("Copied."), "")
+    }
+
     func testBadToolLine() {
         let result = run(["{oops\n", "Sorry."])
         XCTAssertEqual(result.events.first, .badTool)

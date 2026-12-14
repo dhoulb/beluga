@@ -914,7 +914,8 @@ extension ConversationEngine {
                 call = checked
             }
             if let call {
-                let outcome = await runBrainTool(call, body: parser.bodyText, question: question, app: app, stack: stack)
+                let outcome = await runBrainTool(call, body: parser.bodyText.isEmpty ? ToolRunner.textFromSpoken(parser.spokenText) : parser.bodyText,
+                                                 question: question, app: app, stack: stack)
                 if let line = outcome.line {
                     await MainActor.run { self.speak([line], generation: turnGeneration) }
                     spoken += (spoken.isEmpty ? "" : " ") + line
