@@ -183,6 +183,36 @@ From research, not yet probed:
 | Canvas apps (Google Docs, Figma, games) | Little or nothing | No |
 | Password fields | Hidden by design | No |
 
+## Typing through an input method (probe, 2026-12-14)
+
+Dave, 2026-12-14: Accessibility alone cannot type into Chrome and Electron boxes, so Beluga will type through the input method system, the same channel as Apple Dictation and Chinese or Japanese input, as long as code checks each write by reading the box back.
+
+Prior art: screen readers (VoiceOver, NVDA, JAWS) never type for the user. Apple Dictation types through the input method system. Voice Control and Grammarly use `AXTextOperation`, which Chrome has behind a flag. Wispr Flow, Superwhisper and Talon paste through the clipboard. Dragon on Windows needs its own browser extension for web boxes.
+
+Probe: a minimal InputMethodKit app ("Beluga Probe", `TISTypeKeyboardInputMethodWithoutModes`) whose controller never handles keys. When the probe sends it text (a distributed notification), it calls `insertText(_:replacementRange:)` on its client with `NSNotFound`, so the text goes in at the cursor or over the selection.
+
+Setup:
+
+- The user installs it once in `~/Library/Input Methods` and adds it in System Settings › Keyboard › Input Sources. `TISEnableInputSource` returns 0 but enables nothing: code cannot turn on an input method.
+- To type, code selects it (`TISSelectInputSource`), waits for the controller's `activateServer` with the front app as client, sends the text, and selects the user's own source again. The user's typing never goes through it.
+
+Results, single line of text, with code reading the box back:
+
+| | Chrome | Safari | Firefox | Claude app | TextEdit |
+| --- | --- | --- | --- | --- | --- |
+| input, textarea | Yes | Yes | Yes | – | Yes |
+| Plain `contenteditable`, TipTap, Quill | Yes | Yes | Yes | Yes (Send turned on) | – |
+| Lexical (WhatsApp, Messenger) | **Yes** | Yes | Yes | – | – |
+| Slate (Discord) | **Yes, model in sync** | Yes | Yes | – | – |
+
+- The text goes in at the cursor, formatting around it is kept, the cursor ends after the text, and the editor's own model takes it. No key events reach the page (a page `keydown` counter stayed at 0), so nothing is ever sent. ⌘Z undoes it in rich editors, Safari and TextEdit, but not in Chrome's plain inputs.
+- The read-back sees the text at once (0 to 30 ms).
+- **Line breaks are not reliable.** `insertText` with `\n` became a paragraph in some editors, was dropped in Firefox's input and textarea, merged the lines in Quill and Lexical, and in Chrome's Lexical box a `\r` replaced the text before the cursor. `U+2028` and `U+2029` did no better. Type one line at a time; how to put a line break between them is still open (no keys, per Dave).
+- **Switching on is slow and unreliable.** After `TISSelectInputSource` the app often does not call `activateServer`: about half the time it came within 30 ms, otherwise only after switching away and back, up to 4 tries and 1.6 s, and sometimes not at all. Turning off App Nap for the input method made no difference.
+- **But a kept client works with no switch at all.** Once the input method has been activated in an app, `insertText` on that saved client goes into whatever box has focus in that app now, without selecting the input method again (Chrome: 5 of 6 boxes; once it went into the box that had focus before, which the read-back caught). So: activate once per app, keep the client, and insert directly; switch only for an app with no client yet, or when the read-back fails.
+
+Open: keep one client per app in the input method; line breaks; secure fields (macOS turns input methods off there, to confirm); Electron apps other than Claude; whether a kept client goes stale when an app's window or tab changes.
+
 ## Routes outside Accessibility
 
 Not used now. Recorded so they are not researched again.
