@@ -189,13 +189,38 @@ public final class SystemKeyboard: KeyboardActions {
     public func insert(_ text: String) async -> Bool {
         await waitForModifiersUp()
         if insertWithAccessibility(text) { return true }
-        // Fallback: paste, then put the user's clipboard back.
-        let saved = clipboard.snapshot()
-        let ours = clipboard.write(text, transient: true)
-        post(keyCode: UInt16(kVK_ANSI_V), command: true)
-        try? await Task.sleep(nanoseconds: 300_000_000)
-        if clipboard.changeCount == ours { clipboard.restore(saved) }
+        // Fallback (web boxes such as Google Docs): type the text as
+        // keystrokes, so the clipboard is never touched.
+        await typeKeystrokes(text)
         return true
+    }
+
+    /// Types text as Unicode key events, a few characters per event (the
+    /// most macOS takes in one is 20 UTF-16 units). New lines are return.
+    private func typeKeystrokes(_ text: String) async {
+        let source = CGEventSource(stateID: .hidSystemState)
+        for (index, line) in text.components(separatedBy: "\n").enumerated() {
+            if index > 0 {
+                post(keyCode: UInt16(kVK_Return), command: false)
+                try? await Task.sleep(nanoseconds: 10_000_000)
+            }
+            let units = Array(line.utf16)
+            var start = 0
+            while start < units.count {
+                var end = min(start + 16, units.count)
+                // Do not split a surrogate pair (emoji).
+                if end < units.count, UTF16.isLeadSurrogate(units[end - 1]) { end -= 1 }
+                let chunk = Array(units[start..<end])
+                for down in [true, false] {
+                    guard let event = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: down) else { continue }
+                    event.flags = []
+                    chunk.withUnsafeBufferPointer { event.keyboardSetUnicodeString(stringLength: chunk.count, unicodeString: $0.baseAddress) }
+                    event.post(tap: .cghidEventTap)
+                }
+                start = end
+                try? await Task.sleep(nanoseconds: 5_000_000)
+            }
+        }
     }
 
     public func focusTakesText() -> Bool {
