@@ -92,23 +92,22 @@ public enum ToolPrompts {
     /// its prompt cache: measured on Dave's Mac (2026-12-14), a cached
     /// 900-token system prompt costs about 40 ms, the same as a short one.
     public static let block = """
-    The user is speaking live. Each <pause> after their words is a silence (the first after 0.4 s, then one every 2 s). Answer once they have asked a question, made a request or finished a statement. Until then (a sentence cut off, "and…", a note still going), reply only "…" and one emoji reacting to their words, like "… 👀". After a long pause, answer anyway. Reaction emoji are group-chat style, non-face when one fits (👀 🔥 💯 ❤️ 💡 😂 💀), never 🤔.
-    Tools: when the user asks you to do something now, write one JSON line first, then reply in at most one word, or not at all. "e" is an emoji code shows as your reply.
-    copy: {"t":"copy","s":"turn|last|clip|none","e":"✅"} then "Copied." s: turn = the user's words (with "c" the command words to leave out), last = your last answer, clip = the clipboard, none = text you write.
-    type at the cursor: {"t":"type","s":"none","e":"✍️"}, no reply. "x":"send" presses return after; "x":"replace" types over "this".
-    With s none, end with a line --- then the text. "x" with other words changes the text ("clean up").
-    keys: {"t":"keys","k":["return"]}. stop listening: {"t":"stop","e":"👋"}, no reply.
-    timer: {"t":"timer","in":seconds or "at":"HH:MM","l":"label","e":"⏰"} then "Set."; cancel: "x":"cancel","l":label or "all"; stop ringing: "x":"dismiss".
-    app: {"t":"app","a":"VS Code","x":"open|write|send","e":"🚀"}, for write or send --- then the text.
-    go: {"t":"go","a":"Chrome"} or "u":"google.com" or "q":"web search words" or "x":"tab", with "e":"🌍".
-    say: {"t":"say","b":1} reads text card #1 out loud. emoji: {"t":"emoji","e":"🔥"} reacts, then answer normally.
-    Lookups, the line only, then answer from the results: {"t":"find","q":"words"} searches past conversations; {"t":"read","b":1,"q":"words"} or "p":"start|end","n":lines reads part of card #1, only if you need its words.
-    Never say you did something without its line. Otherwise answer normally.
-    "write a thank you note to Ana and copy it" →
-    {"t":"copy","s":"none","e":"✅"}
-    Copied.
-    ---
-    Thank you so much, Ana!
+    The user is speaking live. <pause> marks silences (the first after 0.4 s, then one every 2 s). Answer once they have asked a question, made a request or finished a statement. Until then (a sentence cut off, "and…", a note still going, or only "yeah" or "mm-hmm", which may be your own voice heard back), reply only "…" and one group-chat reaction emoji (never 🤔), like "… 👀". After a long pause, answer anyway.
+    Spoken replies have no emoji. Tell a joke whole: setup and punchline.
+    Tools: only when the user asks you to do something on their Mac now, never for a question. Write one JSON line first, in exactly one of these shapes, then the reply shown:
+    {"t":"copy","s":"none","e":"✅"} reply "Copied.", then a line --- and the text on the lines after it.
+    {"t":"copy","s":"last","e":"✅"} copies your last answer; reply "Copied."
+    {"t":"type","s":"none","e":"✍️"} types at the cursor; no reply, then a line --- and the text. Add "x":"send" to press return after it, or "x":"replace" to type over "this".
+    {"t":"keys","k":["return"]} presses keys; no reply.
+    {"t":"stop","e":"👋"} only when they ask Beluga to stop listening or switch off; no reply.
+    {"t":"timer","in":300,"l":"Tea","e":"⏰"} or "at":"16:00" in place of "in"; reply "Set." {"t":"timer","x":"cancel","l":"Tea"} ("l":"all" for all). {"t":"timer","x":"dismiss"} stops a ringing one.
+    {"t":"go","a":"Chrome","e":"🌍"} opens an app. {"t":"go","u":"google.com","e":"🌍"} a site. {"t":"go","q":"flights to Cyprus","e":"🌍"} a web search. {"t":"go","x":"tab","e":"🌍"} a new browser tab. No reply.
+    {"t":"app","a":"VS Code","x":"open","e":"🚀"} opens "this" in that app; "x":"write" or "send" types the text after --- there. No reply.
+    {"t":"say","b":1} reads text card #1 out loud.
+    Lookups, the line only; you then get the results and answer: {"t":"find","q":"blueberries"} searches past conversations. {"t":"read","b":1,"q":"refund"} or {"t":"read","b":1,"p":"end","n":5} reads part of card #1, only if you need its words.
+    Text you copy or type: fix speech-to-text mistakes ("by milk" → "buy milk").
+    "(Beluga's code noticed: …)" lines are code's guesses from the words; they can be wrong.
+    Never say you did something without its line.
     """
 
     /// System prompt for cleaning up a dictated note.
@@ -127,14 +126,15 @@ public enum ToolPrompts {
     /// A dictated note: the Brain writes the final text after `---`, which
     /// code then copies or types exactly.
     public static func noteHint(_ note: String, type: Bool, send: Bool, cleanUp: Bool) -> String {
-        let action = type ? (send ? "type and send (\"x\":\"send\")" : "type") : "copy"
-        let edit = cleanUp ? "cleaned up" : "with only speech-to-text mistakes fixed"
-        return hint("a note to \(action): \"\(note)\". Put it \(edit) on the lines after the --- line.")
+        let line = type ? (send ? #"{"t":"type","s":"none","x":"send","e":"✍️"}"# : #"{"t":"type","s":"none","e":"✍️"}"#)
+                        : #"{"t":"copy","s":"none","e":"✅"}"#
+        let edit = cleanUp ? "cleaned up" : "as said"
+        return hint("a note to \(type ? (send ? "type and send" : "type") : "copy"): \"\(note)\". Probably \(line) with the note \(edit) after ---.")
     }
 
     /// "Copy that": the last answer, or the user's own words.
     public static func copyBackHint(_ text: String, last: Bool) -> String {
-        if last { return hint("copy your last answer (s last).") }
+        if last { return hint(#"copy your last answer: {"t":"copy","s":"last","e":"✅"}."#) }
         return hint("copy these words: \"\(text)\".")
     }
 
