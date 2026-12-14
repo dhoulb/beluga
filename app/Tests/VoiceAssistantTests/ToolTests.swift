@@ -485,4 +485,11 @@ extension ToolRunnerTests {
         XCTAssertEqual(said.dropFirst().map { if case .said(let t) = $0 { return t } else { return "?" } }.joined(), "Hié!")
         XCTAssertEqual(feedReply(#"{"wait":"👀"}"#), [.wait("👀")])
     }
+
+    func testGrammarIsEscapedGBNF() {
+        let grammar = ToolPrompts.grammar
+        XCTAssertTrue(grammar.contains(#"wait ::= "{\"wait\":" sp string "}""#))
+        XCTAssertTrue(grammar.contains(#"char ::= [^"\\\x7F\x00-\x1F]"#))
+        XCTAssertFalse(grammar.unicodeScalars.contains { $0.value < 0x20 && $0 != "\n" || $0.value == 0x7F })
+    }
 }
