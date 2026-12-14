@@ -51,10 +51,8 @@ final class TimerOverlayController {
             state.expandedUntil = added.addingTimeInterval(Self.showFor)
         }
         state.now = now
-        state.next = timers.items.first
-        state.others = max(0, timers.items.count - 1)
-        state.ringing = timers.ringing.first
-        state.ringingOthers = max(0, timers.ringing.count - 1)
+        state.items = timers.items
+        state.ringingItems = timers.ringing
         updateSound(now: now)
 
         guard state.isVisible else {
@@ -108,8 +106,11 @@ final class TimerOverlayController {
     /// beside it. On a notch screen it starts under the notch's right edge.
     static func frame(for state: TimerOverlayState, geometry: NotchGeometry, on screen: NSScreen) -> NSRect {
         let font = NSFont.systemFont(ofSize: TimerView.fontSize, weight: .medium)
-        let textWidth = (state.text as NSString).size(withAttributes: [.font: font]).width
-        let height = geometry.hasNotch ? geometry.topInset : 24
+        let textWidth = state.lines.map { ($0.text as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0
+        let rowHeight = geometry.hasNotch ? geometry.topInset : 24
+        // Expanded with several timers: one row each, below the first.
+        let extra = CGFloat(max(0, state.lines.count - 1)) * TimerView.rowHeight
+        let height = rowHeight + extra + (extra > 0 ? 6 : 0)
         if geometry.hasNotch {
             let notchRight = screen.frame.midX + geometry.notchWidth / 2
             let width = TimerView.overlap + textWidth + 26
@@ -126,27 +127,43 @@ final class TimerOverlayController {
 /// What the timer panel shows.
 final class TimerOverlayState: ObservableObject {
     @Published var now = Date()
-    @Published var next: TimerItem?
-    @Published var others = 0
-    @Published var ringing: TimerItem?
-    @Published var ringingOthers = 0
+    /// Waiting timers, soonest first.
+    @Published var items: [TimerItem] = []
+    /// Ringing timers.
+    @Published var ringingItems: [TimerItem] = []
     @Published var expandedUntil: Date?
     @Published var hasNotch = true
 
-    var isVisible: Bool { next != nil || ringing != nil }
-    var isRinging: Bool { ringing != nil }
+    var isVisible: Bool { !items.isEmpty || !ringingItems.isEmpty }
+    var isRinging: Bool { !ringingItems.isEmpty }
     var isExpanded: Bool { isRinging || (expandedUntil.map { $0 > now } ?? false) }
 
-    /// "⏰ Pasta (4 min)", "⏰ 4m", or "⏰ Pasta" while it rings.
-    var text: String {
-        if let ringing {
-            return "⏰ \(ringing.label)" + (ringingOthers > 0 ? " +\(ringingOthers)" : "")
-        }
-        guard let next else { return "" }
-        let more = others > 0 ? " +\(others)" : ""
-        if isExpanded { return "⏰ \(next.title(now: now))\(more)" }
-        return "⏰ \(Self.short(until: next.fireDate, now: now))\(more)"
+    /// Most timers shown in the small strip; the rest are "+N".
+    static let smallMax = 3
+
+    /// One line of the panel; ringing lines are orange.
+    struct Line: Equatable {
+        var text: String
+        var ringing: Bool
     }
+
+    /// Small: every timer's time on one line ("⏰ 45s · 4m · 1h 20m +2").
+    /// Expanded (new, clicked or ringing): one line per timer, ringing ones
+    /// first ("⏰ Pasta", "⏰ Tea (4 min)"), so several are easy to see
+    /// (Dave, 2026-12-14).
+    var lines: [Line] {
+        if isExpanded {
+            return ringingItems.map { Line(text: "⏰ \($0.label)", ringing: true) }
+                + items.map { Line(text: "⏰ \($0.title(now: now))", ringing: false) }
+        }
+        guard !items.isEmpty else { return [] }
+        let times = items.prefix(Self.smallMax).map { Self.short(until: $0.fireDate, now: now) }
+        let more = items.count > Self.smallMax ? " +\(items.count - Self.smallMax)" : ""
+        return [Line(text: "⏰ " + times.joined(separator: " · ") + more, ringing: false)]
+    }
+
+    /// All lines, for animation.
+    var text: String { lines.map(\.text).joined(separator: "\n") }
 
     /// "45s", "4m", "1h 20m".
     static func short(until date: Date, now: Date) -> String {
@@ -190,6 +207,8 @@ struct TimerView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static let fontSize: CGFloat = 12
+    /// Height of each extra row when several timers show in full.
+    static let rowHeight: CGFloat = 18
     /// How far the shape reaches under the notch, so the two look joined.
     static let overlap: CGFloat = 16
 
@@ -197,17 +216,21 @@ struct TimerView: View {
         TimelineView(.animation(paused: !state.isRinging || reduceMotion)) { context in
             let time = context.date.timeIntervalSinceReferenceDate
             let pulse = state.isRinging && !reduceMotion ? 1 + 0.08 * sin(2 * Double.pi * time / 0.8) : 1
-            HStack(spacing: 0) {
-                Text(state.text)
-                    .font(.system(size: Self.fontSize, weight: .medium))
-                    .foregroundColor(state.isRinging ? .orange : .white)
-                    .scaleEffect(pulse)
-                    .lineLimit(1)
-                    .fixedSize()
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(state.lines.enumerated()), id: \.offset) { index, line in
+                    Text(line.text)
+                        .font(.system(size: Self.fontSize, weight: .medium))
+                        .foregroundColor(line.ringing ? .orange : .white)
+                        .scaleEffect(line.ringing ? pulse : 1, anchor: .leading)
+                        .lineLimit(1)
+                        .fixedSize()
+                        .frame(height: index == 0 ? nil : Self.rowHeight)
+                }
             }
+            .padding(.top, state.lines.count > 1 ? 6 : 0)
             .padding(.leading, state.hasNotch ? Self.overlap + 8 : 13)
             .padding(.trailing, 13)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: state.lines.count > 1 ? .topLeading : .leading)
             .background(shape.fill(Color.black))
             .contentShape(Rectangle())
             .onTapGesture(perform: onClick)

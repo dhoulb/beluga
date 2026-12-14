@@ -155,10 +155,13 @@ enum Snapshot {
         let geometry = NotchGeometry(screen: screen)
         let now = Date()
         let item = TimerItem(kind: .reminder, label: "Doctor's appointment", fireDate: now.addingTimeInterval(4 * 60 + 10))
+        let pasta = TimerItem(kind: .timer, label: "Pasta", fireDate: now.addingTimeInterval(9 * 60))
+        let tea = TimerItem(kind: .timer, label: "Tea", fireDate: now.addingTimeInterval(45))
+        let many = [tea, item, pasta, TimerItem(kind: .alarm, label: "Wake up", fireDate: now.addingTimeInterval(8 * 3600))]
         let shots: [(String, (TimerOverlayState) -> Void)] = [
-            ("timer-small", { $0.next = item; $0.others = 1 }),
-            ("timer-full", { $0.next = item; $0.others = 1; $0.expandedUntil = now.addingTimeInterval(60) }),
-            ("timer-ringing", { $0.ringing = item }),
+            ("timer-small", { $0.items = many }),
+            ("timer-full", { $0.items = many; $0.expandedUntil = now.addingTimeInterval(60) }),
+            ("timer-ringing", { $0.ringingItems = [tea]; $0.items = [item, pasta] }),
         ]
         let panel = TimerPanel()
         panel.backgroundColor = .systemGray
