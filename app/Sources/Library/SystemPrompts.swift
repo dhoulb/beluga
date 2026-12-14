@@ -129,7 +129,7 @@ public enum ToolPrompts {
     public static func noteHint(_ note: String, type: Bool, send: Bool, cleanUp: Bool) -> String {
         let action = type ? (send ? "type and send (\"x\":\"send\")" : "type") : "copy"
         let edit = cleanUp ? "cleaned up" : "with only speech-to-text mistakes fixed"
-        return hint("a note to \(action): \"\(note)\". Write it after --- \(edit).")
+        return hint("a note to \(action): \"\(note)\". Put it \(edit) on the lines after the --- line.")
     }
 
     /// "Copy that": the last answer, or the user's own words.

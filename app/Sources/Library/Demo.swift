@@ -120,6 +120,9 @@ public final class DemoPlayer: NSObject, ObservableObject {
     var onPlayingChange: ((Bool) -> Void)?
 
     private var task: Task<Void, Never>?
+    /// The user's clipboard before the demos, put back when they end, so
+    /// the copy demos never leave their text behind.
+    private var savedClipboard: [[String: Data]]?
     private var player: AVAudioPlayer?
     private let synthesizer = AVSpeechSynthesizer()
 
@@ -132,6 +135,7 @@ public final class DemoPlayer: NSObject, ObservableObject {
         guard !isPlaying, let engine else { return }
         isPlaying = true
         errorText = nil
+        savedClipboard = engine.tools.clipboard.snapshot()
         onPlayingChange?(true)
         engine.onScriptedAnswer = { [weak self] answer in
             self?.captionWho = "Beluga"
@@ -204,6 +208,8 @@ public final class DemoPlayer: NSObject, ObservableObject {
 
     /// Used from the main queue, like the rest of the class.
     private func finish() {
+        if let savedClipboard, let engine { engine.tools.clipboard.restore(savedClipboard) }
+        savedClipboard = nil
         task = nil
         isPlaying = false
         currentID = nil
