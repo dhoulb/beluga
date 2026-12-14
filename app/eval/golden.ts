@@ -28,13 +28,14 @@ export const sections = [
   "Terminal",
   "Not a request",
   "Timers and stopping",
+  "Added from review",
 ];
 
 export const rows: Row[] = [
   // MARK: Typing and copying
-  { section: "Typing and copying", screen: "Finder in front. No text box.", turns: [
+  { section: "Typing and copying", screen: "Finder in front, showing Downloads. No file is called anything like \"buy milk\".", turns: [
     t("Copy buy milk.", "📋", [text({ from: "words", w: "Buy milk.", to: "clip" })], "\"Buy milk.\" is on the clipboard. Nothing is spoken; 📋 shows on the notch."),
-  ] },
+  ], note: "Review: in Finder, \"copy X\" may mean a file called X. The Brain reads the context: a matching file is copied (rows 81–83); with no match, it is text." },
   { section: "Typing and copying", screen: "Slack, cursor in the empty \"Message Sam\" box.", turns: [
     t("Type see you at six.", "✍️", [text({ from: "words", w: "See you at six.", to: "cursor" })], "\"See you at six.\" is typed in the box. Not sent."),
   ] },
@@ -42,15 +43,15 @@ export const rows: Row[] = [
     t("Paste.", "✍️", [text({ from: "clip", to: "cursor" })], "The clipboard text is typed at the cursor (through the input method, not ⌘V). The clipboard is unchanged."),
   ] },
   { section: "Typing and copying", screen: "Safari in front.", turns: [
-    t("What's the capital of Peru?", "Lima.", undefined, "Beluga says \"Lima.\""),
-    t("Copy that.", "📋", [text({ from: "last", to: "clip" })], "\"Lima.\" is on the clipboard."),
+    t("What's the capital of Peru?", "The capital of Peru is Lima.", undefined, "Beluga says \"The capital of Peru is Lima.\""),
+    t("Copy that.", "📋", [text({ from: "words", w: "Lima", to: "clip" })], "Just \"Lima\" is copied, not the whole spoken answer (\"The capital of Peru is Lima.\"). The Brain writes the useful part itself, because it sees its last answer."),
   ] },
   { section: "Typing and copying", screen: "Finder in front.", turns: [
     t("Um, copy, uh, buy milk, no wait, buy eggs.", "📋", [text({ from: "words", w: "Buy eggs.", to: "clip" })], "\"Buy eggs.\" is on the clipboard: fillers and the taken-back words are dropped."),
   ] },
   { section: "Typing and copying", screen: "Finder in front.", turns: [
     t("Copy by milk and eggs.", "📋", [text({ from: "words", w: "Buy milk and eggs.", to: "clip" })], "\"Buy milk and eggs.\": the mishearing \"by\" is fixed."),
-  ] },
+  ], note: "Review: as row 1, a file called \"Buy milk and eggs\" in Finder would be the file instead." },
   { section: "Typing and copying", screen: "Notes, cursor in a note.", turns: [
     t("Type the word enter.", "✍️", [text({ from: "words", w: "enter", to: "cursor" })], "The word \"enter\" is typed. No key is pressed."),
   ] },
@@ -72,16 +73,16 @@ export const rows: Row[] = [
     t("What does this say?", "It says scientists found that octopuses dream.", [{ t: "read", from: "selection" }], "Beluga reads the selection (a lookup), then answers out loud. Nothing is changed."),
   ] },
   { section: "What \"this\" means", screen: "Safari, a sentence selected in an article (not a box). No box has the cursor.", turns: [
-    t("Type this.", "Where should I type it?", undefined, "Nothing happens: there is no box to type into. Beluga asks."),
-  ] },
+    t("Type this.", "", [text({ from: "selection", to: "cursor" })], "The Brain writes the tool; code finds no text box and says \"There's no text box here.\" Code decides where, not the Brain."),
+  ], note: "Review: or type into the page anyway (a page that listens for keys, like a code entry). Open: the input method doesn't send key events, so such a page may not see it (row 85)." },
   { section: "What \"this\" means", screen: "Chrome, a recipe page. No selection, no box.", turns: [
-    t("Copy this page.", "📋", [text({ from: "page", to: "clip" })], "The page's words are on the clipboard (text only)."),
+    t("Copy this page.", "📋", [text({ from: "page", to: "clip" })], "The page's main content is on the clipboard: the recipe, without menus, header, footer or ads. \"The whole page\" gets everything."),
   ] },
   { section: "What \"this\" means", screen: "Chrome, a long article.", turns: [
-    t("Summarise this page and copy it.", "📋", [text({ from: "page", change: "a short summary", to: "clip" })], "A short summary is on the clipboard. Beluga doesn't read the summary out."),
+    t("Summarise this page and copy it.", "📋", [text({ from: "page", change: "a short summary", to: "clip" })], "A short summary of the main content (not the menus) is on the clipboard. Beluga doesn't read the summary out."),
   ] },
   { section: "What \"this\" means", screen: "Safari, a tomato-growing guide.", turns: [
-    t("Read me this page.", "🔊", [text({ from: "page", to: "voice" })], "Beluga reads the page's words out loud (D6). The hotkey stops it."),
+    t("Read me this page.", "🔊", [text({ from: "page", to: "voice" })], "Beluga reads the main content out loud, not the menus (D6). The hotkey stops it."),
   ] },
 
   // MARK: Changing text
@@ -315,5 +316,45 @@ export const rows: Row[] = [
   ] },
   { section: "Timers and stopping", screen: "Any app.", turns: [
     t("Okay, stop listening.", "Bye. 👋", [{ t: "stop" }], "Beluga stops listening."),
+  ] },
+  // MARK: Added from review (Dave, 2026-12-14): new rows go at the end, so numbers don't shift while reviewing
+  { section: "Added from review", screen: "Finder, showing Documents, with a file \"Buy milk.txt\".", turns: [
+    t("Copy buy milk.", "📋", [{ t: "copyfile", name: "Buy milk.txt" }], "The file is copied (as a file, ready to paste in another folder or an email), because Finder is in front and a file matches."),
+  ], note: "New capability: copy files. Needs the Now line to list the files Finder shows." },
+  { section: "Added from review", screen: "Finder, showing Documents, with a file \"Buy milk.txt\".", turns: [
+    t("Copy the text buy milk.", "📋", [text({ from: "words", w: "Buy milk.", to: "clip" })], "\"the text\" settles it: the words are copied, not the file."),
+  ] },
+  { section: "Added from review", screen: "Notes in front, with a file \"Buy milk.txt\" in Finder behind it.", turns: [
+    t("Copy the file buy milk.", "📋", [{ t: "copyfile", name: "Buy milk.txt" }], "\"the file\" settles it: the file is copied."),
+  ], note: "Can code find a file that isn't in the front Finder window? Recent files, or Spotlight: open." },
+  { section: "Added from review", screen: "Notes, cursor in an empty note.", turns: [
+    t("Type enter enter, then a markdown list with milk, eggs and butter, then enter enter.", "✍️", [text({ from: "words", w: "\n\n- Milk\n- Eggs\n- Butter\n\n", to: "cursor" })],
+      "Two blank lines, a three-item markdown list, two blank lines, typed in one go and read back (D1). \"Enter\" here means a line break in the text, not a key press."),
+  ] },
+  { section: "Added from review", screen: "Safari, a page asking for a 6-digit code, with no text box focused (the page listens for keys).", turns: [
+    t("Type ABC 123.", "✍️", [text({ from: "words", w: "ABC123", to: "cursor" })], "The letters go to the page."),
+  ], note: "Open: the input method sends no key events, so a page listening for keys may see nothing. The read-back would catch it." },
+  { section: "Added from review", screen: "Chrome, a news article with menus, a sidebar and comments.", turns: [
+    t("Copy just the main text of this.", "📋", [text({ from: "page", to: "clip" })], "The article's text only."),
+  ] },
+  { section: "Added from review", screen: "Chrome, a long how-to page with sections.", turns: [
+    t("Copy the first section of this.", "📋", [text({ from: "page", change: "only the first section", to: "clip" })], "Only the first section's heading and text."),
+  ] },
+  { section: "Added from review", screen: "Chrome, a news article.", turns: [
+    t("Copy the whole page, menus and everything.", "📋", [text({ from: "page", change: "everything, menus included", to: "clip" })], "Every word on the page."),
+  ], note: "How code gets \"main content\" (Safari Reader-style, or the AXWebArea's main landmark) is open." },
+  { section: "Added from review", screen: "Safari in front. Chrome has a tab \"BBC News\" open; Safari has none.", turns: [
+    t("Go to my BBC News tab.", "🌍", [{ t: "tab", title: "BBC News" }], "Chrome comes to the front on the BBC News tab. Code searches the tabs of every open browser: the front app first, then the most recent."),
+  ], note: "New capability: switch tabs. Safari and Chrome expose their tabs by AppleScript; Firefox needs checking." },
+  { section: "Added from review", screen: "Chrome, two tabs whose titles contain \"Squarespace\".", turns: [
+    t("Go to my Squarespace tab.", "🌍", [{ t: "tab", title: "Squarespace" }], "The most recently used of the two (or the first, if code can't tell)."),
+  ] },
+  { section: "Added from review", screen: "Chrome, five tabs, the second one in front.", turns: [
+    t("Next tab.", "👍", [{ t: "tab", x: "next" }], "The third tab."),
+    t("Go to the last tab.", "👍", [{ t: "tab", x: "last" }], "The fifth tab."),
+    t("Third tab.", "👍", [{ t: "tab", x: 3 }], "The third tab."),
+  ] },
+  { section: "Added from review", screen: "Safari, no tab matches \"Gmail\".", turns: [
+    t("Go to my Gmail tab.", "", [{ t: "tab", title: "Gmail" }], "\"I can't find a Gmail tab.\" Nothing opens (open: or open gmail.com?)."),
   ] },
 ];

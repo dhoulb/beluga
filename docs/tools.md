@@ -24,6 +24,8 @@ What Beluga can do, independent of how a tool line is written (the shape is deci
 | 10 | **Read** (lookup, comes back to the Brain): clipboard, selection, box, page, files | source | (answers from it) | Now |
 | 11 | **Search past conversations** (lookup) | words | (answers from it) | Now |
 | 12 | **Say "I can't do that"** for anything outside this list | – | one short line | To decide: D10 |
+| 13 | **Copy a file** in Finder by name ("copy buy milk" with a file of that name in front) | file name | 📋 | Proposed (Dave's review, 2026-12-14) |
+| 14 | **Switch tabs**: by title across every open browser (front app first, then most recent), or next, previous, first, last, n-th | title or position | 🌍 | Proposed (Dave's review) |
 
 ### Sources (where text comes from)
 
@@ -33,8 +35,8 @@ What Beluga can do, independent of how a tool line is written (the shape is deci
 | clipboard | text only, up to 20,000 characters; private items refused | Decided |
 | selection | the selected text, in a box or on a page | Decided |
 | box | all the text in the box with the cursor | Decided |
-| last answer | Beluga's last spoken answer | Decided |
-| page | the page or front window's words (read only) | Decided |
+| last answer | For "copy that", the Brain writes the useful part of its last answer itself ("Lima", not "The capital of Peru is Lima.") | Changed (Dave's review) |
+| page | the page's **main content** (no menus, header, footer, ads); "the whole page" gets everything; read only | Decided (main content: Dave's review) |
 | files | text of Finder's selected files | To decide: D9 |
 | an older answer | "what you said two answers ago" | To decide: D8 |
 
@@ -68,6 +70,7 @@ What Beluga can do, independent of how a tool line is written (the shape is deci
 | D9 | Files as a source | Yes, read only (Finder's selected text and PDF files, as "this" does today). |
 | D10 | Can't-do list in the prompt | Files (rename, move, delete), screenshots, formatting (bold), sending to a person, settings, buying, anything in a terminal except typing exact words. |
 | D11 | Terminal | Type only exact words the user spells out; never send, delete or run. |
+| D13 | Context decides ambiguous words (Dave's review) | "Copy buy milk" in Finder with a matching file copies the file; "copy the text …" or "copy the file …" settles it. The Brain decides from the Now line, which lists Finder's files. |
 | D12 | Several targets order | Clipboard first, then typing, then voice, so a failed write still leaves the text copied; the failure line says which part failed. |
 
 ## How a tool runs
