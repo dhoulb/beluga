@@ -74,7 +74,7 @@ from ::= ${oneOf(["clipboard", "selection", "box", "page", "files"])} | place
 to ::= ${oneOf(["clipboard", "selection", "box", "cursor", "end", "voice"])} | place
 place ::= "{" part ( "," part )* "}"
 part ::= ( ${["app", "window", "box", "file"].map(key).join(" | ")} ) string | ${key("tab")} ( string | [1-9] [0-9]? ) | ${key("at")} ${oneOf(["cursor", "selection", "box", "end", "page"])}
-chord ::= "\"" ( ( "cmd" | "shift" | "ctrl" | "alt" ) "+" )* ( [a-z0-9] | "return" | "tab" | "escape" | "space" | "delete" | "up" | "down" | "left" | "right" ) "\""
+chord ::= "\"" ( ( ( "cmd" | "shift" | "ctrl" | "alt" ) "+" )+ [a-z0-9] | ( ( "cmd" | "shift" | "ctrl" | "alt" ) "+" )* ( "return" | "tab" | "escape" | "space" | "delete" | "up" | "down" | "left" | "right" ) ) "\""
 fields ::= "{" string ":" string ( "," string ":" string )* "}"
 strings ::= "[" string ( "," string )* "]"
 string ::= "\"" char* "\""
@@ -224,6 +224,7 @@ function canon(list: Json[], screen: string): Json[] {
     if (x.t === "put") x.to = Array.isArray(x.to) ? x.to.map(fix) : fix(x.to);
     const p = out[out.length - 1];
     if (p?.t === "go" && x.t === "go" && p.to && x.to && !p.u && !x.u && typeof p.to === "object" && typeof x.to === "object" && Object.keys(x.to).every((k) => p.to[k] === undefined)) { p.to = { ...p.to, ...x.to }; continue; }
+    if (p?.t === "go" && x.t === "put" && x.to === "cursor" && p.to && !p.u && Object.keys(p.to).length === 1 && p.to.app) { out[out.length - 1] = { ...x, to: { app: p.to.app, at: "cursor" } }; continue; }
     if (p?.t === "put" && x.t === "put" && p.to && x.to && JSON.stringify([p.from, p.w, p.change, p.as]) === JSON.stringify([x.from, x.w, x.change, x.as])) { p.to = [p.to, x.to].flat(); continue; }
     out.push(x);
   }
