@@ -210,7 +210,16 @@ async function run() {
       for (const [kind, you] of variants) jobs.push({ row: ri + 1, turn: ti, prompt: p, fuzz: kind, you, r });
     }
   }));
-  console.error(`${model}: ${jobs.length} turns`);
+  // Resume: skip replies already in the file. One prompt at a time, so its
+  // system prompt stays cached; rows in a fixed mixed order, so a part-run is
+  // still a fair sample of the whole suite.
+  const key = (m: string, p: string, row: number, turn: number, f: string) => [m, p, row, turn, f].join("|");
+  const seen = new Set(existsSync(out) ? readFileSync(out, "utf8").split("\n").filter(Boolean).map((l) => { const x = JSON.parse(l); return key(x.model, x.prompt, x.row, x.turn, x.fuzz); }) : []);
+  const mix = (j: Json) => Bun.hash(`${j.row}|${j.turn}|${j.fuzz}`);
+  const all = jobs.length;
+  jobs.splice(0, all, ...jobs.filter((j) => !seen.has(key(model, j.prompt, j.row, j.turn, j.fuzz)))
+    .sort((a, b) => prompts.indexOf(a.prompt) - prompts.indexOf(b.prompt) || (mix(a) < mix(b) ? -1 : 1)));
+  console.error(`${model}: ${jobs.length} of ${all} turns to do`);
   const systems = Object.fromEntries(prompts.map((p) => [p, prompt(p)]));
   let done = 0;
   await pool(jobs, 4, async (j) => {
