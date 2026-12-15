@@ -1,7 +1,7 @@
 // Runs the golden suite (golden.ts) against a model, with several prompts and
 // fuzzed wordings, and grades each reply against the expected tool calls.
 //
-//   bun eval/golden-eval.ts --model e4b --prompts examples --fuzz orig,asr,wake,filler,para
+//   bun eval/golden-eval.ts --model e4b --arms base=examples:loose:list,new=examples2:tight:turns --fuzz orig,asr,wake,filler,para
 //       --url http://127.0.0.1:8188 --out results.jsonl [--paraphrases para.json] [--make-paraphrases]
 //   bun eval/golden-eval.ts --summarize results.jsonl > summary.md
 //
@@ -9,7 +9,11 @@
 // forcing), so each turn is graded on its own. Only the first reply is graded.
 import { readFileSync, writeFileSync, existsSync, appendFileSync } from "fs";
 import { join } from "path";
-import { rows, Row } from "./golden";
+import { rows as golden, Row } from "./golden";
+import { holdout } from "./golden-holdout";
+
+// Golden rows are 1…, held-out rows 1001….
+const suite = new Map<number, Row>([...golden.map((r, i) => [i + 1, r] as const), ...holdout.map((r, i) => [1001 + i, r] as const)]);
 
 const argv = process.argv.slice(2);
 const opt = (k: string, d = "") => { const i = argv.indexOf("--" + k); return i >= 0 ? argv[i + 1] ?? "" : d; };
@@ -20,10 +24,25 @@ type Json = any;
 
 // MARK: - Prompts
 
-const prompt = (name: string) => {
+/// An arm is "label=file:grammar:style": the examples file, the loose or tight
+/// grammar, and the examples as a list in the system prompt or as chat turns.
+type Arm = { label: string; system: string; shots: Json[]; grammar: string };
+function arm(spec: string): Arm {
+  const [label, rest] = spec.includes("=") ? spec.split("=") : [spec, spec];
+  const [file, g = "loose", style = "list"] = rest.split(":");
   const p = (f: string) => readFileSync(join(here, "prompts2", f), "utf8").trim();
-  return [p("core.txt"), p(`${name}.txt`)].join("\n\n");
-};
+  let body = p(`${file}.txt`); const shots: Json[] = [];
+  if (style === "turns") {
+    const [head, list] = body.split(/^EXAMPLES.*$/m);
+    body = head.trim();
+    for (const line of list.trim().split("\n")) {
+      const m = line.match(/^\((Now: .*?)\) (.*) → (\{.*\})$/);
+      if (!m) throw new Error("bad example: " + line);
+      shots.push({ role: "user", content: `(${m[1]})\n${m[2]}` }, { role: "assistant", content: m[3] });
+    }
+  }
+  return { label, system: [p("core.txt"), body].join("\n\n"), shots, grammar: g === "tight" ? tight : grammar };
+}
 
 // Any JSON object with an optional "do" list of objects, then "say".
 const grammar = String.raw`root ::= "{" sp ( "\"do\":" sp tools "," sp )? "\"say\":" sp string sp "}"
@@ -36,6 +55,31 @@ char ::= [^"\\\x7F\x00-\x1F] | "\\" ( ["\\/bfnrt] | "u" [0-9a-fA-F] [0-9a-fA-F] 
 number ::= "-"? [0-9]+ ( "." [0-9]+ )?
 sp ::= " "?`;
 
+// Only the real tools, their keys and their locations.
+const lit = (s: string) => JSON.stringify(s), key = (k: string) => lit(`"${k}":`), val = (v: string) => lit(`"${v}"`);
+const oneOf = (xs: string[]) => "( " + xs.map(val).join(" | ") + " )";
+const tight = String.raw`root ::= "{" ( ${key("do")} "[" tool ( "," tool )* "]" "," )? ${key("say")} string "}"
+tool ::= "{" ( put | data | go | search | send | keys | timer | stop | readt | history ) "}"
+put ::= ${lit('"t":"put",')} ( ${key("w")} string | ${key("from")} ( from | "[" from ( "," from )+ "]" ) ( "," ${key("change")} string )? ( "," ${lit('"as":"text"')} )? ) "," ${key("to")} ( to | "[" to ( "," to )+ "]" )
+data ::= ${lit('"t":"data",')} ( ${key("w")} fields | ${key("from")} from ( "," ${key("fields")} strings )? ( "," ${key("change")} string )? ( "," ${key("record")} [1-9] [0-9]? )? ( "," ${key("as")} ${oneOf(["json", "csv", "tsv"])} )? ) "," ${key("to")} ( to | ${oneOf(["form", "brain"])} )
+go ::= ${lit('"t":"go",')} ( ${key("to")} place | ${key("u")} string ( "," ${key("to")} place )? | ${key("from")} from )
+search ::= ${lit('"t":"search",')} ( ${key("in")} string "," )? ( ${key("q")} string | ${key("from")} from )
+send ::= ${lit('"t":"send"')}
+keys ::= ${lit('"t":"keys",')} ${key("k")} "[" chord ( "," chord )* "]"
+timer ::= ${lit('"t":"timer",')} ( ${key("in")} [1-9] [0-9]* | ${key("at")} "\"" [0-2] [0-9] ":" [0-5] [0-9] "\"" | ${key("x")} ${val("cancel")} ) ( "," ${key("l")} string )?
+stop ::= ${lit('"t":"stop"')}
+readt ::= ${lit('"t":"read",')} ${key("from")} from
+history ::= ${lit('"t":"history",')} ${key("q")} string
+from ::= ${oneOf(["clipboard", "selection", "box", "page", "files"])} | place
+to ::= ${oneOf(["clipboard", "selection", "box", "cursor", "end", "voice"])} | place
+place ::= "{" part ( "," part )* "}"
+part ::= ( ${["app", "window", "box", "file"].map(key).join(" | ")} ) string | ${key("tab")} ( string | [1-9] [0-9]? ) | ${key("at")} ${oneOf(["cursor", "selection", "box", "end", "page"])}
+chord ::= "\"" ( ( "cmd" | "shift" | "ctrl" | "alt" ) "+" )* ( [a-z0-9] | "return" | "tab" | "escape" | "space" | "delete" | "up" | "down" | "left" | "right" ) "\""
+fields ::= "{" string ":" string ( "," string ":" string )* "}"
+strings ::= "[" string ( "," string )* "]"
+string ::= "\"" char* "\""
+char ::= [^"\\\x7F\x00-\x1F] | "\\" ( ["\\/bfnrt] | "u" [0-9a-fA-F] [0-9a-fA-F] [0-9a-fA-F] [0-9a-fA-F] )`;
+
 async function chat(url: string, system: string, messages: Json[], g = grammar, maxTokens = 300): Promise<{ text: string; ms: number }> {
   const t0 = performance.now();
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -45,6 +89,7 @@ async function chat(url: string, system: string, messages: Json[], g = grammar, 
         body: JSON.stringify({ messages: [{ role: "system", content: system }, ...messages], grammar: g, reasoning_effort: "none", max_tokens: maxTokens, temperature: 0, cache_prompt: true, stream: false }),
       });
       const j = await res.json();
+      if (j.error) { console.error("server refused: " + JSON.stringify(j.error)); process.exit(1); }
       return { text: j.choices?.[0]?.message?.content ?? "", ms: performance.now() - t0 };
     } catch { await Bun.sleep(2000); }
   }
@@ -68,7 +113,7 @@ char ::= [^"\\\x7F\x00-\x1F]
 sp ::= " "?`;
   const sys = `You rewrite what a person said out loud to a voice assistant on their Mac. Give 3 other natural ways to say the same request, as people really talk: casual, short or wordy. Keep the meaning and every detail (names, apps, tabs, languages, times). Keep any text they dictate (words to type, copy or send) word for word. Reply as JSON {"p":["…","…","…"]}.`;
   const out: Record<string, string[]> = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
-  const todo = [...new Set(rows.flatMap((r) => r.turns.map((t) => t.you)))].filter((y) => !out[y]);
+  const todo = [...new Set([...suite.values()].flatMap((r) => r.turns.map((t) => t.you)))].filter((y) => !out[y]);
   await pool(todo, 4, async (you) => {
     const { text } = await chat(url, sys, [{ role: "user", content: you }], g, 200);
     try { out[you] = JSON.parse(text).p; } catch { out[you] = []; }
@@ -167,11 +212,29 @@ function toolEq(e: Json, g: Json, you: string): string | null {
   return null;
 }
 
+/// The same effect on the Mac, written one way: two goes as one path, one put
+/// per target as one put, the whole of an empty box as its cursor, the cursor
+/// over a selection as the selection, a plain change by data as a put.
+function canon(list: Json[], screen: string): Json[] {
+  const out: Json[] = [];
+  for (const raw of list) {
+    const x: Json = { ...raw };
+    if (x.t === "data" && x.change && !x.as && !x.fields && x.to !== "form" && x.to !== "brain") x.t = "put";
+    const fix = (l: any) => (l === "box" && /\bempty\b/i.test(screen) ? "cursor" : l === "cursor" && x.from === "selection" ? "selection" : l);
+    if (x.t === "put") x.to = Array.isArray(x.to) ? x.to.map(fix) : fix(x.to);
+    const p = out[out.length - 1];
+    if (p?.t === "go" && x.t === "go" && p.to && x.to && !p.u && !x.u && typeof p.to === "object" && typeof x.to === "object" && Object.keys(x.to).every((k) => p.to[k] === undefined)) { p.to = { ...p.to, ...x.to }; continue; }
+    if (p?.t === "put" && x.t === "put" && p.to && x.to && JSON.stringify([p.from, p.w, p.change, p.as]) === JSON.stringify([x.from, x.w, x.change, x.as])) { p.to = [p.to, x.to].flat(); continue; }
+    out.push(x);
+  }
+  return out;
+}
+
 type Grade = { pass: boolean; names: boolean; why: string };
-function grade(exp: { do?: Json[]; say: string }, got: Json | null, you: string): Grade {
+function grade(exp: { do?: Json[]; say: string }, got: Json | null, you: string, screen: string): Grade {
   if (!got) return { pass: false, names: false, why: "unparsable" };
-  const g: Json[] = Array.isArray(got.do) ? got.do : got.do ? [got.do] : [];
-  const e = exp.do ?? [];
+  const g = canon(Array.isArray(got.do) ? got.do : got.do ? [got.do] : [], screen);
+  const e = canon(exp.do ?? [], screen);
   const names = e.map((x) => x.t).join(",") === g.map((x) => String(x.t)).join(",");
   if (!e.length) {
     if (g.length) return { pass: false, names, why: `acted: ${JSON.stringify(g)}` };
@@ -198,38 +261,39 @@ const replyOf = (t: Row["turns"][number]) => JSON.stringify(t.do ? { do: t.do, s
 
 async function run() {
   const url = opt("url", "http://127.0.0.1:8188"), model = opt("model", "model"), out = opt("out");
-  const prompts = opt("prompts", "examples").split(","), fuzz = opt("fuzz", "orig").split(",");
+  const arms = opt("arms", "examples").split(",").map(arm), fuzz = opt("fuzz", "orig").split(",");
   const paraFile = opt("paraphrases");
   if (flag("make-paraphrases")) { await makeParaphrases(url, paraFile); console.error("paraphrases done"); }
   const para: Record<string, string[]> = paraFile && existsSync(paraFile) ? JSON.parse(readFileSync(paraFile, "utf8")) : {};
   const jobs: Json[] = [];
   const [lo, hi] = opt("rows", "1-9999").split("-").map(Number);
-  rows.forEach((r, ri) => ri + 1 >= lo && ri + 1 <= hi && r.turns.forEach((turn, ti) => {
-    for (const p of prompts) for (const f of fuzz) {
-      const variants = f === "para" ? (para[turn.you] ?? []).map((y, k) => [`para${k + 1}`, y]) : [[f, fuzzers[f](turn.you)]];
-      for (const [kind, you] of variants) jobs.push({ row: ri + 1, turn: ti, prompt: p, fuzz: kind, you, r });
+  suite.forEach((r, id) => id >= lo && id <= hi && r.turns.forEach((turn, ti) => {
+    for (const { label: p } of arms) for (const f of fuzz) {
+      const variants = f === "para" ? (ti ? [] : para[turn.you] ?? []).map((y, k) => [`para${k + 1}`, y]) : [[f, fuzzers[f](turn.you)]];
+      for (const [kind, you] of variants) jobs.push({ row: id, turn: ti, prompt: p, fuzz: kind, you, r });
     }
   }));
   // Resume: skip replies already in the file. One prompt at a time, so its
   // system prompt stays cached; rows in a fixed mixed order, so a part-run is
   // still a fair sample of the whole suite.
-  const key = (m: string, p: string, row: number, turn: number, f: string) => [m, p, row, turn, f].join("|");
-  const seen = new Set(existsSync(out) ? readFileSync(out, "utf8").split("\n").filter(Boolean).map((l) => { const x = JSON.parse(l); return key(x.model, x.prompt, x.row, x.turn, x.fuzz); }) : []);
+  const jobKey = (m: string, p: string, row: number, turn: number, f: string) => [m, p, row, turn, f].join("|");
+  const seen = new Set(existsSync(out) ? readFileSync(out, "utf8").split("\n").filter(Boolean).map((l) => { const x = JSON.parse(l); return jobKey(x.model, x.prompt, x.row, x.turn, x.fuzz); }) : []);
   const mix = (j: Json) => Bun.hash(`${j.row}|${j.turn}|${j.fuzz}`);
+  const order = (j: Json) => arms.findIndex((a) => a.label === j.prompt);
   const all = jobs.length;
-  jobs.splice(0, all, ...jobs.filter((j) => !seen.has(key(model, j.prompt, j.row, j.turn, j.fuzz)))
-    .sort((a, b) => prompts.indexOf(a.prompt) - prompts.indexOf(b.prompt) || (mix(a) < mix(b) ? -1 : 1)));
+  jobs.splice(0, all, ...jobs.filter((j) => !seen.has(jobKey(model, j.prompt, j.row, j.turn, j.fuzz)))
+    .sort((a, b) => order(a) - order(b) || (mix(a) < mix(b) ? -1 : 1)));
   console.error(`${model}: ${jobs.length} of ${all} turns to do`);
-  const systems = Object.fromEntries(prompts.map((p) => [p, prompt(p)]));
+  const byLabel = new Map(arms.map((a) => [a.label, a]));
   let done = 0;
   await pool(jobs, 4, async (j) => {
-    const r: Row = j.r, messages: Json[] = [];
+    const r: Row = j.r, a = byLabel.get(j.prompt)!, messages: Json[] = [...a.shots];
     for (let k = 0; k < j.turn; k++) messages.push({ role: "user", content: `${now(r.screen)}\n${r.turns[k].you}` }, { role: "assistant", content: replyOf(r.turns[k]) });
     messages.push({ role: "user", content: `${now(r.screen)}\n${j.you}` });
-    const { text, ms } = await chat(url, systems[j.prompt], messages);
+    const { text, ms } = await chat(url, a.system, messages, a.grammar);
     let got: Json = null; try { got = JSON.parse(text); } catch {}
     const exp = r.turns[j.turn];
-    const g = grade({ do: exp.do, say: exp.say }, got, j.you);
+    const g = grade({ do: exp.do, say: exp.say }, got, j.you, r.screen);
     appendFileSync(out, JSON.stringify({ model, prompt: j.prompt, row: j.row, turn: j.turn, section: r.section, fuzz: j.fuzz, you: j.you, expected: replyOf(exp), got: text, ...g, ms: Math.round(ms) }) + "\n");
     if (++done % 200 === 0) console.error(`${model}: ${done}/${jobs.length}`);
   });
@@ -238,12 +302,19 @@ async function run() {
 // MARK: - Summary
 
 function summarize(files: string[]) {
-  const recs: Json[] = files.flatMap((f) => readFileSync(f, "utf8").trim().split("\n").map((l) => JSON.parse(l)));
+  const recs: Json[] = files.flatMap((f) => readFileSync(f, "utf8").trim().split("\n").map((l) => JSON.parse(l)))
+    .filter((x) => !(x.turn > 0 && x.fuzz.startsWith("para")))
+    .map((x) => { // graded again with the current rules
+      const r = suite.get(x.row)!, t = r.turns[x.turn]; let got: Json = null; try { got = JSON.parse(x.got); } catch {}
+      return { ...x, ...grade({ do: t.do, say: t.say }, got, x.you, r.screen) };
+    });
+  const held = recs.filter((r) => r.row > 1000); recs.splice(0, recs.length, ...recs.filter((r) => r.row <= 1000));
   const pct = (xs: Json[], k = "pass") => xs.length ? `${Math.round((100 * xs.filter((x) => x[k]).length) / xs.length)}%` : "–";
   const group = (xs: Json[], key: (x: Json) => string) => { const m = new Map<string, Json[]>(); for (const x of xs) { const k = key(x); m.set(k, [...(m.get(k) ?? []), x]); } return m; };
   const models = [...new Set(recs.map((r) => r.model))], prompts = [...new Set(recs.map((r) => r.prompt))];
   const lines: string[] = [`# Golden eval: ${recs.length} replies`, "", "## Pass (tools right) by model and prompt; (names) = right tools, any details", "", `| model | ${prompts.join(" | ")} |`, `| --- | ${prompts.map(() => "---").join(" | ")} |`];
   for (const m of models) lines.push(`| ${m} | ${prompts.map((p) => { const xs = recs.filter((r) => r.model === m && r.prompt === p); return `${pct(xs)} (${pct(xs, "names")})`; }).join(" | ")} |`);
+  if (held.length) lines.push("", "Held-out rows (never used for tuning): " + models.flatMap((m) => prompts.map((p) => `${m} ${p} ${pct(held.filter((r) => r.model === m && r.prompt === p))}`)).join(", "));
   const ms = (xs: Json[]) => { const s = xs.map((x) => x.ms).sort((a, b) => a - b); return s.length ? s[Math.floor(s.length / 2)] : 0; };
   lines.push("", "Median ms per reply: " + models.map((m) => `${m} ${ms(recs.filter((r) => r.model === m))}`).join(", "));
   const best = [...group(recs, (r) => `${r.model}|${r.prompt}`)].sort((a, b) => b[1].filter((x) => x.pass).length / b[1].length - a[1].filter((x) => x.pass).length / a[1].length)[0][0];
