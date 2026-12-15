@@ -438,4 +438,13 @@ export const rows: Row[] = [
   { section: "Added from review", screen: "Notes, a messy paragraph about three people selected.", turns: [
     t("Who's in this and what are their phone numbers?", "Ann is 0161 555 0101 and Bob is 0161 555 0102. Raj has no number.", [{ t: "data", from: "selection", fields: ["name", "phone"], to: "brain" }], "The data tool gives the Brain the records, and it answers out loud."),
   ] },
+  { section: "Added from review", screen: "Finder in front. Clipboard: \"jERRY smith, 07700 900123\\nanna JONES, 07700 900456\".", turns: [
+    t("Correctly capitalise all the names on my clipboard.", "📋", [{ t: "data", from: "clip", change: "names correctly capitalised", format: "same", to: "clip" }], "Data in, changed, data out: \"Jerry Smith\" and \"Anna Jones\", numbers and layout unchanged."),
+  ] },
+  { section: "Added from review", screen: "Finder, \"contacts.csv\" selected.", turns: [
+    t("Turn this file into JSON and copy it.", "📋", [{ t: "data", from: "files", format: "json", to: "clip" }], "The CSV's rows become JSON records on the clipboard."),
+  ] },
+  { section: "Added from review", screen: "Numbers, cells A1:B10 selected (names and phone numbers).", turns: [
+    t("Put the phone numbers in international format and copy it.", "📋", [{ t: "data", from: "selection", change: "phone numbers in +44 format", format: "tsv", to: "clip" }], "The changed rows go on the clipboard as TSV, ready to paste back over the cells."),
+  ], note: "Open: can code read a spreadsheet's selected cells (Numbers, Excel, Google Sheets) through Accessibility? Needs a probe." },
 ];
