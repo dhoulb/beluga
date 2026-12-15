@@ -460,10 +460,10 @@ export const rows: Row[] = [
     t("Save the main text of this page to a file called article on my desktop.", "💾", [text({ from: "page", to: { file: "~/Desktop/article.txt" } })], "A new text file on the Desktop. If article.txt already exists, Beluga asks before replacing it."),
   ] },
   { section: "Added from review", screen: "Finder in front. Clipboard: a JSON blob.", turns: [
-    t("Open my clipboard in VS Code.", "🚀", [{ t: "open", from: "clip", in: "VS Code" }], "VS Code comes to the front, ⌘N opens an unsaved tab, and the clipboard text is typed into it."),
+    t("Open my clipboard in VS Code.", "🚀", [{ t: "open", from: "clip", in: "VS Code" }], "The clipboard text is piped in: written to a new file in Beluga/opened/, which VS Code opens."),
   ] },
   { section: "Added from review", screen: "Safari, a code sample selected on a page.", turns: [
-    t("Open this in TextEdit.", "🚀", [{ t: "open", from: "selection", in: "TextEdit" }], "TextEdit comes to the front, ⌘N opens a new document, and the selected code is typed into it."),
+    t("Open this in TextEdit.", "🚀", [{ t: "open", from: "selection", in: "TextEdit" }], "The selected code is piped in: written to a new file, which TextEdit opens."),
   ] },
   { section: "Added from review", screen: "Notes in front. Finder has \"todo.txt\" and \"ideas.md\" in Documents.", turns: [
     t("Open my todo and ideas files in VS Code.", "🚀", [{ t: "open", from: [{ file: "todo.txt" }, { file: "ideas.md" }], in: "VS Code" }], "Both files open in VS Code."),
