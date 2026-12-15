@@ -197,7 +197,7 @@ export const rows: Row[] = [
   // MARK: Forms
   { section: "Forms", screen: "Safari, a New contact form with Name and Phone. Clipboard: \"Jerry Smith\\n07700 900123\".", turns: [
     t("Take the clipboard, go through the lines, write the name in the name box and the phone number in the phone box.", "✍️",
-      [{ t: "data", from: "clip", fields: ["name", "phone"], to: "form" }], "The data tool reads the clipboard and pulls out a name and a phone (the Brain names the fields it's looking for), then code puts each in the box with that label. Code checks both boxes exist before typing anything."),
+      [{ t: "data", from: "clip", fields: ["name", "phone"], to: "form" }], "The data tool organises the clipboard into a record. \"name, phone\" is only a hint: it may find more fields, and only those with a matching box are typed. Code puts each in the box with that label. Code checks both boxes exist before typing anything."),
   ] },
   { section: "Forms", screen: "Same form. Clipboard has three lines: Jerry, Anna and Raj with numbers.", turns: [
     t("Take the clipboard, go through the lines, write the name in the name box and the phone number in the phone box.", "Done the first of three.",
@@ -426,7 +426,7 @@ export const rows: Row[] = [
     t("Make this spreadsheet format.", "📋", [{ t: "data", from: "selection", fields: ["name", "phone"], format: "tsv", to: "clip" }], "Tab-separated lines go on the clipboard, which paste straight into Excel, Numbers or Google Sheets as columns."),
   ] },
   { section: "Added from review", screen: "Safari, a New contact form (Name, Email). Clipboard: JSON with name and email.", turns: [
-    t("Take the data on my clipboard and fill it into this form.", "✍️", [{ t: "data", from: "clip", to: "form" }], "Fields matched to boxes by label and filled."),
+    t("Take the data on my clipboard and fill it into this form.", "✍️", [{ t: "data", from: "clip", to: "form" }], "No fields named: the data tool works out the fields itself, then they're matched to boxes by label and filled."),
   ] },
   { section: "Added from review", screen: "Safari, a form with Phone and Email. Clipboard: \"Jerry Smith, likes cats\".", turns: [
     t("Fill this form from my clipboard.", "The clipboard has no phone or email for this form.", [{ t: "data", from: "clip", fields: ["phone", "email"], to: "form" }], "The data tool finds nothing that fits; the Brain hears that and says so. Nothing typed."),
