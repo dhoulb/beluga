@@ -451,6 +451,6 @@ export const rows: Row[] = [
     t("Copy this from my Google Sheets tab.", "📋", [text({ from: [{ tab: "Google Sheets" }, "selection"], to: "clip" })], "Code finds the tab, brings it to the front, reads the selected cells and copies them (as TSV). The same location format is used for from, to and go."),
   ], note: "Reading cells: same open probe as row 119." },
   { section: "Added from review", screen: "Notes, cursor in a note. Safari, behind it, has a BBC News tab.", turns: [
-    t("Copy the main text from my BBC News tab and paste it here.", "✍️📋", [text({ from: [{ tab: "BBC News" }, "page"], to: ["clip", "cursor"] })], "Code reads the tab's page without leaving Notes if it can, then copies the text and types it here. \"Here\" means the app that was in front when you spoke."),
+    t("Copy the main text from my BBC News tab and paste it here.", "✍️📋", [text({ from: [{ tab: "BBC News" }, "page"], to: ["clip", "cursor"] })], "Code brings the tab to the front, reads its page, comes back to Notes, then copies the text and types it at the cursor. \"Here\" means the app that was in front when you spoke."),
   ] },
 ];
