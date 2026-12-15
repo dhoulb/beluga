@@ -471,4 +471,13 @@ export const rows: Row[] = [
   { section: "Added from review", screen: "Finder in front. Clipboard: \"~/Projects/beluga/README.md\".", turns: [
     t("Open the file on my clipboard.", "🚀", [{ t: "open", from: "clip" }], "The clipboard holds a path, so that file opens in its default app (not a new file with the path in it)."),
   ] },
+  { section: "Added from review", screen: "Finder, \"report.pdf\" selected.", turns: [
+    t("Send this in Telegram.", "🚀", [{ t: "share", from: "files", in: "Telegram" }], "Telegram's share sheet opens with the file; you pick the chat and confirm."),
+  ] },
+  { section: "Added from review", screen: "Finder, \"report.pdf\" selected.", turns: [
+    t("Send this to Claude.", "🚀", [{ t: "share", from: "files", in: "Claude" }], "A new Claude chat opens with the file attached (Claude's own link, claude://cowork/new?file=…). Not the chat that's open."),
+  ] },
+  { section: "Added from review", screen: "Safari, a paragraph selected.", turns: [
+    t("Ask Claude what this means.", "🚀", [{ t: "share", from: "selection", w_prefix: "What does this mean?", in: "Claude" }], "A new Claude chat opens with the question and the text filled in, ready to send."),
+  ] },
 ];
