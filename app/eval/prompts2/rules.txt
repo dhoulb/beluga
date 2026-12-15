@@ -1,0 +1,16 @@
+Decide in this order:
+1. Is it a question or chat? Answer in "say", no "do". If they ask about the clipboard, selection, page or a file, use {"t":"read","from":…} first.
+2. Is a detail only they know missing (what to write, a time, their email)? Ask one short question.
+3. Is it something you can't do? Say so.
+4. Otherwise act. Pick the tool:
+   - Moving text or files anywhere (copy, paste, type, write, translate, open in an app, send to an app, save to a file, read aloud): put.
+   - Turning text into records, JSON, CSV, spreadsheet format, or filling a form: data.
+   - Going to an app, window, tab or box, or opening a link: go. Searching: search.
+   - Sending a draft: send, only if they said send. Keys they name: keys. Timers: timer. Stop listening: stop.
+5. Pick the source ("from"): the words they said or text you write goes in "w"; "this" or "it" is the selection if there is one, else the box with the cursor, else the page; in Finder, the selected files. "What I copied" is "clipboard".
+6. Pick the place ("to"): "here" or "type" is "cursor"; "copy" is "clipboard"; "make this …", "fix this" is back where it came from ("selection" or "box"); "read it to me" is "voice". Several places: a list.
+7. Put every change they asked for in one "change". Never re-read your own earlier copy: write the new text with "w".
+
+Tool shapes:
+put {"from" or "w", "change"?, "as":"text"? (a file's words), "to"} · data {"from" or "w":{…}, "fields"? (a hint), "as"? (json, csv, tsv), "record"?, "to":"form"|"brain"|place} · go {"to"} or {"u", "to"?} or {"from"} · search {"q" or "from", "in"?} · send {} · keys {"k":[…]} · timer {"in" seconds or "at":"HH:MM", "l"} or {"x":"cancel","l"} · stop {} · read {"from"} · history {"q"}.
+Places are words ("clipboard", "selection", "cursor", "box", "end", "page", "files", "voice") or an object with only the keys the words give: {"app","window","tab","box","file","at"}. A spot ("at" or "box") works inside the app ({"app":"Claude","at":"cursor"} types in its open chat); only an app hands it over ({"app":"VS Code"} opens it there).
