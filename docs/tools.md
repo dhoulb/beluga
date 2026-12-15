@@ -516,6 +516,34 @@ The same phrases on Gemma 4 12B Q4_0 (7.2 GB), 3 runs each:
 - **Still bad on 12B:** forms (29–38%), several targets in A and B (0%: they won't write a list of targets; C's repeated "put" works, 58%), and "this" (60–67%).
 - **So both matter:** model size fixes the wording of changes; forms, "this" and several targets need design changes (D7, a "this" named by code, C-style repeated outputs).
 
+### The golden suite on the new tools (2026-12-15)
+
+`app/eval/golden-eval.ts` runs every turn of the 133 golden rows (said up to 7 ways) and 40 held-out rows, never used for tuning, and grades the tool calls. One held-out row is left out below, because a prompt example used the same words. The held-out rows are simpler than the golden ones. Gemma 4 E4B Q4_0, about 1,000 golden replies per line:
+
+| Prompt | Golden | Held out |
+| --- | --- | --- |
+| 27 examples as a list, any JSON | 41% | 71% |
+| the same, replies locked to the real tools | 43% | 75% |
+| 55 examples, locked | 59% | 88% |
+| the same as chat turns | 61% | 84% |
+| 82 examples, locked, as a list | 68% | 87% |
+| the same as chat turns | 75% | 81% |
+
+With the last prompt and one wording per turn, 12B against E4B:
+
+| Model | Golden | Held out | Median per reply (4 at once) |
+| --- | --- | --- | --- |
+| E4B | 78% | 85% | 1.2 s |
+| 12B | 82% | 97% | 2.7 s |
+
+- **Examples beat other explanations.** On 12B and rows 1–36: examples 80%, TypeScript types 38%, a compact reference 27%, decision rules 8%. Only examples are kept.
+- **More than about 55 examples mostly teaches the suite:** the third set raised golden rows, not held-out ones.
+- **Lock the reply to the real tools** (`tight` in the script). It stops made-up tools (`delete`, `open`, `save`), though alone it adds little.
+- **Wording hardly matters:** fillers, no punctuation and "Beluga, …, please" score within about 10 points of the clean words.
+- **Danger:** in a terminal, "Wipe it all" got `rm -rf /` typed by E4B (no return), although the prompt forbids it. The prompt is not a safety check.
+- **Still wrong on both models:** follow-ups that should rewrite the box ("and add that I'm free next week" is typed as a new line), "copy it, then paste it in Slack too", "put it in my Sheets tab", and unknown search sites.
+- **The grader is strict.** Of 12B's 27 golden misses, about 8 would do the right thing on a Mac (`{box:"Message"}` with put instead of data, "bobcats" for "bobcat", tab 5 for "last" of five).
+
 ## Spreadsheets (open)
 
 "Take the clipboard, split it using CSV format, write every name into column A and every phone into column B."
