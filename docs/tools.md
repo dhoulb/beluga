@@ -18,7 +18,7 @@ What Beluga can do, separate from how a tool line is written. The Brain always r
 | `keys` | Presses keys the user names (return, tab, escape, ⌘Z) | key list | 👍 | Now |
 | `go` | Brings a **location** to the front (an app, a tab, a box), or opens a link (`u`, or `from` a location holding one) | `to`, `u`, `from` | 🌍 | Decided (replaces focus and tab) |
 | `search` | Searches a site from the search sites list (Google by default) in a new tab | `q` or `from`, `in` | 🌍 | Decided |
-| `open` | Opens Finder's selected files, or "this" saved as a file, in an app | app | 🚀 | Now |
+| `open` | Opens a location in an app (`in`, else the default app). Files open as themselves (`files`, `{file:…}`, a list of them); text from any location (`clip`, `selection`, `page`) is saved to a new file in `Beluga/opened/` and that file opens. Text that is only a path or a link opens that | `from`, `in` | 🚀 | Decided |
 | `copyfile` | Copies a file itself (Finder's selection, or one named in the front Finder window) | `from` or a name | 📋 | Decided |
 | `timer` | Set (in or at), cancel by name or all, stop a ringing one | time, label | ⏰ | Now |
 | `stop` | Stops listening | – | "Bye. 👋" | Now |

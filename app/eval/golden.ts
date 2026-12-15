@@ -232,7 +232,7 @@ export const rows: Row[] = [
     t("Open a new tab and search for pancakes.", "🌍", [{ t: "search", q: "pancakes" }], "A new tab with a Google search for pancakes: search always opens a new tab."),
   ] },
   { section: "Go, search, open", screen: "Finder, two files selected.", turns: [
-    t("Open these in VS Code.", "🚀", [{ t: "open", a: "VS Code" }], "VS Code opens both files."),
+    t("Open these in VS Code.", "🚀", [{ t: "open", from: "files", in: "VS Code" }], "VS Code opens both files."),
   ] },
 
   // MARK: When something fails
@@ -458,5 +458,17 @@ export const rows: Row[] = [
   ] },
   { section: "Added from review", screen: "Safari, a long article.", turns: [
     t("Save the main text of this page to a file called article on my desktop.", "💾", [text({ from: "page", to: { file: "~/Desktop/article.txt" } })], "A new text file on the Desktop. If article.txt already exists, Beluga asks before replacing it."),
+  ] },
+  { section: "Added from review", screen: "Finder in front. Clipboard: a JSON blob.", turns: [
+    t("Open my clipboard in VS Code.", "🚀", [{ t: "open", from: "clip", in: "VS Code" }], "The clipboard text is saved to a new file and VS Code opens it."),
+  ] },
+  { section: "Added from review", screen: "Safari, a code sample selected on a page.", turns: [
+    t("Open this in TextEdit.", "🚀", [{ t: "open", from: "selection", in: "TextEdit" }], "The selected code is saved to a new file and opens in TextEdit."),
+  ] },
+  { section: "Added from review", screen: "Notes in front. Finder has \"todo.txt\" and \"ideas.md\" in Documents.", turns: [
+    t("Open my todo and ideas files in VS Code.", "🚀", [{ t: "open", from: [{ file: "todo.txt" }, { file: "ideas.md" }], in: "VS Code" }], "Both files open in VS Code."),
+  ] },
+  { section: "Added from review", screen: "Finder in front. Clipboard: \"~/Projects/beluga/README.md\".", turns: [
+    t("Open the file on my clipboard.", "🚀", [{ t: "open", from: "clip" }], "The clipboard holds a path, so that file opens in its default app (not a new file with the path in it)."),
   ] },
 ];
