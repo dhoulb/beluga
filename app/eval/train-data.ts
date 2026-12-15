@@ -141,3 +141,36 @@ char ::= [^"\\\x7F\x00-\x1F]`;
   }));
   writeFileSync(file, JSON.stringify(have)); console.log("wordings done");
 }
+
+// --build: the chat files mlx-lm reads. One example per turn, so only the last
+// reply is learned. The prompt is core + tools with no examples: training
+// replaces them, and a short prompt is quicker.
+if (argv.includes("--build")) {
+  const words: Record<string, string[]> = JSON.parse(readFileSync(join(out, "wordings.json"), "utf8"));
+  const p = (f: string) => readFileSync(join(import.meta.dir, "prompts2", f), "utf8").trim();
+  const system = [p("core.txt"), p("tools.txt")].join("\n\n");
+  // The local model often drops or changes details, so a rewording is kept only
+  // if it has every word of the line except small talk.
+  const small = new Set("a an the please can you could i i'm my me it its to in on at of for and that this is be now okay great yep go s".split(" "));
+  const tokens = (s: string) => norm(s).split(" ");
+  const good = (you: string) => (words[you] ?? []).filter((w) => /^[A-Za-z0-9][A-Za-z0-9 ,.'?!:@-]+$/.test(w) && !/siri|google/i.test(w.replace(/google/i, /google/i.test(you) ? "" : "$&")) && norm(w) !== norm(you) && tokens(you).every((t) => small.has(t) || tokens(w).includes(t)));
+  const noisy = (y: string) => pick([() => y.toLowerCase().replace(/[.,?!]+(\s|$)/g, "$1"), () => `Beluga, ${y.charAt(0).toLowerCase()}${y.slice(1)}`, () => `${pick(["Um", "So", "Right", "Er"])}, ${y.charAt(0).toLowerCase()}${y.slice(1)}`, () => `${y.replace(/[.?!]$/, "")}, ${pick(["thanks", "please", "will you"])}.`])();
+  const chats: { line: string; messages: Json[] }[] = [];
+  let reworded = 0, noise = 0;
+  for (const e of made) {
+    const user = (you: string) => ({ role: "user", content: `(Now: ${e.screen})\n${you}` }), bot = (r: Json) => ({ role: "assistant", content: JSON.stringify(r) });
+    e.turns.forEach((t, k) => {
+      const before = e.turns.slice(0, k).flatMap((b) => [user(b.you), bot(b.reply)]);
+      let you = t.you; const g = good(you), x = rnd();
+      if (x < 0.4 && g.length) { you = pick(g); reworded++; } else if (x < 0.7) { you = noisy(you); noise++; }
+      if (tests.has(norm(you))) you = t.you;
+      chats.push({ line: t.you, messages: [{ role: "system", content: system }, ...before, user(you), bot(t.reply)] });
+    });
+  }
+  for (let i = chats.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [chats[i], chats[j]] = [chats[j], chats[i]]; }
+  // Whole lines are held back for validation, not single screens.
+  const lines = [...new Set(chats.map((c) => c.line))], held = new Set(lines.filter((_, i) => i % 14 === 0));
+  const save = (f: string, xs: typeof chats) => writeFileSync(join(out, f), xs.map(({ messages }) => JSON.stringify({ messages })).join("\n") + "\n");
+  save("train.jsonl", chats.filter((c) => !held.has(c.line))); save("valid.jsonl", chats.filter((c) => held.has(c.line)).slice(0, 200));
+  console.log({ chats: chats.length, reworded, noise, plain: chats.length - reworded - noise, valid: chats.filter((c) => held.has(c.line)).length, linesWithGoodRewording: Object.keys(words).filter((y) => good(y).length).length });
+}
