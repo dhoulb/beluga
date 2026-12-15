@@ -1,7 +1,7 @@
 // Runs the golden suite (golden.ts) against a model, with several prompts and
 // fuzzed wordings, and grades each reply against the expected tool calls.
 //
-//   bun eval/golden-eval.ts --model e4b --prompts reference,examples --fuzz orig,asr,wake,filler,para
+//   bun eval/golden-eval.ts --model e4b --prompts examples --fuzz orig,asr,wake,filler,para
 //       --url http://127.0.0.1:8188 --out results.jsonl [--paraphrases para.json] [--make-paraphrases]
 //   bun eval/golden-eval.ts --summarize results.jsonl > summary.md
 //
@@ -198,7 +198,7 @@ const replyOf = (t: Row["turns"][number]) => JSON.stringify(t.do ? { do: t.do, s
 
 async function run() {
   const url = opt("url", "http://127.0.0.1:8188"), model = opt("model", "model"), out = opt("out");
-  const prompts = opt("prompts", "reference").split(","), fuzz = opt("fuzz", "orig").split(",");
+  const prompts = opt("prompts", "examples").split(","), fuzz = opt("fuzz", "orig").split(",");
   const paraFile = opt("paraphrases");
   if (flag("make-paraphrases")) { await makeParaphrases(url, paraFile); console.error("paraphrases done"); }
   const para: Record<string, string[]> = paraFile && existsSync(paraFile) ? JSON.parse(readFileSync(paraFile, "utf8")) : {};
