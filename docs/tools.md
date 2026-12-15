@@ -6,24 +6,23 @@ Status words: **Now** is in the code today (`ToolPrompts.block` in `SystemPrompt
 
 ## The list (v2, after Dave's review of golden rows 1–56, 2026-12-15)
 
+This list wins over the older sections further down (kept for history).
+
 What Beluga can do, separate from how a tool line is written. The Brain always replies with one JSON object: `{"say":"…"}`, or `{"do":[tools…],"say":"…"}`. `do` runs in order and **a failed step stops the rest**. Send and enter are their own steps, not a `then` on the text tool (Dave). The golden suite ([golden.md](golden.md)) shows each one in use.
 
 ### Tools
 
 | Tool | What it does | Takes | On success | Status |
 | --- | --- | --- | --- | --- |
-| `text` | Moves text: from one or more sources, optionally changed, to one or more targets | `from`, `change`, `to`, or `w` (its own words) | ✍️ typed, 📋 copied, 🔊 read out | Decided |
-| `data` | Organises any text into labelled records, so it can be crawled: one record if the text holds one. `fields` is only a hint: the Brain may name none, some or all, and the tool adds any other fields it finds | `from` (any source: clip, selection, files, a spreadsheet's selected cells; or `w` with ready values), `fields` (optional hint), `change` (applied to each record: "correctly capitalise the names"), `record`, `format` (json, csv, tsv), `to`: form (each field into the box with that label; fields with no box are left out), clip, or brain (back to the Brain) | ✍️ / 📋 | Decided (replaces fill) |
+| `put` | Puts something from one location into another: text or files, optionally changed. Replaces text, open, share and copyfile | `from` (or `w`, its own words), `change`, `to` | ✍️ typed, 📋 copied, 🔊 read out, 🚀 handed to an app | Decided |
+| `data` | Organises text into labelled records (one record if there's one), optionally changed, so it can be crawled. `fields` is only a hint: the Brain may name none, some or all, and the tool adds any others it finds | `from`, `fields`, `change`, `record`, `format` (json, csv, tsv, same), `to` | ✍️ / 📋 | Decided |
+| `go` | Brings a location to the front (an app, a window, a tab, a box gets the cursor); or opens a link or path (`u`, or `from` a location holding one), the Mac's own way | `to`, `u`, `from` | 🌍 | Decided |
+| `search` | Searches a site from the search sites list (Google by default) in a new tab | `q` or `from`, `in` | 🌍 | Decided |
 | `send` | Presses the app's Send button (else return) and checks the box emptied | – | 📨 | Decided |
 | `keys` | Presses keys the user names (return, tab, escape, ⌘Z) | key list | 👍 | Now |
-| `go` | Brings a **location** to the front (an app, a tab, a box), or opens a link (`u`, or `from` a location holding one) | `to`, `u`, `from` | 🌍 | Decided (replaces focus and tab) |
-| `search` | Searches a site from the search sites list (Google by default) in a new tab | `q` or `from`, `in` | 🌍 | Decided |
-| `open` | Opens a location in an app (`in`, else the default app). Files open as themselves (`files`, `{file:…}`, a list of them); text from any location (`clip`, `selection`, `page`) is piped in, macOS-style: code writes it to a new file in `Beluga/opened/` and opens that with the app (`open -a <app> <file>`, what `pbpaste | open -f -a <app>` does). It works for any app that opens text files and doesn't depend on what's focused. Dave rejected ⌘N and typing as flaky. A true untitled document is only possible through macOS Services (TextEdit offers one, VS Code doesn't), so it isn't used. Text that is only a path or a link opens that | `from`, `in` | 🚀 | Decided |
-| `share` | Hands a location (files or text) to another app the Mac's own way, never with keys or focus. Code picks the route: the app's own link (Claude: `claude://claude.ai/new?q=…` for text, `claude://cowork/new?file=…` for files), else a macOS Service the app offers (`NSPerformService`: "New TextEdit Window Containing Selection", "Make Sticky", "Mail/New Email With Selection"), else the share menu (`NSSharingService`: Messages, AirDrop, Notes, Reminders, Telegram; its sheet opens and you confirm), else "I can't send to <app>." | `from`, `in` | 🚀 | Proposed (Dave, 2026-12-15) |
-| `copyfile` | Copies a file itself (Finder's selection, or one named in the front Finder window) | `from` or a name | 📋 | Decided |
 | `timer` | Set (in or at), cancel by name or all, stop a ringing one | time, label | ⏰ | Now |
 | `stop` | Stops listening | – | "Bye. 👋" | Now |
-| `read` | Lookup: reads a source back to the Brain (clipboard, selection, box, page, files) | `from` | (answers from it) | Now |
+| `read` | Lookup: reads a location back to the Brain | `from` | (answers from it) | Now |
 | `history` | Lookup: searches past conversations | words | (answers from it) | Now |
 | (none) | "I can't do that" for anything not listed (D10) | – | one short line | Decided |
 
@@ -43,10 +42,11 @@ Every place text comes from or goes to is a **location**, and `go` takes the sam
 | `cursor` | – | typed at the cursor, through the input method, read back. `"cursor"` alone means the cursor in the app that was in front when you spoke |
 | `end` | – | added after the box's text |
 | `page` | the page's **main content** (no menus, header, footer, ads); "the whole page" gets everything | – |
-| `files` | the text of Finder's selected files | – |
+| `files` | Finder's selected files (the files; their text with a change, a box target, or `["files","text"]`) | – |
 | `form` | – | `data` only: each field into the box with that label |
 | `voice` | – | read out loud |
 | `brain` | – | `read` and `data`: back to the Brain |
+| `text` | after a file: its words, not the file | – |
 
 **The places before the part:** an app (`"Chrome"`), a tab (`{tab:"Google Sheets"}`, `{tab:"next"}`, `{tab:3}`), a window (`{window:"Budget.numbers"}`), a box (`{box:"search"}`), a file (`{file:"~/Documents/notes.txt"}`, or a name: `{file:"notes.txt"}`, found in Finder's front window, then recent files). A file can be a location by itself: `from: {file:"notes.txt"}` reads its text, `to: {file:"notes.txt"}` saves the text to it (a new file; it never overwrites one without asking), and `to: [{file:"notes.txt"}, "end"]` adds to the end. `files` (Finder's selected files) is the same thing, without naming them. Each one is typed when your words say what it is, and is a bare name when they don't ("Chrome").
 
@@ -58,6 +58,18 @@ Every place text comes from or goes to is a **location**, and `go` takes the sam
 - "Copy it and put it here": `to: ["clip", "cursor"]`. A list of plain parts is several targets (clipboard first, then typing, then voice, D12). A list that has places in it is one path.
 - Several sources: `from: ["clip", "files"]`. Code reads each one and passes them to the change, labelled.
 - `w` instead of `from`: text the Brain writes itself (a reply, your words with mishearings fixed, the useful part of an earlier answer: "Lima", not "The capital of Peru is Lima."). For "shorter" after a copy, the Brain writes the new text from the conversation instead of reading the clipboard back (Dave: it may have changed).
+
+**How a location is reached: the end of the path decides, never a guess** (Dave: "let's not be too hacky"). Every route is a public macOS API:
+
+| Path ends in | Means | How code does it |
+| --- | --- | --- |
+| a part inside an app (`cursor`, `box`, `selection`, `end`, `page`) | inside the app, where you'd click | **Accessibility**: bring it to the front, read with AX, type with the input method, read back |
+| an app (`"Claude"`, `"VS Code"`, `"Telegram"`) | **hand it to the app**, the way you'd drop it on its icon | **Hand-off**, in this order: a **Service** the app offers for that kind of thing (`NSPerformService`: "Send to Claude" takes files, "Ask Claude" takes text, TextEdit's "New Window Containing Selection" takes text); else **open** for files the app opens (`NSWorkspace.open(_:withApplicationAt:)`, the same as `open -a "Visual Studio Code" file.txt`), and text goes in a new file in `Beluga/opened/` first; else the **share menu** (`NSSharingService`: Messages, AirDrop, Notes, Telegram; you confirm in its sheet); else "I can't hand that to <app>." |
+| `clip`, `voice`, `{file:…}` | the clipboard, the speaker, a file on disk | directly (`NSPasteboard`, the voice, the file system). Files on the clipboard go as files, so they paste into Finder or an email |
+
+So `to: "Claude"` with a file means "Send to Claude" (a new chat with it attached), while `to: ["Claude", "cursor"]` means type into the chat that's open. Beluga learns which Services an app offers from macOS, so there's no list of apps in code. "Ask Claude" and "Send to Claude" happen to open Claude's own links (`claude://claude.ai/new?q=…`, `claude://cowork/new?file=…`), but code calls the Service, not the link.
+
+**Files or their text:** `files` and `{file:…}` mean the files themselves. When a change is asked for, or the target is a box, code reads their text. To copy the text and not the file, add the part `text`: `["files", "text"]`.
 
 **How code finds a path:** it finds a bare name by looking outward from where you are: this box, this window, this app's tabs, then open apps, then installed apps. Then it works back down the path. Tabs come from every open browser, the front app first, then the most recent. To read from or write to a place that isn't in front, code brings it to the front first, waits until it is in front (and, for `cursor`, until a box has the cursor), and then acts. After only reading from a place, code goes back to where you were. "Here" always means the app that was in front when you spoke.
 

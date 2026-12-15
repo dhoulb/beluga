@@ -11,7 +11,7 @@ export type Turn = { you: string; say: string; do?: any[]; happens: string };
 export type Row = { section: string; screen: string; turns: Turn[]; note?: string };
 
 const t = (you: string, say: string, d: any[] | undefined, happens: string): Turn => ({ you, say, do: d, happens });
-const text = (o: any) => ({ t: "text", ...o });
+const text = (o: any) => ({ t: "put", ...o });
 
 export const sections = [
   "Typing and copying",
@@ -232,7 +232,7 @@ export const rows: Row[] = [
     t("Open a new tab and search for pancakes.", "🌍", [{ t: "search", q: "pancakes" }], "A new tab with a Google search for pancakes: search always opens a new tab."),
   ] },
   { section: "Go, search, open", screen: "Finder, two files selected.", turns: [
-    t("Open these in VS Code.", "🚀", [{ t: "open", from: "files", in: "VS Code" }], "VS Code opens both files."),
+    t("Open these in VS Code.", "🚀", [text({ from: "files", to: "VS Code" })], "VS Code opens both files."),
   ] },
 
   // MARK: When something fails
@@ -320,13 +320,13 @@ export const rows: Row[] = [
   ] },
   // MARK: Added from review (Dave, 2026-12-14): new rows go at the end, so numbers don't shift while reviewing
   { section: "Added from review", screen: "Finder, showing Documents, with a file \"Buy milk.txt\".", turns: [
-    t("Copy buy milk.", "📋", [{ t: "copyfile", name: "Buy milk.txt" }], "The file is copied (as a file, ready to paste in another folder or an email), because Finder is in front and a file matches."),
+    t("Copy buy milk.", "📋", [text({ from: { file: "Buy milk.txt" }, to: "clip" })], "The file is copied (as a file, ready to paste in another folder or an email), because Finder is in front and a file matches."),
   ], note: "New capability: copy files. Needs the Now line to list the files Finder shows." },
   { section: "Added from review", screen: "Finder, showing Documents, with a file \"Buy milk.txt\".", turns: [
     t("Copy the text buy milk.", "📋", [text({ from: "words", w: "Buy milk.", to: "clip" })], "\"the text\" settles it: the words are copied, not the file."),
   ] },
   { section: "Added from review", screen: "Notes in front, with a file \"Buy milk.txt\" in Finder behind it.", turns: [
-    t("Copy the file buy milk.", "📋", [{ t: "copyfile", name: "Buy milk.txt" }], "\"the file\" settles it: the file is copied."),
+    t("Copy the file buy milk.", "📋", [text({ from: { file: "Buy milk.txt" }, to: "clip" })], "\"the file\" settles it: the file is copied."),
   ], note: "Can code find a file that isn't in the front Finder window? Recent files, or Spotlight: open." },
   { section: "Added from review", screen: "Notes, cursor in an empty note.", turns: [
     t("Type enter enter, then a markdown list with milk, eggs and butter, then enter enter.", "✍️", [text({ from: "words", w: "\n\n- Milk\n- Eggs\n- Butter\n\n", to: "cursor" })],
@@ -408,10 +408,10 @@ export const rows: Row[] = [
     t("Read this in English.", "🔊", [text({ from: "selection", change: "in English", to: "voice" })], "The English is read out."),
   ] },
   { section: "Added from review", screen: "Finder, a file \"notes.pdf\" selected.", turns: [
-    t("Copy.", "📋", [{ t: "copyfile", from: "files" }], "The file itself is copied, ready to paste in another folder or an email."),
+    t("Copy.", "📋", [text({ from: "files", to: "clip" })], "The file itself is copied, ready to paste in another folder or an email."),
   ] },
   { section: "Added from review", screen: "Finder, a file \"notes.pdf\" selected.", turns: [
-    t("Copy the text of this.", "📋", [text({ from: "files", to: "clip" })], "The PDF's text is copied."),
+    t("Copy the text of this.", "📋", [text({ from: ["files", "text"], to: "clip" })], "The PDF's text is copied: the part `text` asks for the file's words, not the file."),
   ] },
   { section: "Added from review", screen: "Finder, a file \"notes.pdf\" selected.", turns: [
     t("Copy a summary of this.", "📋", [text({ from: "files", change: "a short summary", to: "clip" })], "A summary is copied."),
@@ -460,24 +460,24 @@ export const rows: Row[] = [
     t("Save the main text of this page to a file called article on my desktop.", "💾", [text({ from: "page", to: { file: "~/Desktop/article.txt" } })], "A new text file on the Desktop. If article.txt already exists, Beluga asks before replacing it."),
   ] },
   { section: "Added from review", screen: "Finder in front. Clipboard: a JSON blob.", turns: [
-    t("Open my clipboard in VS Code.", "🚀", [{ t: "open", from: "clip", in: "VS Code" }], "The clipboard text is piped in: written to a new file in Beluga/opened/, which VS Code opens."),
+    t("Open my clipboard in VS Code.", "🚀", [text({ from: "clip", to: "VS Code" })], "VS Code offers no Service for text, so the text goes in a new file in Beluga/opened/, opened with VS Code (open -a)."),
   ] },
   { section: "Added from review", screen: "Safari, a code sample selected on a page.", turns: [
-    t("Open this in TextEdit.", "🚀", [{ t: "open", from: "selection", in: "TextEdit" }], "The selected code is piped in: written to a new file, which TextEdit opens."),
+    t("Open this in TextEdit.", "🚀", [text({ from: "selection", to: "TextEdit" })], "TextEdit's Service \"New TextEdit Window Containing Selection\" takes it: a true untitled document."),
   ] },
   { section: "Added from review", screen: "Notes in front. Finder has \"todo.txt\" and \"ideas.md\" in Documents.", turns: [
-    t("Open my todo and ideas files in VS Code.", "🚀", [{ t: "open", from: [{ file: "todo.txt" }, { file: "ideas.md" }], in: "VS Code" }], "Both files open in VS Code."),
+    t("Open my todo and ideas files in VS Code.", "🚀", [text({ from: [{ file: "todo.txt" }, { file: "ideas.md" }], to: "VS Code" })], "Both files open in VS Code."),
   ] },
   { section: "Added from review", screen: "Finder in front. Clipboard: \"~/Projects/beluga/README.md\".", turns: [
-    t("Open the file on my clipboard.", "🚀", [{ t: "open", from: "clip" }], "The clipboard holds a path, so that file opens in its default app (not a new file with the path in it)."),
+    t("Open the file on my clipboard.", "🚀", [{ t: "go", from: "clip" }], "The clipboard holds a path, so that file opens in its default app (not a new file with the path in it)."),
   ] },
   { section: "Added from review", screen: "Finder, \"report.pdf\" selected.", turns: [
-    t("Send this in Telegram.", "🚀", [{ t: "share", from: "files", in: "Telegram" }], "Telegram's share sheet opens with the file; you pick the chat and confirm."),
+    t("Send this in Telegram.", "🚀", [text({ from: "files", to: "Telegram" })], "Telegram's share sheet opens with the file; you pick the chat and confirm."),
   ] },
   { section: "Added from review", screen: "Finder, \"report.pdf\" selected.", turns: [
-    t("Send this to Claude.", "🚀", [{ t: "share", from: "files", in: "Claude" }], "A new Claude chat opens with the file attached (Claude's own link, claude://cowork/new?file=…). Not the chat that's open."),
+    t("Send this to Claude.", "🚀", [text({ from: "files", to: "Claude" })], "Claude's Service \"Send to Claude\" takes the file: a new Claude chat with it attached. Not the chat that's open: that would be [\"Claude\", \"cursor\"], which can only type."),
   ] },
   { section: "Added from review", screen: "Safari, a paragraph selected.", turns: [
-    t("Ask Claude what this means.", "🚀", [{ t: "share", from: "selection", w_prefix: "What does this mean?", in: "Claude" }], "A new Claude chat opens with the question and the text filled in, ready to send."),
+    t("Ask Claude what this means.", "🚀", [text({ from: "selection", change: "put \"What does this mean?\" before it", to: "Claude" })], "Claude's Service \"Ask Claude\" takes the text: a new chat with it filled in, ready to send."),
   ] },
 ];
