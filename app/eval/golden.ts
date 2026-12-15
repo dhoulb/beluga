@@ -453,4 +453,10 @@ export const rows: Row[] = [
   { section: "Added from review", screen: "Notes, cursor in a note. Safari, behind it, has a BBC News tab.", turns: [
     t("Copy the main text from my BBC News tab and paste it here.", "✍️📋", [text({ from: [{ tab: "BBC News" }, "page"], to: ["clip", "cursor"] })], "Code brings the tab to the front, reads its page, comes back to Notes, then copies the text and types it at the cursor. \"Here\" means the app that was in front when you spoke."),
   ] },
+  { section: "Added from review", screen: "Notes, a list selected. Finder has a file \"todo.txt\" in Documents.", turns: [
+    t("Add this to the end of my todo file.", "✍️", [text({ from: "selection", to: [{ file: "todo.txt" }, "end"] })], "The selected list is added to the end of todo.txt. No app is opened."),
+  ] },
+  { section: "Added from review", screen: "Safari, a long article.", turns: [
+    t("Save the main text of this page to a file called article on my desktop.", "💾", [text({ from: "page", to: { file: "~/Desktop/article.txt" } })], "A new text file on the Desktop. If article.txt already exists, Beluga asks before replacing it."),
+  ] },
 ];

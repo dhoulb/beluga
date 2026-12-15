@@ -39,7 +39,7 @@ Every place text comes from or goes to is a **location**, and `go` takes the sam
 | `clip` | the clipboard's text (up to 20,000 characters; private items refused) | copied |
 | `selection` | the selected text, in a box, on a page, or a spreadsheet's selected cells | typed over it (must be in a box) |
 | `box` | all the text in the box | replaces it |
-| `cursor` | – | typed at the cursor, through the input method, read back |
+| `cursor` | – | typed at the cursor, through the input method, read back. `"cursor"` alone means the cursor in the app that was in front when you spoke |
 | `end` | – | added after the box's text |
 | `page` | the page's **main content** (no menus, header, footer, ads); "the whole page" gets everything | – |
 | `files` | the text of Finder's selected files | – |
@@ -47,7 +47,7 @@ Every place text comes from or goes to is a **location**, and `go` takes the sam
 | `voice` | – | read out loud |
 | `brain` | – | `read` and `data`: back to the Brain |
 
-**The places before the part:** an app (`"Chrome"`), a tab (`{tab:"Google Sheets"}`, `{tab:"next"}`, `{tab:3}`), a window (`{window:"Budget.numbers"}`), a box (`{box:"search"}`). Each one is typed when your words say what it is, and is a bare name when they don't ("Chrome").
+**The places before the part:** an app (`"Chrome"`), a tab (`{tab:"Google Sheets"}`, `{tab:"next"}`, `{tab:3}`), a window (`{window:"Budget.numbers"}`), a box (`{box:"search"}`), a file (`{file:"~/Documents/notes.txt"}`, or a name: `{file:"notes.txt"}`, found in Finder's front window, then recent files). A file can be a location by itself: `from: {file:"notes.txt"}` reads its text, `to: {file:"notes.txt"}` saves the text to it (a new file; it never overwrites one without asking), and `to: [{file:"notes.txt"}, "end"]` adds to the end. `files` (Finder's selected files) is the same thing, without naming them. Each one is typed when your words say what it is, and is a bare name when they don't ("Chrome").
 
 **Examples:**
 - "Copy this from my Google Sheets tab": `from: [{tab:"Google Sheets"}, "selection"], to: "clip"`
