@@ -480,4 +480,13 @@ export const rows: Row[] = [
   { section: "Added from review", screen: "Safari, a paragraph selected.", turns: [
     t("Ask Claude what this means.", "🚀", [text({ from: "selection", change: "put \"What does this mean?\" before it", to: { app: "Claude" } })], "Claude's Service \"Ask Claude\" takes the text: a new chat with it filled in, ready to send."),
   ] },
+  { section: "Added from review", screen: "Finder, \"notes.md\" selected. Two VS Code windows: \"beluga\" (front) and \"trajectory\".", turns: [
+    t("Open this in my VS Code trajectory project.", "🚀", [text({ from: "files", to: { app: "VS Code", window: "trajectory" } })], "Code brings the trajectory window to the front, then opens the file with VS Code, which puts it in that window. The window title holds the project name."),
+  ] },
+  { section: "Added from review", screen: "Finder, \"notes.md\" selected. Two VS Code windows.", turns: [
+    t("Open this in VS Code.", "🚀", [text({ from: "files", to: { app: "VS Code" } })], "No window named: VS Code decides (its last active window)."),
+  ] },
+  { section: "Added from review", screen: "Chrome, a Wikipedia tab and two others.", turns: [
+    t("Open google.com in my Wikipedia tab.", "🌍", [{ t: "go", u: "https://google.com", to: { tab: "Wikipedia" } }], "The Wikipedia tab comes to the front and loads google.com, instead of a new tab."),
+  ] },
 ];

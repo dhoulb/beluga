@@ -68,6 +68,8 @@ Use only the keys the words give. `{app:"Chrome", tab:"Wikipedia", box:"search"}
 | just an app: `{app:"VS Code"}`, `{app:"Claude"}` | **Hand it over**: like dropping it on the app's icon | the app's **Service** for that kind of thing (macOS tells us which it offers), else **open with** the app (`open -a`), else the **share menu** (you confirm in its sheet) |
 | `clipboard`, `voice`, `{file:…}` | **Directly** | the clipboard, the speaker, the disk |
 
+**Handing over to a window or tab:** when the location names a window or tab but no spot (`{app:"VS Code", window:"trajectory"}`), code brings that window to the front first, then hands over. Apps that open things in their front window (VS Code, browsers) then use that one. Without a window named, the app decides (VS Code uses its last active window). A link handed to a tab (`go {u:"https://google.com", to:{tab:"Wikipedia"}}`) loads in that tab, through the browser's own scripting (Safari and Chrome set a tab's URL), instead of a new tab.
+
 So, for Claude:
 
 - "Type it in my Claude chat": `{app:"Claude", at:"cursor"}` types into the chat that's open.
