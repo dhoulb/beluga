@@ -392,8 +392,8 @@ export const rows: Row[] = [
     t("Yeah, open a new one.", "🌍", [{ t: "go", u: "https://en.wikipedia.org" }, { t: "go", to: [{ box: "search" }] }], "Wikipedia opens in a new tab in Chrome and the cursor goes to its search box."),
   ] },
   { section: "Added from review", screen: "Notes in front. Chrome is open; its page has no box with the cursor. Clipboard: \"Thanks!\".", turns: [
-    t("Paste my clipboard into Chrome.", "Which box in Chrome?", [{ t: "go", to: ["Chrome"] }, text({ from: "clip", to: "cursor" })], "Chrome comes to the front; code finds no box with the cursor, stops, and tells the Brain, which asks."),
-    t("The comment box.", "✍️", [{ t: "go", to: [{ box: "comment" }] }, text({ from: "clip", to: "cursor" })], "The cursor goes to the comment box and \"Thanks!\" is typed."),
+    t("Paste my clipboard into Chrome.", "Which box in Chrome?", [text({ from: "clip", to: ["Chrome", "cursor"] })], "Chrome comes to the front; code finds no box with the cursor, stops, and tells the Brain, which asks."),
+    t("The comment box.", "✍️", [text({ from: "clip", to: ["Chrome", { box: "comment" }, "cursor"] })], "The cursor goes to the comment box and \"Thanks!\" is typed."),
   ] },
   { section: "Added from review", screen: "Safari, a sentence in Spanish selected in an article (not a box).", turns: [
     t("Translate this.", "It says: the museum is closed on Mondays.", [{ t: "read", from: "selection" }], "No box: the translation is read out. No language named means English."),
@@ -447,4 +447,10 @@ export const rows: Row[] = [
   { section: "Added from review", screen: "Numbers, cells A1:B10 selected (names and phone numbers).", turns: [
     t("Put the phone numbers in international format and copy it.", "📋", [{ t: "data", from: "selection", change: "phone numbers in +44 format", format: "tsv", to: "clip" }], "The changed rows go on the clipboard as TSV, ready to paste back over the cells."),
   ], note: "Open: can code read a spreadsheet's selected cells (Numbers, Excel, Google Sheets) through Accessibility? Needs a probe." },
+  { section: "Added from review", screen: "Notes in front. Chrome has a Google Sheets tab with cells A1:B3 selected.", turns: [
+    t("Copy this from my Google Sheets tab.", "📋", [text({ from: [{ tab: "Google Sheets" }, "selection"], to: "clip" })], "Code finds the tab, brings it to the front, reads the selected cells and copies them (as TSV). The same location format is used for from, to and go."),
+  ], note: "Reading cells: same open probe as row 119." },
+  { section: "Added from review", screen: "Notes, cursor in a note. Safari, behind it, has a BBC News tab.", turns: [
+    t("Copy the main text from my BBC News tab and paste it here.", "✍️📋", [text({ from: [{ tab: "BBC News" }, "page"], to: ["clip", "cursor"] })], "Code reads the tab's page without leaving Notes if it can, then copies the text and types it here. \"Here\" means the app that was in front when you spoke."),
+  ] },
 ];

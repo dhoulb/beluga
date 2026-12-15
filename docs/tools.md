@@ -16,7 +16,7 @@ What Beluga can do, separate from how a tool line is written. The Brain always r
 | `data` | Organises any text into labelled records, so it can be crawled: one record if the text holds one. `fields` is only a hint: the Brain may name none, some or all, and the tool adds any other fields it finds | `from` (any source: clip, selection, files, a spreadsheet's selected cells; or `w` with ready values), `fields` (optional hint), `change` (applied to each record: "correctly capitalise the names"), `record`, `format` (json, csv, tsv), `to`: form (each field into the box with that label; fields with no box are left out), clip, or brain (back to the Brain) | ✍️ / 📋 | Decided (replaces fill) |
 | `send` | Presses the app's Send button (else return) and checks the box emptied | – | 📨 | Decided |
 | `keys` | Presses keys the user names (return, tab, escape, ⌘Z) | key list | 👍 | Now |
-| `go` | Goes to a **location**: an app, a tab, a box, nested (`["Chrome", {tab:"Wikipedia"}, {box:"search"}]`); or opens a link (`u`, or `from` a source holding one) | `to`, `u`, `from` | 🌍 | Decided (replaces focus and tab) |
+| `go` | Brings a **location** to the front (an app, a tab, a box), or opens a link (`u`, or `from` a location holding one) | `to`, `u`, `from` | 🌍 | Decided (replaces focus and tab) |
 | `search` | Searches a site from the search sites list (Google by default) in a new tab | `q` or `from`, `in` | 🌍 | Decided |
 | `open` | Opens Finder's selected files, or "this" saved as a file, in an app | app | 🚀 | Now |
 | `copyfile` | Copies a file itself (Finder's selection, or one named in the front Finder window) | `from` or a name | 📋 | Decided |
@@ -26,39 +26,41 @@ What Beluga can do, separate from how a tool line is written. The Brain always r
 | `history` | Lookup: searches past conversations | words | (answers from it) | Now |
 | (none) | "I can't do that" for anything not listed (D10) | – | one short line | Decided |
 
-### Sources (`from`)
+### Locations: one idea for `from`, `to` and `go`
 
-| Source | Meaning |
-| --- | --- |
-| words (`w`) | text the Brain writes itself: a reply, a message, your words with mishearings fixed, the useful part of an earlier answer ("Lima", not "The capital of Peru is Lima.") |
-| clip | the clipboard's text (up to 20,000 characters; private items refused) |
-| selection | the selected text, in a box or on a page |
-| box | all the text in the box with the cursor |
-| page | the page's **main content** (no menus, header, footer, ads); "the whole page" gets everything |
-| files | the text of Finder's selected files |
-| several | a list (`["clip","files"]`): code reads each and gives them to the change, labelled |
+Every place text comes from or goes to is a **location**, and `go` takes the same thing. So "copy this from my Google Sheets tab", "paste it into Chrome", "go to the search box in my Wikipedia tab" and "copy it" all use one format, and one piece of code finds them.
 
-The Brain never re-reads its own copy: for "shorter" after a copy, it writes the new text from the conversation (Dave: the clipboard may have changed).
+**A location is a path, from the outside in, ending in a part:** `[app, tab or window, box, part]`. Leave out what you don't need. A single word is short for a path with only a part (`"clip"` means `["clip"]`).
 
-### Targets (`to`)
+**The parts:**
 
-| Target | Meaning |
-| --- | --- |
-| cursor | typed at the cursor, over any selection, through the input method, read back |
-| clip | copied |
-| selection | typed over the selected text (must be in a box) |
-| box | replaces all the text in the box |
-| end | added after the box's text |
-| voice | read out loud |
-| form | `data` only: each field into the box with that label |
-| brain | `data` only: the records come back to the Brain |
-| several | a list: clipboard first, then typing, then voice (D12) |
+| Part | As `from` | As `to` |
+| --- | --- | --- |
+| `clip` | the clipboard's text (up to 20,000 characters; private items refused) | copied |
+| `selection` | the selected text, in a box, on a page, or a spreadsheet's selected cells | typed over it (must be in a box) |
+| `box` | all the text in the box | replaces it |
+| `cursor` | – | typed at the cursor, through the input method, read back |
+| `end` | – | added after the box's text |
+| `page` | the page's **main content** (no menus, header, footer, ads); "the whole page" gets everything | – |
+| `files` | the text of Finder's selected files | – |
+| `form` | – | `data` only: each field into the box with that label |
+| `voice` | – | read out loud |
+| `brain` | – | `read` and `data`: back to the Brain |
 
-### Locations (for `go`, and for "paste it into Chrome")
+**The places before the part:** an app (`"Chrome"`), a tab (`{tab:"Google Sheets"}`, `{tab:"next"}`, `{tab:3}`), a window (`{window:"Budget.numbers"}`), a box (`{box:"search"}`). Each one is typed when your words say what it is, and is a bare name when they don't ("Chrome").
 
-A location is a list from outside in: app, tab, box. Each part is a name, typed when the words say what it is (`{tab:"Wikipedia"}`, `{box:"search"}`), or a bare name when they don't ("Chrome"). Code finds a bare name by looking outward from where you are (this box, this window, this app's tabs, then open apps, then installed apps), then works back down the list. Tabs: every open browser's tabs, the front app first, then most recent; also `next`, `previous`, `first`, `last`, or a number. When code is in an app, it waits until the app is in front and a box has the cursor before the next step.
+**Examples:**
+- "Copy this from my Google Sheets tab": `from: [{tab:"Google Sheets"}, "selection"], to: "clip"`
+- "Paste my clipboard into Chrome": `from: "clip", to: ["Chrome", "cursor"]`
+- "Put it in the comment box": `to: [{box:"comment"}, "cursor"]`
+- "Go to the search box in my Wikipedia tab in Chrome": `go` with `to: ["Chrome", {tab:"Wikipedia"}, {box:"search"}]`
+- "Copy it and put it here": `to: ["clip", "cursor"]`. A list of plain parts is several targets (clipboard first, then typing, then voice, D12). A list that has places in it is one path.
+- Several sources: `from: ["clip", "files"]`. Code reads each one and passes them to the change, labelled.
+- `w` instead of `from`: text the Brain writes itself (a reply, your words with mishearings fixed, the useful part of an earlier answer: "Lima", not "The capital of Peru is Lima."). For "shorter" after a copy, the Brain writes the new text from the conversation instead of reading the clipboard back (Dave: it may have changed).
 
-**When a location isn't found, code tells the Brain what it did find** ("found Chrome; no tab called Wikipedia"), and the Brain answers or asks ("There's no Wikipedia tab. Want me to open Wikipedia?"). Your next words carry on with that context.
+**How code finds a path:** it finds a bare name by looking outward from where you are: this box, this window, this app's tabs, then open apps, then installed apps. Then it works back down the path. Tabs come from every open browser, the front app first, then the most recent. To read from or write to a place that isn't in front, code brings it to the front first, waits until it is in front (and, for `cursor`, until a box has the cursor), and then acts. "Here" is always the front app.
+
+**When a location isn't found, code tells the Brain what it did find** ("found Chrome; no tab called Wikipedia"; "Chrome has no box with the cursor"), and the Brain answers or asks ("There's no Wikipedia tab. Want me to open Wikipedia?"). Your next words carry on with that context.
 
 ### Search sites (Settings)
 
@@ -73,7 +75,7 @@ A list of name and link pattern (`https://www.amazon.co.uk/s?k={q}`), one of the
 | D3 | "Send it" with a draft in the box: `send` alone. Never type the words "send it". |
 | D4 | A tool that works: only an emoji on the notch, nothing spoken. |
 | D5 | Ask only when a detail only you know is missing (who, what text, which box). Never ask what the clipboard says. Later, a memory of your own details (email, phone) answers some of these. |
-| D6 | Targets in v1: cursor, clip, selection, box, end, voice, form, brain, an app. Files and spreadsheet cells later. |
+| D6 | Parts in v1: clip, selection, box, cursor, end, page, files, form, voice, brain. Places: app, tab, window, box. Writing into spreadsheet cells comes later. |
 | D7 | Every tool that takes text also takes a source (`search` from clip, `go` from clip, `data` from clip). |
 | D8 | "What you said two answers ago": the Brain writes it from the conversation it sees; `history` only for older talk. |
 | D9 | Finder's selected files are a source (read only). With a file selected, "copy" copies the file; "copy the text of this" copies its text; "give me a summary of this" says it. |
