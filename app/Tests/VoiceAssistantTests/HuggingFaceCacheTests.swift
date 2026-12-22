@@ -51,13 +51,42 @@ final class HuggingFaceCacheTests: XCTestCase {
         }
         let name = "unsloth/Qwen3.8-Flash-Next-GGUF:"
         let part = "{\"id\":\"\(name)IQ4_XS\",\"status\":{\"value\":\"unloaded\"}}"
-        let busy = "{\"id\":\"\(name)UD-IQ4_XS\",\"status\":{\"value\":\"downloading\",\"progress\":{\"a\":{\"done\":1,\"total\":4},\"b\":{\"done\":2,\"total\":6}}}}"
+        let busy = "{\"id\":\"\(name)UD-IQ4_XS\",\"status\":{\"value\":\"downloading\"}}"
         let stopped = "{\"id\":\"\(name)UD-IQ4_XS\",\"status\":{\"value\":\"incomplete\"}}"
         XCTAssertEqual(state(""), .missing)
         XCTAssertEqual(state("{\"id\":\"ggml-org/other-GGUF:Q4_0\",\"status\":{\"value\":\"unloaded\"}}"), .missing)
-        XCTAssertEqual(state("\(part),\(busy)"), .downloading(done: 3, total: 10), "The first part of a split model is not the whole model")
+        XCTAssertEqual(state("\(part),\(busy)"), .downloading, "The first part of a split model is not the whole model")
         XCTAssertEqual(state("\(part),\(stopped)"), .incomplete)
         XCTAssertEqual(state(part), .finished(id: "\(name)IQ4_XS"))
+    }
+
+    func testProgressFromServerEvents() {
+        let model = option("gemma-4-E4B-it")
+        func event(_ id: String, _ name: String = "download_progress") -> String {
+            "data: {\"model\":\"\(id)\",\"event\":\"\(name)\",\"data\":{\"progress\":{\"a.gguf\":{\"done\":515,\"total\":4000}}}}"
+        }
+        let id = "ggml-org/gemma-4-E4B-it-GGUF:Q4_0"
+        let files = LlamaCppDownload.progress(of: model, inEvent: event(id))
+        XCTAssertEqual(files, ["a.gguf": .init(done: 515, total: 4000)])
+        XCTAssertTrue(LlamaCppDownload.progress(of: model, inEvent: event("org/other-GGUF:Q4_0")).isEmpty)
+        XCTAssertTrue(LlamaCppDownload.progress(of: model, inEvent: event(id, "model_status")).isEmpty)
+        XCTAssertTrue(LlamaCppDownload.progress(of: model, inEvent: "").isEmpty)
+
+        // Against the model's known size while only its first file has started.
+        XCTAssertEqual(LlamaCppDownload.fraction(["a": .init(done: 515_000_000, total: 600_000_000)], of: model), 0.1, accuracy: 0.0001)
+        XCTAssertEqual(LlamaCppDownload.fraction(["a": .init(done: 6_000_000_000, total: 6_000_000_000)], of: model), 1)
+    }
+
+    func testDeleteTakesTheProjectorOnlyWhenNothingElseUsesIt() {
+        func entry(_ id: String, _ sidecars: String) -> String { "{\"id\":\"\(id)\",\"sidecars\":[\(sidecars)]}" }
+        func owns(_ entries: [String]) -> Bool {
+            LlamaCppRunner.ownsProjector("org/a-GGUF:Q4_0", in: Data("{\"data\":[\(entries.joined(separator: ","))]}".utf8))
+        }
+        let model = entry("org/a-GGUF:Q4_0", "\"mmproj\"")
+        XCTAssertTrue(owns([model, entry("org/b-GGUF:Q4_0", "\"mmproj\"")]))
+        XCTAssertFalse(owns([model, entry("org/a-GGUF:Q8_0", "\"mmproj\"")]))
+        XCTAssertFalse(owns([entry("org/a-GGUF:Q4_0", "")]))
+        XCTAssertFalse(owns([]))
     }
 
     func testUnfinishedModelsAreNotListed() throws {

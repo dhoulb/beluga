@@ -13,6 +13,8 @@ public final class LlamaCppRunner: ModelRunner {
     private var process: Process?
     private let lock = NSLock()
     private let defaults: UserDefaults
+    /// The start in progress, shared by everyone who needs the server.
+    private var starting: Task<Void, Error>?
     /// Downloads in progress, by catalog id.
     private var downloads: [String: LlamaCppDownload] = [:]
 
@@ -130,7 +132,30 @@ public final class LlamaCppRunner: ModelRunner {
 
     // MARK: Server
 
+    /// Starts the server if it is not running. Two calls at once share one
+    /// start, so no second server is left behind.
     public func ensureRunning() async throws {
+        let task = lock.withLock { () -> Task<Void, Error> in
+            if let starting { return starting }
+            let new = Task {
+                defer { self.lock.withLock { self.starting = nil } }
+                try await self.startIfNeeded()
+            }
+            starting = new
+            return new
+        }
+        try await task.value
+    }
+
+    /// Starts the server again, so it lists the models there are now.
+    private func restart() async throws {
+        let current = lock.withLock { starting }
+        _ = try? await current?.value
+        stopServer()
+        try await ensureRunning()
+    }
+
+    private func startIfNeeded() async throws {
         if let process, process.isRunning, await isHealthy() { return }
         guard let binary = serverBinary() else { throw RunnerError.notInstalled(runner: "llama.cpp") }
         try fileManager.createDirectory(at: Self.modelsDirectory, withIntermediateDirectories: true)
@@ -335,16 +360,34 @@ public final class LlamaCppRunner: ModelRunner {
         } else {
             try fileManager.removeItem(at: Self.modelsDirectory.appendingPathComponent(modelID))
         }
-        stopServer()
-        try await ensureRunning()
+        try await restart()
     }
 
-    /// llama.cpp removes the files, and keeps any that another size of the
-    /// same model still uses.
+    /// llama.cpp removes the files. It leaves the mmproj file unless asked,
+    /// so that goes first, if no other size of the same model uses it.
     private func deleteFromCache(_ modelID: String) async throws {
         try await ensureRunning()
+        let (list, _) = try await URLSession.shared.data(from: client.baseURL.appendingPathComponent("models"))
+        if Self.ownsProjector(modelID, in: list) {
+            try await sendDelete([URLQueryItem(name: "model", value: modelID), URLQueryItem(name: "sidecar", value: "mmproj")])
+        }
+        try await sendDelete([URLQueryItem(name: "model", value: modelID)])
+    }
+
+    /// True if `GET /models` says the model has an mmproj file and lists no
+    /// other size from the same repo.
+    static func ownsProjector(_ modelID: String, in data: Data) -> Bool {
+        guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let list = object["data"] as? [[String: Any]],
+              let entry = list.first(where: { $0["id"] as? String == modelID }),
+              (entry["sidecars"] as? [String])?.contains("mmproj") == true else { return false }
+        func repo(_ id: String) -> Substring { id.prefix { $0 != ":" } }
+        return !list.compactMap { $0["id"] as? String }.contains { $0 != modelID && repo($0) == repo(modelID) }
+    }
+
+    private func sendDelete(_ query: [URLQueryItem]) async throws {
         var parts = URLComponents(url: client.baseURL.appendingPathComponent("models"), resolvingAgainstBaseURL: false)!
-        parts.queryItems = [URLQueryItem(name: "model", value: modelID)]
+        parts.queryItems = query
         var request = URLRequest(url: parts.url!)
         request.httpMethod = "DELETE"
         request.timeoutInterval = 30
@@ -377,8 +420,7 @@ public final class LlamaCppRunner: ModelRunner {
             try await downloadToOwnFolder(model, progress: progress)
         }
         progress(TransferProgress(fraction: 1, status: "success"))
-        stopServer()
-        try await ensureRunning()
+        try await restart()
     }
 
     /// Downloads the model's files from Hugging Face into `models/<id>/`.

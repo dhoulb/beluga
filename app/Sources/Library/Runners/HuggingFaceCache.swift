@@ -46,12 +46,18 @@ public enum HuggingFaceCache {
 final class LlamaCppDownload {
     /// One model's state in the server's `GET /models` list.
     enum State: Equatable {
-        case downloading(done: Int64, total: Int64)
+        case downloading
         /// Stopped part way. Asking again carries on.
         case incomplete
         /// Complete, with the id the server lists it under.
         case finished(id: String)
         case missing
+    }
+
+    /// Bytes of one file of a download.
+    struct FileProgress: Equatable {
+        let done: Int64
+        let total: Int64
     }
 
     /// The llama.cpp found cannot download models itself (an older version).
@@ -101,6 +107,9 @@ final class LlamaCppDownload {
         }
         guard isUp else { throw RunnerError.failedToStart(runner: "llama.cpp", detail: "The llama.cpp server stopped while starting.") }
 
+        // The byte counts come only as server events, the state from the list.
+        let events = Task { await self.followProgress(progress) }
+        defer { events.cancel() }
         try await requestDownload()
         // The list can miss the model for a moment as the download starts and ends.
         var misses = 0
@@ -109,11 +118,8 @@ final class LlamaCppDownload {
             guard process.isRunning else { break }
             let state = (try? await get("models")).map { Self.state(of: model, in: $0) } ?? .missing
             switch state {
-            case .downloading(let done, let total):
+            case .downloading:
                 misses = 0
-                // The total grows as the server starts on each file.
-                let expected = max(total, model.approximateSize)
-                progress(TransferProgress(fraction: min(1, Double(done) / Double(expected)), status: "Downloading"))
             case .finished(let id):
                 return id
             case .incomplete, .missing:
@@ -121,6 +127,23 @@ final class LlamaCppDownload {
             }
         }
         throw RunnerError.downloadFailed("It stopped part way. Check your connection and free space, then press Download to carry on.")
+    }
+
+    /// Reports progress from the server's event stream until it ends. An
+    /// error only means no progress bar: the download itself goes on.
+    private func followProgress(_ progress: (TransferProgress) -> Void) async {
+        var request = URLRequest(url: client.baseURL.appendingPathComponent("models/sse"))
+        request.timeoutInterval = 24 * 3600
+        guard let (bytes, _) = try? await URLSession.shared.bytes(for: request) else { return }
+        var files: [String: FileProgress] = [:]
+        do {
+            for try await line in bytes.lines {
+                let update = Self.progress(of: model, inEvent: line)
+                guard !update.isEmpty else { continue }
+                files.merge(update) { $1 }
+                progress(TransferProgress(fraction: Self.fraction(files, of: model), status: "Downloading"))
+            }
+        } catch {}
     }
 
     private func requestDownload() async throws {
@@ -154,6 +177,27 @@ final class LlamaCppDownload {
         return ["model": model.cacheName ?? model.id, "sidecars": (wantsProjector ? ["mmproj"] : []) as [String]]
     }
 
+    /// Reads the bytes per file from one line of `GET /models/sse`. Empty for
+    /// other events and other models.
+    static func progress(of model: CatalogModel, inEvent line: String) -> [String: FileProgress] {
+        guard line.hasPrefix("data:"),
+              let object = (try? JSONSerialization.jsonObject(with: Data(line.dropFirst(5).utf8))) as? [String: Any],
+              object["event"] as? String == "download_progress",
+              let id = object["model"] as? String, model.matches(id),
+              let files = (object["data"] as? [String: Any])?["progress"] as? [String: [String: Any]] else { return [:] }
+        return files.mapValues { file in
+            FileProgress(done: (file["done"] as? NSNumber)?.int64Value ?? 0, total: (file["total"] as? NSNumber)?.int64Value ?? 0)
+        }
+    }
+
+    /// The part done. The total grows as the server starts on each file, so
+    /// it is never taken as less than the model's known size.
+    static func fraction(_ files: [String: FileProgress], of model: CatalogModel) -> Double {
+        let done = files.values.reduce(0) { $0 + $1.done }
+        let total = max(files.values.reduce(0) { $0 + $1.total }, model.approximateSize, 1)
+        return min(1, Double(done) / Double(total))
+    }
+
     /// Reads a model's state from `GET /models`.
     static func state(of model: CatalogModel, in data: Data) -> State {
         guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
@@ -167,9 +211,7 @@ final class LlamaCppDownload {
             case "downloading":
                 // Wins over any other entry: the first part of a split model
                 // is listed as a model while the rest still downloads.
-                let files = (status?["progress"] as? [String: [String: Any]]) ?? [:]
-                func sum(_ key: String) -> Int64 { files.values.reduce(0) { $0 + (($1[key] as? NSNumber)?.int64Value ?? 0) } }
-                return .downloading(done: sum("done"), total: sum("total"))
+                return .downloading
             case "incomplete":
                 isIncomplete = true
             default:
