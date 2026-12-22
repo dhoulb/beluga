@@ -115,16 +115,20 @@ Last checked: 2026-12-14. The app builds and all 162 unit tests pass. The Models
 | Banner until a runner and Brain are installed | Working | Checked with `--snapshot` |
 | Listening: only speech models (Automatic, Mac speech, Parakeet, Whisper) | Built | Dave, 2026-12-14: chat models that take audio (Gemma E2B) are no longer listed |
 | Listening: Parakeet, Whisper Large v3 Turbo, Whisper Small (English), always listed whatever the runner | Built | Run by whisper.cpp (`parakeet-cli`, `whisper-cli`) bundled in Beluga.app (pinned 1.9.6, about 11 MB; checked working with Homebrew blocked); weights downloaded on demand into `Beluga/speech/`. CLI checked on this Mac: Parakeet 0.3 to 0.6 s, Whisper Turbo 0.8 to 1.1 s per clip including load. Not yet used in a real conversation |
-| Brain: any chat model | Working | Catalog of 8 to 9 models (Gemma 4 default), always listed, plus other installed chat models; shows Downloaded with Ollama on this Mac |
+| Brain: any chat model | Working | Catalog of 11 models (Gemma 4 default), always listed, plus other installed chat models; shows Downloaded with Ollama on this Mac |
+| Brain: Inkling 2 Mini, Qwen 3.8 27B, Qwen 3.8 Flash Next (llama.cpp only) | Built | Dave, 2026-12-22. On a Mac with 64 GB, Inkling then Qwen 27B lead the list; with 128 GB, Flash Next leads. The default stays Gemma 4 E4B. A model the Mac cannot run stays listed with "needs 128 GB of memory" and no download; one that needs a newer llama.cpp says so. None run for real yet. Inkling's maker says its thinking cannot be fully turned off, so it may answer slowly |
+| Brain on another machine (DeepSeek V4.1 Flash, GLM-5.3 Flash on two DGX Sparks) | Planned | Neither fits a Mac. Needs a runner entry with a server address, model name and optional key |
 | Voice: Model (Mac voice, Kokoro, voice-only runner models such as Phonon) | Built | Checked with `--snapshot` |
 | Voice: Kokoro (local), always listed whatever the runner | Built | Runs in Beluga's own llama-server (needs llama.cpp 1.1.1 or newer; this Mac has 1.0.0, so not yet heard). 270 MB from ggml-org, downloaded on demand. Shows "Kokoro needs llama.cpp 1.1.1 or newer" when too old |
 | Voice picker per provider | Built | Mac voices by name with (Enhanced)/(Premium), 28 English Kokoro voices ("Heart (US, female)"), Phonon voices from `/api/show` |
 | Speed slider, 0.75× to 3× | Built | Steps of 0.25. The Mac voice tops out at 2×. Mac `rate`; `speed` in `/v1/audio/speech` for model voices |
 | Play sample | Built | Speaks one line with the chosen provider, voice and speed |
 | Download button with size and progress | Working | Ollama `/api/pull`; llama.cpp GGUF files from Hugging Face. Gemma 3 1B downloaded for real through llama.cpp |
+| Models in the Hugging Face cache are used, not downloaded again | Built | Brain models: listed by llama.cpp and picked for the matching choice. Whisper, Parakeet, Kokoro: Download links the cached file. The server runs `--offline`, so loading one never contacts Hugging Face |
+| llama.cpp downloads go into the Hugging Face cache, shared with other apps | Built | By llama.cpp's own downloader; carries on after a stop. An older llama.cpp downloads to Beluga's folder as before |
 | Downloads keep going when the Models window is closed | Working | Run in `ModelSetup`, not the window; quitting Beluga stops them |
 | "(local, downloaded)" label on downloaded models, download size on the others ("· 5.15 GB"); no "(recommended)" labels; each model listed once | Built | Checked with `--snapshot` |
-| Delete button for downloaded models, with a confirmation | Built | Ollama `DELETE /api/delete`; llama.cpp removes Beluga's own `models/<id>/` and restarts the server. Not yet run for real |
+| Delete button for downloaded models, with a confirmation | Built | Ollama `DELETE /api/delete`; llama.cpp removes Beluga's own `models/<id>/`, or a model Beluga downloaded into the Hugging Face cache (never one another app put there), and restarts the server. Not yet run for real |
 | Choices saved per runner | Built | |
 | Refresh | Built | |
 | Cloud providers (OpenAI-compatible) for the Brain | Planned | Base URL, model, API key in the Keychain; clear warning that transcripts leave the Mac |

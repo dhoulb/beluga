@@ -298,8 +298,10 @@ struct ModelsView: View {
         ) { choice in
             Button("Delete", role: .destructive) { setup.delete(choice) }
             Button("Cancel", role: .cancel) {}
-        } message: { _ in
-            Text("This removes the model from your Mac. You can download it again later.")
+        } message: { choice in
+            Text(setup.isShared(choice)
+                ? "This removes the model from your Mac, also for other apps that use your Hugging Face folder. You can download it again later."
+                : "This removes the model from your Mac. You can download it again later.")
         }
     }
 
@@ -349,7 +351,7 @@ struct ModelsView: View {
             }
             if let selected {
                 statusRow(for: selected)
-                if let builtIn = selected.builtIn, let problem = setup.builtInProblem(builtIn) {
+                if let problem = selected.builtIn.flatMap(setup.builtInProblem) ?? selected.catalog.flatMap(setup.catalogProblem) {
                     Text(problem)
                         .font(.caption)
                         .foregroundColor(.orange)
@@ -379,12 +381,12 @@ struct ModelsView: View {
                     TransferView(progress: transfer)
                 } else {
                     Button("Download (\(ModelCatalog.formatSize(size)))") { setup.download(selected) }
-                        .disabled(!canRun)
+                        .disabled(!canRun || selected.catalog.flatMap(setup.catalogProblem) != nil)
                 }
             }
         } else if selected.catalog != nil || selected.builtIn != nil || !isFixed(selected) {
             HStack {
-                Label("Downloaded", systemImage: "checkmark.circle.fill").foregroundColor(.green)
+                Label(setup.isShared(selected) ? "Downloaded, in your Hugging Face folder" : "Downloaded", systemImage: "checkmark.circle.fill").foregroundColor(.green)
                 Spacer()
                 if let transfer = setup.transfers[selected.id] {
                     TransferView(progress: transfer)

@@ -131,6 +131,7 @@ app/
       OllamaRunner.swift       Finds or opens Ollama, lists models with capabilities and voices, pulls models
       ModelCatalog.swift       ModelRole, the catalog of models per role and runner, picker choices
       ModelSetup.swift         Models window state: runner, selections, voices, speed, downloads, readiness, makeStack()
+      HuggingFaceCache.swift   HuggingFaceCache (finds cached files), LlamaCppDownload (downloads into the cache)
       BuiltInModels.swift      Kokoro, Whisper, Parakeet; voice lists; speed; whisper.cpp runner; built-in downloads
   Tests/VoiceAssistantTests/   XCTest unit tests
   scripts/make-app.sh          Builds and packages build/Beluga.app
@@ -171,7 +172,7 @@ Notes:
 - `--snapshot <folder>` writes `settings.png`, `models-llama.cpp.png`, `models-ollama.png`, `history.png`, `learn.png` and `notch-listening.png`, `notch-reaction.png`, `notch-thinking.png`, `notch-speaking.png`, `timer-small.png`, `timer-full.png`, `timer-ringing.png`, then quits. It starts the real runners to list models, switches runner for the second Models shot, then puts the user's choice back. It needs no screen-recording permission. It works on a copy of the user's settings (suite `ai.beluga.app.snapshot`, no history or timer files) and draws its windows off screen, so it never shows on the display or changes the user's runner. Use it to check UI changes yourself, and look at the PNGs before you say a UI change is done.
 - A real conversation needs a person at the microphone. The first run asks for microphone and speech-recognition permission.
 - Models are downloaded from the Models window. Do not download large models without asking the user.
-- llama.cpp: Beluga keeps its models in `~/Library/Application Support/Beluga/models/<id>/` and its own llama.cpp install in `…/Beluga/llama.cpp/<tag>/`. Router mode also lists the shared Hugging Face cache (`~/.cache/huggingface/hub`).
+- llama.cpp: new models go in the shared Hugging Face cache; older downloads and Kokoro are in `~/Library/Application Support/Beluga/models/<id>/` and its own llama.cpp install in `…/Beluga/llama.cpp/<tag>/`. Router mode also lists the shared Hugging Face cache (`~/.cache/huggingface/hub`).
 
 ## Architecture
 
@@ -180,11 +181,11 @@ Notes:
 ### Runners and models
 
 - `ModelRunner` has two implementations. Both give an `OpenAICompatibleClient` for chat, transcription and speech.
-  - `LlamaCppRunner` finds `llama-server` (Homebrew, /usr/local, PATH, then Beluga's own install). `ensureRunning()` starts it in router mode (`--models-dir`, free port) and owns the process; `shutdown()` stops it at quit (SIGTERM is turned into a normal quit). The pid goes in `Beluga/llama-server.pid`, so a server left by a crash is stopped at the next start, only if it serves Beluga's models folder and its parent is gone (a second Beluga, such as `--snapshot`, never stops the running one's server). Models come from `GET /v1/models`. llama.cpp only knows a model's abilities after loading it, so `ModelClassifier.llamaCppCapabilities` decides by name and hides models it cannot run (Parakeet fails with "unknown model architecture"). A download fetches the GGUF files (plus the `mmproj` file, which adds audio input) from Hugging Face into `models/<id>/`, then restarts the server. Delete unloads the model, removes `models/<id>/` and restarts the server; models in the shared Hugging Face cache are never deleted.
+  - `LlamaCppRunner` finds `llama-server` (Homebrew, /usr/local, PATH, then Beluga's own install). `ensureRunning()` starts it in router mode (`--models-dir`, free port) and owns the process; `shutdown()` stops it at quit (SIGTERM is turned into a normal quit). The pid goes in `Beluga/llama-server.pid`, so a server left by a crash is stopped at the next start, only if it serves Beluga's models folder and its parent is gone (a second Beluga, such as `--snapshot`, never stops the running one's server). Models come from `GET /v1/models`. llama.cpp only knows a model's abilities after loading it, so `ModelClassifier.llamaCppCapabilities` decides by name and hides models it cannot run (Parakeet fails with "unknown model architecture"). A download goes into the Hugging Face cache (`LlamaCppDownload`: a second, short-lived `llama-server` does it through `POST /models`, with `mmproj` only when the catalog lists one), then the main server restarts; an older llama.cpp without that endpoint downloads into `models/<id>/`. The main server runs `--offline`, because loading a cached model otherwise asks Hugging Face for a newer version and downloads it. Delete unloads the model, removes `models/<id>/` and restarts the server; in the shared Hugging Face cache only models Beluga downloaded can be deleted (`llamaCpp.cacheDownloads`), through `DELETE /models`.
   - `OllamaRunner` uses the Ollama app's server and opens the app if it is not running. Capabilities and TTS voices come from `/api/show` (`completion` → chat, `audio` → transcription, `speech` → voice). Downloads use `/api/pull`, deletes use `DELETE /api/delete`.
   - `LlamaCppInstaller` installs llama.cpp from the newest GitHub release that has a `…-bin-macos-arm64.tar.gz` asset (the release tagged "latest" has none). Beluga does not install Ollama: Install opens ollama.com/download.
 - Downloads and deletes run in `ModelSetup` (owned by the app), not the window. Closing the Models window does not stop them; reopening it shows their progress. Quitting Beluga stops a download (the `.partial` folder is left behind and the next download starts again).
-- `ModelCatalog.options(for:runner:)` lists the catalog models per role, default first. Brain: Gemma 4 sizes, Gemma 3 4B and 12B, Qwen 3.5 4B and 9B, Llama 3.2 3B, Ministral 3 8B on Ollama. Each Ollama tag and Hugging Face file was checked to exist. The defaults:
+- `ModelCatalog.options(for:runner:)` lists the catalog models per role, default first. Brain: Gemma 4 sizes, Gemma 3 4B and 12B, Qwen 3.5 4B and 9B, Llama 3.2 3B, Ministral 3 8B on Ollama, Inkling 2 Mini, Qwen 3.8 27B, and Qwen 3.8 Flash Next on llama.cpp. `ModelCatalog.leadingIDs` puts the big ones first on Macs with 64 or 128 GB; the default does not change. `minimumMemoryGB` and `minimumBuild` stop a download that could not run (`ModelSetup.catalogProblem`). Each Ollama tag and Hugging Face file was checked to exist. The defaults:
 
 | Role | Ollama | llama.cpp |
 | --- | --- | --- |
@@ -261,6 +262,7 @@ Main thread rule: `ConversationEngine`, `LiveTranscriber`, the speakers and `Mod
   - `ToolTests.swift`: phrase rules, key chords, command stripping, tool line parsing, the Brain stream parser, validation, turn plans, clean-up replace (with `FakeClipboard` and `FakeKeyboard`).
   - `DemoTests.swift`: demo items, the plans their lines run, answers to Beluga's question going to the Brain, the other-gender demo voice, timer removal.
   - `LookupTests.swift`: recall phrases, history search with neighbours, find/read tool lines, blobs and slices.
+  - `HuggingFaceCacheTests.swift`: cache folder, cached files, download request and states, build number.
   - `HotKeyTests.swift`: hotkey display string, modifier encoding, validity, persistence, "already in use".
   - `BuiltInModelTests.swift`: built-ins always listed, labels, Kokoro and Mac voice names, voice options per provider, speed, speech body, whisper.cpp arguments and output, llama.cpp version check.
   - `TestHelpers.swift`: `FakeRunner`, `makeTestDefaults()`, `ModelSetup.forTesting()`, `VoiceAssistantModel.forTesting()`. Always use them in tests.

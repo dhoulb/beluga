@@ -9,7 +9,7 @@ final class ModelCatalogTests: XCTestCase {
             for role in [ModelRole.brain] {
                 let options = ModelCatalog.options(for: role, runner: runner)
                 XCTAssertEqual(ModelCatalog.recommended(for: role, runner: runner), options.first)
-                let choices = ModelCatalog.choices(for: role, runner: runner, installed: [])
+                let choices = ModelCatalog.choices(for: role, runner: runner, installed: [], memoryGB: 128)
                 for option in options {
                     let entry = choices.first { $0.catalog == option }
                     XCTAssertNotNil(entry, "\(option.id) for \(role) on \(runner)")
@@ -37,7 +37,7 @@ final class ModelCatalogTests: XCTestCase {
         let installed = [RunnerModel(id: "gemma4:latest", capabilities: [.chat, .transcription]),
                          RunnerModel(id: "qwen4:latest", capabilities: chat),
                          RunnerModel(id: "phonon:latest", capabilities: [.speech])]
-        let brain = ModelCatalog.choices(for: .brain, runner: .ollama, installed: installed)
+        let brain = ModelCatalog.choices(for: .brain, runner: .ollama, installed: installed, memoryGB: 48)
         let catalogIDs = ModelCatalog.options(for: .brain, runner: .ollama).map(\.id)
         XCTAssertEqual(brain.map(\.id), ["gemma4:latest"] + catalogIDs.dropFirst() + ["qwen4:latest"])
         XCTAssertTrue(brain[0].isInstalled)
@@ -60,6 +60,30 @@ final class ModelCatalogTests: XCTestCase {
         let brain = ModelCatalog.choices(for: .brain, runner: .llamaCpp, installed: installed)
         XCTAssertEqual(brain.filter { $0.label.contains("E4B") }.count, 1)
         XCTAssertEqual(CatalogModel.baseName("gemma-4-E4B-it-Q4_0"), "gemma-4-e4b-it")
+    }
+
+    func testBigModelsLeadOnMacsWithEnoughMemory() {
+        func brain(_ memoryGB: Int, _ runner: RunnerKind = .llamaCpp) -> [ModelChoice] {
+            ModelCatalog.choices(for: .brain, runner: runner, installed: [], memoryGB: memoryGB)
+        }
+        XCTAssertEqual(brain(48).first?.id, "gemma-4-E4B-it")
+        XCTAssertEqual(brain(64).prefix(3).map(\.id), ["Inkling-2-Mini", "Qwen3.8-27B", "gemma-4-E4B-it"])
+        XCTAssertEqual(brain(128).prefix(3).map(\.id), ["Qwen3.8-Flash-Next", "Inkling-2-Mini", "Qwen3.8-27B"])
+        XCTAssertEqual(brain(64, .ollama).prefix(2).map(\.id), ["inkling-2-mini", "qwen3.8:27b"])
+        XCTAssertEqual(brain(48).count, brain(128).count, "Every model stays listed")
+        XCTAssertTrue(brain(48).first { $0.id == "Qwen3.8-Flash-Next" }!.label.hasSuffix(" · needs 128 GB of memory"))
+        XCTAssertFalse(brain(48).first { $0.id == "Inkling-2-Mini" }!.label.contains("needs"))
+        // The default is the fast model, whatever leads the list.
+        XCTAssertEqual(ModelCatalog.defaultChoiceID(for: .brain, runner: .llamaCpp), "gemma-4-E4B-it")
+    }
+
+    func testCatalogProblems() throws {
+        let options = ModelCatalog.options(for: .brain, runner: .llamaCpp)
+        let inkling = try XCTUnwrap(options.first { $0.id == "Inkling-2-Mini" })
+        XCTAssertNil(ModelSetup.catalogProblem(inkling, memoryGB: 48, llamaCppBuild: 12_977))
+        XCTAssertNil(ModelSetup.catalogProblem(inkling, memoryGB: 48, llamaCppBuild: nil))
+        XCTAssertTrue(ModelSetup.catalogProblem(inkling, memoryGB: 48, llamaCppBuild: 12_359)!.contains("newer llama.cpp"))
+        XCTAssertTrue(ModelSetup.catalogProblem(inkling, memoryGB: 16, llamaCppBuild: 12_977)!.contains("32 GB"))
     }
 
     func testCatalogMatching() {
@@ -93,6 +117,10 @@ final class ModelSetupTests: XCTestCase {
         XCTAssertNil(ModelSetup.resolve(selection: "gemma3:1b", role: .brain, installed: installed))
         XCTAssertNil(ModelSetup.resolve(selection: ModelCatalog.macID, role: .voice, installed: installed))
         XCTAssertNil(ModelSetup.resolve(selection: ModelCatalog.noneID, role: .brain, installed: installed))
+        // The default Brain, found in the Hugging Face cache under its long name.
+        let cached = [RunnerModel(id: "ggml-org/gemma-4-E4B-it-GGUF:Q4_0", capabilities: [.chat])]
+        XCTAssertEqual(ModelSetup.resolve(selection: "gemma-4-E4B-it", role: .brain, installed: cached), cached[0].id)
+        XCTAssertNil(ModelSetup.resolve(selection: "gemma-4-E2B-it", role: .brain, installed: cached))
         // A speech model cannot be the Brain.
         XCTAssertNil(ModelSetup.resolve(selection: "phonon:latest", role: .brain, installed: installed))
     }

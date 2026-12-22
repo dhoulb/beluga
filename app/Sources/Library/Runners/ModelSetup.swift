@@ -96,6 +96,8 @@ public final class ModelSetup: ObservableObject {
     @Published public private(set) var isWhisperCppInstalled = false
     /// True when the llama.cpp found is new enough for Kokoro.
     @Published public private(set) var llamaCppSupportsKokoro = true
+    /// The build of the llama.cpp found, nil if unknown.
+    @Published public private(set) var llamaCppBuild: Int?
     @Published public private(set) var installedRunners: Set<RunnerKind> = []
     @Published public private(set) var installedModels: [RunnerModel] = []
     /// Downloads and installs in progress, by model id or `runnerTransferKey`.
@@ -107,7 +109,7 @@ public final class ModelSetup: ObservableObject {
 
     public init(defaults: UserDefaults = .standard, runners: [ModelRunner]? = nil) {
         self.defaults = defaults
-        let list = runners ?? [LlamaCppRunner(), OllamaRunner()]
+        let list = runners ?? [LlamaCppRunner(defaults: defaults), OllamaRunner()]
         self.runners = Dictionary(uniqueKeysWithValues: list.map { ($0.kind, $0) })
         let found = Set(list.filter { $0.isInstalled() }.map(\.kind))
         installedRunners = found
@@ -230,6 +232,7 @@ public final class ModelSetup: ObservableObject {
         builtInInstalled = Set(BuiltInModels.all.filter { $0.isInstalled() }.map(\.id))
         isWhisperCppInstalled = WhisperCpp.isInstalled
         llamaCppSupportsKokoro = (runners[.llamaCpp] as? LlamaCppRunner)?.supportsKokoro() ?? true
+        llamaCppBuild = (runners[.llamaCpp] as? LlamaCppRunner)?.build()
     }
 
     /// Why a built-in model cannot run yet, or nil.
@@ -245,6 +248,26 @@ public final class ModelSetup: ObservableObject {
             return llamaCppSupportsKokoro ? nil
                 : "Kokoro needs llama.cpp 1.1.1 or newer. Update it with Homebrew: brew upgrade llama.cpp"
         }
+    }
+
+    /// Why a catalog model cannot run on this Mac, or nil.
+    public func catalogProblem(_ model: CatalogModel) -> String? {
+        Self.catalogProblem(model, memoryGB: ModelCatalog.macMemoryGB, llamaCppBuild: llamaCppBuild)
+    }
+
+    static func catalogProblem(_ model: CatalogModel, memoryGB: Int, llamaCppBuild: Int?) -> String? {
+        if memoryGB < model.minimumMemoryGB {
+            return "\(model.displayName) needs a Mac with \(model.minimumMemoryGB) GB of memory. This one has \(memoryGB) GB."
+        }
+        if model.runner == .llamaCpp, let llamaCppBuild, llamaCppBuild < model.minimumBuild {
+            return "\(model.displayName) needs a newer llama.cpp. Update it with Homebrew: brew upgrade llama.cpp"
+        }
+        return nil
+    }
+
+    /// True for a model in the Hugging Face folder that other apps share.
+    public func isShared(_ choice: ModelChoice) -> Bool {
+        runnerKind == .llamaCpp && choice.isInstalled && choice.id.contains("/")
     }
 
     // MARK: Readiness
@@ -267,7 +290,11 @@ public final class ModelSetup: ObservableObject {
         if !selection.contains(":"), let tagged = suitable.first(where: { $0.id == selection + ":latest" }) {
             return tagged.id
         }
-        return nil
+        // The same model under another name: "gemma-4-E4B-it" is
+        // "ggml-org/gemma-4-E4B-it-GGUF:Q4_0" in the Hugging Face cache.
+        let catalog = RunnerKind.allCases.flatMap { ModelCatalog.options(for: role, runner: $0) }
+        guard let model = catalog.first(where: { $0.matches(selection) }) else { return nil }
+        return suitable.first { model.matches($0.id) }?.id
     }
 
     // MARK: Actions
@@ -345,7 +372,7 @@ public final class ModelSetup: ObservableObject {
                     DispatchQueue.main.async { self.transfers[model.id] = update }
                 }
                 // llama.cpp's router only lists new folders after a restart.
-                if model.engine == .kokoro { self.runners[.llamaCpp]?.shutdown() }
+                if model.engine == .kokoro { (self.runners[.llamaCpp] as? LlamaCppRunner)?.stopServer() }
                 await MainActor.run {
                     self.transfers[model.id] = nil
                     self.refreshBuiltIns()
@@ -373,7 +400,7 @@ public final class ModelSetup: ObservableObject {
     public func delete(_ choice: ModelChoice) {
         if let model = choice.builtIn {
             guard canDelete(choice), transfers[model.id] == nil else { return }
-            if model.engine == .kokoro { runners[.llamaCpp]?.shutdown() }
+            if model.engine == .kokoro { (runners[.llamaCpp] as? LlamaCppRunner)?.stopServer() }
             do {
                 try BuiltInStore.delete(model)
                 problem = nil

@@ -285,7 +285,8 @@ public enum WhisperCpp {
 // MARK: - Download and delete
 
 public enum BuiltInStore {
-    /// Downloads a built-in model's files into its folder.
+    /// Downloads a built-in model's files into its folder. A file that is
+    /// already in the Hugging Face cache is linked, not downloaded again.
     public static func download(_ model: BuiltInModel, progress: @escaping (TransferProgress) -> Void) async throws {
         let fileManager = FileManager.default
         let folder = model.folder
@@ -294,6 +295,10 @@ public enum BuiltInStore {
         try fileManager.createDirectory(at: partial, withIntermediateDirectories: true)
         let count = Double(model.files.count)
         for (index, file) in model.files.enumerated() {
+            if let cached = HuggingFaceCache.file(file, repo: model.huggingFaceRepo) {
+                try fileManager.createSymbolicLink(at: partial.appendingPathComponent(file), withDestinationURL: cached)
+                continue
+            }
             let status = "Downloading \(index + 1) of \(model.files.count)"
             let downloaded = try await FileDownloader.download(model.downloadURL(for: file)) { fraction in
                 progress(TransferProgress(fraction: (Double(index) + (fraction ?? 0)) / count, status: status))

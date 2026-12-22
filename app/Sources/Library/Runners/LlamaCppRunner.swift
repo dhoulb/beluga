@@ -5,16 +5,20 @@ import Foundation
 /// Runs `llama-server` in router mode. Beluga starts and owns the server
 /// (on a free local port) and keeps models in
 /// `~/Library/Application Support/Beluga/models/<model id>/`. Router mode
-/// also lists models in the shared Hugging Face cache.
+/// also lists models in the shared Hugging Face cache, where new models go.
 public final class LlamaCppRunner: ModelRunner {
     public let kind = RunnerKind.llamaCpp
     public private(set) var client: OpenAICompatibleClient
     private let fileManager: FileManager
     private var process: Process?
     private let lock = NSLock()
+    private let defaults: UserDefaults
+    /// Downloads in progress, by catalog id.
+    private var downloads: [String: LlamaCppDownload] = [:]
 
-    public init(fileManager: FileManager = .default) {
+    public init(fileManager: FileManager = .default, defaults: UserDefaults = .standard) {
         self.fileManager = fileManager
+        self.defaults = defaults
         client = OpenAICompatibleClient(baseURL: URL(string: "http://127.0.0.1:1")!, runnerName: "llama.cpp")
     }
 
@@ -82,6 +86,22 @@ public final class LlamaCppRunner: ModelRunner {
         return numbers.count == 3 ? numbers : nil
     }
 
+    /// The build number in "version: 1.1.1 (build 12977, commit …)" or the
+    /// older "version: 7123 (abc123)". nil for other formats.
+    public static func parseBuild(_ output: String) -> Int? {
+        for pattern in [#"\(build \d+"#, #"version: \d+ \("#] {
+            if let range = output.range(of: pattern, options: .regularExpression) {
+                return Int(output[range].filter(\.isNumber))
+            }
+        }
+        return nil
+    }
+
+    /// The build of the llama.cpp in use, nil if unknown.
+    public func build() -> Int? {
+        serverBinary().flatMap { Self.parseBuild(versionOutput(of: $0)) }
+    }
+
     /// Kokoro arrived in llama.cpp 1.1.1. An unknown version format is
     /// assumed to be new enough.
     public static func supportsKokoro(versionOutput: String) -> Bool {
@@ -114,7 +134,7 @@ public final class LlamaCppRunner: ModelRunner {
         if let process, process.isRunning, await isHealthy() { return }
         guard let binary = serverBinary() else { throw RunnerError.notInstalled(runner: "llama.cpp") }
         try fileManager.createDirectory(at: Self.modelsDirectory, withIntermediateDirectories: true)
-        Self.stopLeftoverServer()
+        Self.stopLeftoverServers()
 
         let port = Self.freePort() ?? 18_931
         let newProcess = Process()
@@ -123,7 +143,10 @@ public final class LlamaCppRunner: ModelRunner {
             "--models-dir", Self.modelsDirectory.path,
             "--host", "127.0.0.1",
             "--port", String(port),
-            "--models-max", "3"
+            "--models-max", "3",
+            // Without this, loading a model from the Hugging Face cache asks
+            // Hugging Face for a newer version first, and downloads it.
+            "--offline"
         ]
         newProcess.standardOutput = FileHandle.nullDevice
         newProcess.standardError = FileHandle.nullDevice
@@ -143,7 +166,7 @@ public final class LlamaCppRunner: ModelRunner {
             if !newProcess.isRunning { break }
             if await isHealthy() { return }
         }
-        shutdown()
+        stopServer()
         throw RunnerError.failedToStart(runner: "llama.cpp", detail: "The llama.cpp server stopped while starting.")
     }
 
@@ -155,7 +178,9 @@ public final class LlamaCppRunner: ModelRunner {
         return http.statusCode == 200
     }
 
-    public func shutdown() {
+    /// Stops the server only. The next use starts it again, and it then lists
+    /// new models.
+    func stopServer() {
         let running: Process? = lock.withLock {
             let current = process
             process = nil
@@ -165,6 +190,13 @@ public final class LlamaCppRunner: ModelRunner {
             running.terminate()
         }
         try? FileManager.default.removeItem(at: Self.pidFile)
+    }
+
+    /// Stops the server and any downloads. A stopped download carries on
+    /// from the same place when it is asked for again.
+    public func shutdown() {
+        stopServer()
+        lock.withLock { Array(downloads.values) }.forEach { $0.stop() }
     }
 
     // MARK: Leftover servers
@@ -185,8 +217,17 @@ public final class LlamaCppRunner: ModelRunner {
         return commandLine.contains("llama-server") && commandLine.contains("--models-dir \(modelsDirectory)")
     }
 
-    /// Stops the llama-server named in the pid file, if it is still Beluga's.
-    static func stopLeftoverServer() {
+    /// Stops the servers and downloaders a crashed Beluga left behind.
+    static func stopLeftoverServers() {
+        stopLeftoverServer(pidFile: pidFile, modelsDirectory: modelsDirectory)
+        let files = (try? FileManager.default.contentsOfDirectory(at: LlamaCppDownload.folder, includingPropertiesForKeys: nil)) ?? []
+        for file in files where file.pathExtension == "pid" {
+            stopLeftoverServer(pidFile: file, modelsDirectory: LlamaCppDownload.folder)
+        }
+    }
+
+    /// Stops the llama-server named in a pid file, if it is still Beluga's.
+    static func stopLeftoverServer(pidFile: URL, modelsDirectory: URL) {
         guard let text = try? String(contentsOf: pidFile, encoding: .utf8),
               let pid = Int32(text.trimmingCharacters(in: .whitespacesAndNewlines)), pid > 0 else { return }
         let ps = Process()
@@ -238,13 +279,17 @@ public final class LlamaCppRunner: ModelRunner {
         }
     }
 
-    /// Reads model ids from `GET /v1/models`.
+    /// Reads model ids from `GET /v1/models`. Leaves out models that are not
+    /// fully downloaded.
     public static func parseModels(from data: Data) throws -> [String] {
         guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               let list = object["data"] as? [[String: Any]] else {
             throw RunnerError.malformedResponse("Bad model list from llama.cpp.")
         }
-        return list.compactMap { $0["id"] as? String }
+        return list.compactMap { entry in
+            let status = (entry["status"] as? [String: Any])?["value"] as? String
+            return status == "downloading" || status == "incomplete" ? nil : entry["id"] as? String
+        }
     }
 
     private func folderSize(_ folder: URL) -> Int64 {
@@ -256,9 +301,16 @@ public final class LlamaCppRunner: ModelRunner {
         return total
     }
 
-    /// Beluga only deletes models in its own folder, not ones in the shared
-    /// Hugging Face cache that other apps may use.
+    /// The models Beluga itself downloaded into the Hugging Face cache.
+    private var cacheDownloads: [String] {
+        get { defaults.stringArray(forKey: "llamaCpp.cacheDownloads") ?? [] }
+        set { defaults.set(newValue, forKey: "llamaCpp.cacheDownloads") }
+    }
+
+    /// Beluga deletes only models it downloaded: in its own folder, or in the
+    /// shared Hugging Face cache. Models other apps put there stay.
     public func canDelete(modelID: String) -> Bool {
+        if cacheDownloads.contains(modelID) { return true }
         guard !modelID.contains("/"), !modelID.hasPrefix(".") else { return false }
         return fileManager.fileExists(atPath: Self.modelsDirectory.appendingPathComponent(modelID).path)
     }
@@ -277,14 +329,60 @@ public final class LlamaCppRunner: ModelRunner {
             request.timeoutInterval = 10
             _ = try? await URLSession.shared.data(for: request)
         }
-        try fileManager.removeItem(at: Self.modelsDirectory.appendingPathComponent(modelID))
-        shutdown()
+        if cacheDownloads.contains(modelID) {
+            try await deleteFromCache(modelID)
+            cacheDownloads.removeAll { $0 == modelID }
+        } else {
+            try fileManager.removeItem(at: Self.modelsDirectory.appendingPathComponent(modelID))
+        }
+        stopServer()
         try await ensureRunning()
     }
 
-    /// Downloads the model's files from Hugging Face into `models/<id>/`,
-    /// then restarts the server so router mode sees the new model.
+    /// llama.cpp removes the files, and keeps any that another size of the
+    /// same model still uses.
+    private func deleteFromCache(_ modelID: String) async throws {
+        try await ensureRunning()
+        var parts = URLComponents(url: client.baseURL.appendingPathComponent("models"), resolvingAgainstBaseURL: false)!
+        parts.queryItems = [URLQueryItem(name: "model", value: modelID)]
+        var request = URLRequest(url: parts.url!)
+        request.httpMethod = "DELETE"
+        request.timeoutInterval = 30
+        // A model that was in use takes a moment to unload.
+        var message = "llama.cpp could not delete the model."
+        for _ in 0..<10 {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            if (response as? HTTPURLResponse)?.statusCode == 200 { return }
+            message = OpenAICompatibleClient.errorMessage(in: data) ?? message
+            try await Task.sleep(nanoseconds: 1_000_000_000)
+        }
+        throw RunnerError.deleteFailed(message)
+    }
+
+    /// Downloads the model into the Hugging Face cache, where other apps can
+    /// use it too, then restarts the server so router mode sees it. An older
+    /// llama.cpp cannot do that: the files then go in `models/<id>/`.
     public func download(_ model: CatalogModel, progress: @escaping (TransferProgress) -> Void) async throws {
+        guard let binary = serverBinary() else { throw RunnerError.notInstalled(runner: "llama.cpp") }
+        let download = try LlamaCppDownload(model: model, binary: binary)
+        lock.withLock { downloads[model.id] = download }
+        defer { lock.withLock { downloads[model.id] = nil } }
+        do {
+            let id = try await download.run(progress: progress)
+            if !cacheDownloads.contains(id) { cacheDownloads.append(id) }
+        } catch is LlamaCppDownload.Unsupported {
+            guard !model.files.isEmpty else {
+                throw RunnerError.downloadFailed("\(model.displayName) needs a newer llama.cpp. Update it with Homebrew: brew upgrade llama.cpp")
+            }
+            try await downloadToOwnFolder(model, progress: progress)
+        }
+        progress(TransferProgress(fraction: 1, status: "success"))
+        stopServer()
+        try await ensureRunning()
+    }
+
+    /// Downloads the model's files from Hugging Face into `models/<id>/`.
+    private func downloadToOwnFolder(_ model: CatalogModel, progress: @escaping (TransferProgress) -> Void) async throws {
         let folder = Self.modelsDirectory.appendingPathComponent(model.id, isDirectory: true)
         let partial = Self.modelsDirectory.appendingPathComponent(".\(model.id).partial", isDirectory: true)
         try? fileManager.removeItem(at: partial)
@@ -301,9 +399,6 @@ public final class LlamaCppRunner: ModelRunner {
         }
         try? fileManager.removeItem(at: folder)
         try fileManager.moveItem(at: partial, to: folder)
-        progress(TransferProgress(fraction: 1, status: "success"))
-        shutdown()
-        try await ensureRunning()
     }
 }
 

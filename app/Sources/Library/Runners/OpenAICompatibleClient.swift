@@ -18,6 +18,8 @@ public enum RunnerError: LocalizedError, Equatable {
     case noBrainModel
     /// A download or install failed.
     case downloadFailed(String)
+    /// A model could not be deleted.
+    case deleteFailed(String)
 
     public var errorDescription: String? {
         switch self {
@@ -35,6 +37,8 @@ public enum RunnerError: LocalizedError, Equatable {
             return "No brain model is installed. Open Models to download one."
         case .downloadFailed(let detail):
             return "The download failed. \(detail)"
+        case .deleteFailed(let detail):
+            return "The model was not deleted. \(detail)"
         }
     }
 }

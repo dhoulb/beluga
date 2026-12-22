@@ -31,14 +31,31 @@ public struct CatalogModel: Equatable, Identifiable {
     /// `models/<id>/`. An `mmproj-…` file adds audio and image input.
     public let huggingFaceRepo: String?
     public let files: [String]
+    /// llama.cpp only: which of the repo's sizes to use ("Q4_0").
+    public let quant: String?
+    /// The least memory a Mac needs to run it, in GB. 0 for the small models.
+    public let minimumMemoryGB: Int
+    /// The first llama.cpp build that can run it. 0 if any can.
+    public let minimumBuild: Int
 
-    public init(id: String, displayName: String, runner: RunnerKind, approximateSize: Int64, huggingFaceRepo: String? = nil, files: [String] = []) {
+    public init(id: String, displayName: String, runner: RunnerKind, approximateSize: Int64, huggingFaceRepo: String? = nil, files: [String] = [],
+                quant: String? = nil, minimumMemoryGB: Int = 0, minimumBuild: Int = 0) {
         self.id = id
         self.displayName = displayName
         self.runner = runner
         self.approximateSize = approximateSize
         self.huggingFaceRepo = huggingFaceRepo
         self.files = files
+        self.quant = quant
+        self.minimumMemoryGB = minimumMemoryGB
+        self.minimumBuild = minimumBuild
+    }
+
+    /// The name llama.cpp gives it in the Hugging Face cache:
+    /// "ggml-org/gemma-4-E4B-it-GGUF:Q4_0".
+    public var cacheName: String? {
+        guard let huggingFaceRepo, let quant else { return nil }
+        return "\(huggingFaceRepo):\(quant)"
     }
 
     /// True if an installed model id is this model. Ollama adds `:latest`
@@ -116,9 +133,26 @@ public enum ModelCatalog {
     /// selections resolve to nothing).
     public static let noneID = "none"
 
-    /// The models Beluga offers to download for a role, best first. The
-    /// first one is the default. Kept short on purpose: small, well-known
-    /// models that run well on a Mac.
+    /// This Mac's memory in GB.
+    public static let macMemoryGB = Int(ProcessInfo.processInfo.physicalMemory / 1_073_741_824)
+
+    /// The big Brain models that lead the list on a Mac with a lot of
+    /// memory, best first (Dave, 2026-12-22). The default stays Gemma 4 E4B:
+    /// it answers fastest.
+    static func leadingIDs(memoryGB: Int) -> [String] {
+        let big = ["Inkling-2-Mini", "inkling-2-mini", "Qwen3.8-27B", "qwen3.8:27b"]
+        if memoryGB >= 128 { return ["Qwen3.8-Flash-Next"] + big }
+        return memoryGB >= 64 ? big : []
+    }
+
+    /// `options` in the order the picker shows them on this Mac.
+    static func ordered(_ options: [CatalogModel], memoryGB: Int) -> [CatalogModel] {
+        let leading = leadingIDs(memoryGB: memoryGB)
+        return leading.compactMap { id in options.first { $0.id == id } } + options.filter { !leading.contains($0.id) }
+    }
+
+    /// The models Beluga offers to download for a role. The first one is the
+    /// default. Kept short on purpose: well-known models that run well on a Mac.
     public static func options(for role: ModelRole, runner: RunnerKind) -> [CatalogModel] {
         switch (role, runner) {
         case (.brain, .ollama):
@@ -131,18 +165,27 @@ public enum ModelCatalog {
                 ollama("qwen3.5:4b", "Qwen 3.5 4B", 3_320_000_000),
                 ollama("qwen3.5:9b", "Qwen 3.5 9B", 6_550_000_000),
                 ollama("llama3.2:3b", "Llama 3.2 3B", 2_020_000_000),
-                ollama("ministral-3:8b", "Ministral 3 8B", 6_020_000_000)
+                ollama("ministral-3:8b", "Ministral 3 8B", 6_020_000_000),
+                ollama("inkling-2-mini", "Inkling 2 Mini", 20_000_000_000, memoryGB: 32),
+                ollama("qwen3.8:27b", "Qwen 3.8 27B", 18_000_000_000, memoryGB: 32)
             ]
         case (.brain, .llamaCpp):
             return [
                 gemma4E4B,
                 gemma4E2B,
-                gguf("gemma-4-12B-it", "Gemma 4 12B", 7_220_000_000, "ggml-org/gemma-4-12B-it-GGUF", ["gemma-4-12B-it-Q4_0.gguf"]),
+                gguf("gemma-4-12B-it", "Gemma 4 12B", 7_220_000_000, "ggml-org/gemma-4-12B-it-GGUF", ["gemma-4-12B-it-Q4_0.gguf"], quant: "Q4_0"),
                 gguf("gemma-3-4b-it", "Gemma 3 4B", 2_490_000_000, "ggml-org/gemma-3-4b-it-GGUF", ["gemma-3-4b-it-Q4_K_M.gguf"]),
                 gguf("gemma-3-12b-it", "Gemma 3 12B", 7_300_000_000, "ggml-org/gemma-3-12b-it-GGUF", ["gemma-3-12b-it-Q4_K_M.gguf"]),
                 gguf("Qwen3.5-4B", "Qwen 3.5 4B", 2_740_000_000, "unsloth/Qwen3.5-4B-GGUF", ["Qwen3.5-4B-Q4_K_M.gguf"]),
                 gguf("Qwen3.5-9B", "Qwen 3.5 9B", 5_680_000_000, "unsloth/Qwen3.5-9B-GGUF", ["Qwen3.5-9B-Q4_K_M.gguf"]),
-                gguf("Llama-3.2-3B-Instruct", "Llama 3.2 3B", 2_020_000_000, "unsloth/Llama-3.2-3B-Instruct-GGUF", ["Llama-3.2-3B-Instruct-Q4_K_M.gguf"])
+                gguf("Llama-3.2-3B-Instruct", "Llama 3.2 3B", 2_020_000_000, "unsloth/Llama-3.2-3B-Instruct-GGUF", ["Llama-3.2-3B-Instruct-Q4_K_M.gguf"]),
+                gguf("Inkling-2-Mini", "Inkling 2 Mini", 17_600_000_000, "ggml-org/Inkling-2-Mini-GGUF", ["Inkling-2-Mini-IQ4_NL.gguf"],
+                     quant: "IQ4_NL", memoryGB: 32, build: 12_600),
+                gguf("Qwen3.8-27B", "Qwen 3.8 27B", 17_440_000_000, "bartowski/Qwen3.8-27B-GGUF", ["Qwen3.8-27B-Q4_K_M.gguf"],
+                     memoryGB: 32, build: 10_896),
+                // Split into parts, so only llama.cpp's own downloader can fetch it.
+                gguf("Qwen3.8-Flash-Next", "Qwen 3.8 Flash Next", 93_700_000_000, "unsloth/Qwen3.8-Flash-Next-GGUF", [],
+                     quant: "UD-IQ4_XS", memoryGB: 128, build: 10_665)
             ]
         case (.listening, _):
             return []
@@ -162,19 +205,21 @@ public enum ModelCatalog {
     /// Gemma 4 with its `mmproj` file, which adds audio input.
     private static let gemma4E4B = gguf(
         "gemma-4-E4B-it", "Gemma 4 E4B", 5_150_000_000, "ggml-org/gemma-4-E4B-it-GGUF",
-        ["gemma-4-E4B-it-Q4_0.gguf", "mmproj-gemma-4-E4B-it-Q8_0.gguf"]
+        ["gemma-4-E4B-it-Q4_0.gguf", "mmproj-gemma-4-E4B-it-Q8_0.gguf"], quant: "Q4_0"
     )
     private static let gemma4E2B = gguf(
         "gemma-4-E2B-it", "Gemma 4 E2B", 3_400_000_000, "ggml-org/gemma-4-E2B-it-GGUF",
-        ["gemma-4-E2B-it-Q4_0.gguf", "mmproj-gemma-4-E2B-it-Q8_0.gguf"]
+        ["gemma-4-E2B-it-Q4_0.gguf", "mmproj-gemma-4-E2B-it-Q8_0.gguf"], quant: "Q4_0"
     )
 
-    private static func ollama(_ id: String, _ name: String, _ size: Int64) -> CatalogModel {
-        CatalogModel(id: id, displayName: name, runner: .ollama, approximateSize: size)
+    private static func ollama(_ id: String, _ name: String, _ size: Int64, memoryGB: Int = 0) -> CatalogModel {
+        CatalogModel(id: id, displayName: name, runner: .ollama, approximateSize: size, minimumMemoryGB: memoryGB)
     }
 
-    private static func gguf(_ id: String, _ name: String, _ size: Int64, _ repo: String, _ files: [String]) -> CatalogModel {
-        CatalogModel(id: id, displayName: name, runner: .llamaCpp, approximateSize: size, huggingFaceRepo: repo, files: files)
+    private static func gguf(_ id: String, _ name: String, _ size: Int64, _ repo: String, _ files: [String],
+                             quant: String = "Q4_K_M", memoryGB: Int = 0, build: Int = 0) -> CatalogModel {
+        CatalogModel(id: id, displayName: name, runner: .llamaCpp, approximateSize: size, huggingFaceRepo: repo, files: files,
+                     quant: quant, minimumMemoryGB: memoryGB, minimumBuild: build)
     }
 
     /// The default selection for a role.
@@ -194,7 +239,7 @@ public enum ModelCatalog {
     /// catalog models (always listed, downloaded or not), then every other
     /// installed model that can do the job. `builtInInstalled` holds the ids
     /// of downloaded built-in models.
-    public static func choices(for role: ModelRole, runner: RunnerKind, installed: [RunnerModel], builtInInstalled: Set<String> = [], whisperCppInstalled: Bool = true) -> [ModelChoice] {
+    public static func choices(for role: ModelRole, runner: RunnerKind, installed: [RunnerModel], builtInInstalled: Set<String> = [], whisperCppInstalled: Bool = true, memoryGB: Int = macMemoryGB) -> [ModelChoice] {
         var result: [ModelChoice] = []
         switch role {
         case .listening:
@@ -230,13 +275,14 @@ public enum ModelCatalog {
             }
         }
         var listedIDs = Set<String>()
-        for option in options(for: role, runner: runner) {
+        for option in ordered(options(for: role, runner: runner), memoryGB: memoryGB) {
             let matches = suitable.filter { option.matches($0.id) }
             listedIDs.formUnion(matches.map(\.id))
             let match = matches.first
             result.append(ModelChoice(
                 id: match?.id ?? option.id,
-                label: label(option.displayName, installed: match != nil, size: option.approximateSize),
+                label: label(option.displayName, installed: match != nil, size: option.approximateSize)
+                    + (memoryGB < option.minimumMemoryGB ? " · needs \(option.minimumMemoryGB) GB of memory" : ""),
                 isInstalled: match != nil,
                 catalog: option
             ))
