@@ -493,6 +493,19 @@ extension ToolRunnerTests {
         XCTAssertEqual(feedReply(#"{"wait":"👀"}"#), [.wait("👀")])
     }
 
+    func testInklingGrammarAllowsItsHeader() {
+        func root(_ grammar: String, _ model: String) -> String {
+            let body = OpenAICompatibleClient.chatBody(model: model, messages: [], system: nil, stream: true, jsonSchema: nil, temperature: nil, maxTokens: nil, grammar: grammar)
+            return String((body["grammar"] as! String).prefix { $0 != "\n" })
+        }
+        let inkling = "ggml-org/Inkling-2-Mini-GGUF:IQ4_NL"
+        XCTAssertEqual(root(ToolPrompts.grammar, inkling), #"root ::= "<|message_model|><|content_text|>" ( wait | answer )"#)
+        XCTAssertEqual(root(ToolPrompts.answerGrammar, inkling), #"root ::= "<|message_model|><|content_text|>" ( answer )"#)
+        XCTAssertEqual(root(ToolPrompts.grammar, "gemma-4-E4B-it"), "root ::= wait | answer")
+        XCTAssertEqual(OpenAICompatibleClient.grammar(ToolPrompts.grammar, for: inkling).split(separator: "\n").dropFirst(),
+                       ToolPrompts.grammar.split(separator: "\n").dropFirst(), "Only the first rule changes")
+    }
+
     func testGrammarIsEscapedGBNF() {
         let grammar = ToolPrompts.grammar
         XCTAssertTrue(grammar.contains(#"wait ::= "{\"wait\":" sp string "}""#))

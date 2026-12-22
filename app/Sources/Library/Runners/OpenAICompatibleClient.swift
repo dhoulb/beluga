@@ -209,13 +209,24 @@ public final class OpenAICompatibleClient {
             ] as [String: Any]
         }
         // A GBNF grammar (llama.cpp only): the reply cannot break its syntax.
-        if let grammar { body["grammar"] = grammar }
+        if let grammar { body["grammar"] = Self.grammar(grammar, for: model) }
         if let temperature { body["temperature"] = temperature }
         if let maxTokens { body["max_tokens"] = maxTokens }
         // Thinking models (Gemma 4, Qwen) are slow when they reason first.
         // Both runners read this to turn reasoning off.
         body["reasoning_effort"] = "none"
         return body
+    }
+
+    /// Inkling 2 opens every reply with two header tokens, which llama.cpp
+    /// takes out again. A grammar that does not allow them gives an empty
+    /// reply (checked 2026-12-22: 30 of 30 empty without, 30 of 30 right with).
+    static func grammar(_ grammar: String, for model: String) -> String {
+        let root = "root ::= "
+        guard model.lowercased().contains("inkling-2"), grammar.hasPrefix(root) else { return grammar }
+        let lines = grammar.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false)
+        let header = #""<|message_model|><|content_text|>""#
+        return (["\(root)\(header) ( \(lines[0].dropFirst(root.count)) )"] + lines.dropFirst().map(String.init)).joined(separator: "\n")
     }
 
     private func makeJSONRequest(path: String, body: [String: Any], timeout: TimeInterval) throws -> URLRequest {

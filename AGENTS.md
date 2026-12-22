@@ -199,7 +199,7 @@ Notes:
 - Voice section: Model (the Voice role choice), Voice (`ModelSetup.voiceOptions`, saved per provider as `voiceName.<choice id>`), Speed (`voice.speed`, 0.75…3 in steps of 0.25; the Mac voice tops out at 2×, its fastest rate) and Play sample. `ModelStack` carries a `ListeningEngine` (mac, runner, builtIn) and a `VoiceEngine` (mac voice, or a model with client, model, voice) plus speed.
 - Runner choice: llama.cpp is the default. Until the user picks a runner (the `runner` key is unset), `pickReadyRunnerIfUnchosen()` runs at launch and picks Ollama when it already has a Brain model and llama.cpp has none (`RunnerKind.readyKind`). The automatic pick is not saved; a pick in the Models window is.
 - Selections are saved per runner (`model.<runner>.<role>`). `ModelSetup.makeStack()` starts the runner and maps each selection to an installed model (`ModelStack`). The catalog id `gemma4` matches the installed `gemma4:latest`. No Brain → `RunnerError.noBrainModel`.
-- Chat requests send `reasoning_effort: "none"`, so thinking models (Gemma 4, Qwen) answer at once.
+- Chat requests send `reasoning_effort: "none"`, so thinking models (Gemma 4, Qwen) answer at once. Inkling 2 opens each reply with two header tokens, so `OpenAICompatibleClient.grammar(_:for:)` allows them at the start of the grammar; without that every reply is empty. With the grammar it does not think first; without one it does.
 
 ### Conversation
 
