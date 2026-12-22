@@ -125,7 +125,7 @@ Last checked: 2026-12-14. The app builds and all 162 unit tests pass. The Models
 | Play sample | Built | Speaks one line with the chosen provider, voice and speed |
 | Download button with size and progress | Working | Ollama `/api/pull`; llama.cpp GGUF files from Hugging Face. Gemma 3 1B downloaded for real through llama.cpp |
 | Models in the Hugging Face cache are used, not downloaded again | Built | Brain models: listed by llama.cpp and picked for the matching choice. Whisper, Parakeet, Kokoro: Download links the cached file. The server runs `--offline`, so loading one never contacts Hugging Face |
-| llama.cpp downloads go into the Hugging Face cache, shared with other apps | Built | By llama.cpp's own downloader; carries on after a stop. An older llama.cpp downloads to Beluga's folder as before |
+| llama.cpp downloads go into the Hugging Face cache, shared with other apps | Working | By llama.cpp's own downloader. Checked on a Mac 2026-12-22 with a 48 MB model: progress, stop and carry on, chat, delete. An older llama.cpp downloads to Beluga's folder as before |
 | Downloads keep going when the Models window is closed | Working | Run in `ModelSetup`, not the window; quitting Beluga stops them |
 | "(local, downloaded)" label on downloaded models, download size on the others ("· 5.15 GB"); no "(recommended)" labels; each model listed once | Built | Checked with `--snapshot` |
 | Delete button for downloaded models, with a confirmation | Built | Ollama `DELETE /api/delete`; llama.cpp removes Beluga's own `models/<id>/`, or a model Beluga downloaded into the Hugging Face cache (never one another app put there), and restarts the server. Not yet run for real |
