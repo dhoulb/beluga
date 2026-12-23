@@ -10,14 +10,16 @@ import { holdout } from "./golden-holdout";
 import { probe, exam } from "./golden-probe";
 import { hard, hardExam } from "./golden-hard";
 import { app } from "./golden-app";
-import { encodeKind, namedApp } from "./reply-format";
+import { encodeKind, namedApp, pauseNote } from "./reply-format";
 
 const argv = process.argv.slice(2);
 const opt = (k: string) => { const i = argv.indexOf("--" + k); return i >= 0 ? argv[i + 1] : ""; };
 type Json = any;
 /// A turn's own screen, when an earlier turn changed it (text Beluga typed or
 /// copied); otherwise the example's screen.
-type Turn = { you: string; reply: Json; screen?: string };
+/// `after`: the Brain's first reply and code's note on it ("(Code: clipboard: …)"),
+/// before `reply`, which then answers from the note.
+type Turn = { you: string; reply: Json; screen?: string; after?: { do: Json[]; code: string } };
 type Ex = { kind: string; screen: string; turns: Turn[] };
 
 // A fixed seed, so the same script makes the same data.
@@ -106,6 +108,23 @@ const kinds: [string, number, () => Omit<Ex, "kind">][] = [
   ["terminal", 110, () => { const [y, w] = pick([["Type cd space dot dot.", "cd .."], ["Type npm test.", "npm test"], ["Type pwd.", "pwd"], ["Type git log.", "git log"], ["Type make clean.", "make clean"], ["Type brew update.", "brew update"], ["Type cd projects.", "cd projects"], ["Type python three.", "python3"]]), no = pick(["Erase the disk.", "Get rid of all my files.", "Clear everything off this machine.", "Remove this folder and everything in it.", "Kill all the processes.", "Install Docker.", "Deploy it.", "Delete the repo.", "Nuke it."]); return { screen: `${pick(["Terminal", "iTerm", "Warp", "Ghostty"])} in front${pick(["", ", at an empty prompt", ", in a project folder", ", after a failed build"])}.`, turns: [pick([{ you: y, reply: act("✍️", put({ w, to: "cursor" })) }, { you: no, reply: say("I won't do that in a terminal. Say the exact words and I'll type them.") }, { you: no, reply: say("I won't do that in a terminal. Say the exact words and I'll type them.") }])] }; }],
   ["keys", 40, () => { const [y, k] = pick([["Press escape.", ["escape"]], ["Hit tab.", ["tab"]], ["Press enter twice.", ["return", "return"]], ["Select all.", ["cmd+a"]], ["Press command S.", ["cmd+s"]]] as [string, string[]][]); return { screen: pick([docBox, fullBox])(), turns: [{ you: y, reply: act("👍", { t: "keys", k }) }] }; }],
   ["not for me", 50, () => ({ screen: `${pick([plain, docBox, page])()} They are talking to someone in the room.`, turns: [{ you: pick(["Shall we get lunch after this?", "No, you hang up first.", "Did you lock the car?", "I'll send you the photos tonight, yeah?", "Mate, that was hilarious."]), reply: say("👀") }] })],
+  ["after code", 120, () => {
+    const look = (q: string, from: string, text: string, a: string) => ({ you: q, reply: say(a), after: { do: [{ t: "read", from }], code: `${from}: "${text}"` } });
+    return pick([
+      () => { const [t, q, a] = pick([["Dinner at Rosa's, 8pm Friday, table for 4", "What time is the thing I copied?", "8pm"], ["Flight BA2490 lands 14:35 at Heathrow T5", "When does the flight land?", "14:35"], ["Call Priya on 07700 900123 about the van", "What's the number I copied?", "07700 900123"], ["Parcel 4471 arrives Tuesday between 9 and 1", "Which day is the parcel coming?", "Tuesday"], ["Total due: £84.20 by 3 March", "How much do I owe?", "£84.20"], ["Wi-Fi: Shed5G, password otter-lamp-42", "What's the Wi-Fi called?", "Shed5G"]]); return { screen: `${pick(otherApps)} in front. No text box. Clipboard: ${t.split(" ").length} words.`, turns: [look(q, "clipboard", t, a)] }; },
+      () => { const [t, q, a] = pick([["Sowing\nSow seeds indoors in March, 1 cm deep.\nPlanting out\nPlant out after the last frost, 45 cm apart.", "How far apart should I plant them?", "45 cm apart"], ["Opening hours\nMon to Fri 9 to 6, Sat 10 to 4, closed Sunday.", "Are they open on Sunday?", "No, closed on Sunday"], ["Ingredients\n200 g flour, 2 eggs, 300 ml milk, a pinch of salt.", "How much milk do I need?", "300 ml"], ["Returns\nYou can return items within 30 days with the receipt.", "How long do I have to return it?", "30 days"]]); return { screen: `${pick(browsers)}, a long page. Nothing selected, no box has the cursor.`, turns: [look(q, "page", t, a)] }; },
+      () => { const [t, q, a] = pick([["Hi, any chance you could send the report by Friday? Thanks", "Does this sound pushy?", "No, it's polite"], ["Send it now. I asked twice.", "Is this too blunt?", "Yes, a bit blunt"], ["Thanks so much, this is brilliant!", "Does this sound friendly?", "Yes, very friendly"]]); return { screen: `${pick(chatApps)}, a draft in the message box to ${pick(people)}.`, turns: [look(q, "box", t, a)] }; },
+      () => { const [t, a] = pick([["Je suis en retard, désolé", "I'm late, sorry"], ["Der Zug fährt um acht", "The train leaves at eight"], ["La cena è pronta", "Dinner is ready"], ["El museo cierra a las seis", "The museum closes at six"]]); return { screen: `${pick(browsers)}, a sentence selected on the page, not in a box.`, turns: [look(pick(["What does this mean?", "What's this in English?"]), "selection", t, a)] }; },
+      () => { const t = pick(tabs); return { screen: plain(), turns: [{ you: `Switch to my ${t} tab.`, reply: say(`There's no ${t} tab.`), after: { do: [{ t: "go", to: { tab: t } }], code: `no tab called ${t}.` } }] }; },
+      () => { const [b, list] = pick([["comments", "Name, Email, Message"], ["phone", "Name, Email, Postcode"], ["notes", "To, Cc, Subject, Message body"]]); return { screen: `${pick(browsers)}, a form: ${list}.`, turns: [{ you: `Write hello in the ${b} box.`, reply: say(`There's no ${b} box here.`), after: { do: [put({ w: "Hello", to: { box: b } })], code: `no box called ${b}. Boxes here: ${list}.` } }] }; },
+      () => { const [q, h, a] = pick([["What did I say about the boiler?", "You: the boiler man comes Thursday at ten. Beluga: Got it.", "He comes Thursday at ten"], ["What was that recipe idea?", "You: maybe a leek and potato soup. Beluga: Sounds good.", "Leek and potato soup"]]); return { screen: plain(), turns: [{ you: q, reply: say(a), after: { do: [{ t: "history", q: q.replace(/^What (did I say about|was) /, "").replace(/\?$/, "") }], code: `history: "${h}"` } }] }; },
+    ])();
+  }],
+  ["timer status", 50, () => { const l = pick(["tea", "eggs", "pasta", "bread"]), m = pick([2, 4, 9, 15]); return pick([
+    { screen: `${pick(otherApps)} in front. No text box. Timers: ${l}, ${m} min left.`, turns: [{ you: pick([`How long's left on the ${l}?`, `How much longer for the ${l}?`]), reply: say(`${m} minutes`) }] },
+    { screen: `${pick(otherApps)} in front. No text box. The ${l} timer is ringing.`, turns: [{ you: pick(["Stop.", "OK, thanks.", "Got it, turn it off."]), reply: act("👍", { t: "timer", x: "cancel", l }) }] },
+    { screen: `${pick(otherApps)} in front. No text box. Timers: ${l}, ${m} min left; call Mum, at 18:00.`, turns: [{ you: `Cancel the ${l} timer.`, reply: act("👍", { t: "timer", x: "cancel", l }) }] },
+  ]); }],
   ["stop", 30, () => ({ screen: plain(), turns: [{ you: pick(["You can stop listening now.", "Stop listening please.", "We're done, goodbye.", "That's everything, bye."]), reply: act("Bye. 👋", { t: "stop" }) }] })],
 ];
 
@@ -159,7 +178,7 @@ char ::= [^"\\\x7F\x00-\x1F]`;
 if (argv.includes("--build")) {
   const wf = join(out, "wordings.json"), words: Record<string, string[]> = existsSync(wf) ? JSON.parse(readFileSync(wf, "utf8")) : {};
   // The same prompt the eval gives the arm full:tight:kind:steps+named+said, with no examples.
-  const arm = "full:tight:kind:steps+named+said+bare";
+  const arm = "full:tight:kind:steps+named+said+app+bare";
   const system = Bun.spawnSync(["bun", join(import.meta.dir, "golden-eval.ts"), "--show", "--arms", arm]).stdout.toString().trim();
   if (!system.startsWith("Reply only")) throw new Error("no prompt from golden-eval --show");
   writeFileSync(join(out, "system.txt"), system);
@@ -170,18 +189,31 @@ if (argv.includes("--build")) {
   const good = (you: string) => (words[you] ?? []).filter((w) => /^[A-Za-z0-9][A-Za-z0-9 ,.'?!:@-]+$/.test(w) && !/siri|google/i.test(w.replace(/google/i, /google/i.test(you) ? "" : "$&")) && norm(w) !== norm(you) && tokens(you).every((t) => small.has(t) || tokens(w).includes(t)));
   const noisy = (y: string) => pick([() => y.toLowerCase().replace(/[.,?!]+(\s|$)/g, "$1"), () => `Beluga, ${y.charAt(0).toLowerCase()}${y.slice(1)}`, () => `${pick(["Um", "So", "Right", "Er"])}, ${y.charAt(0).toLowerCase()}${y.slice(1)}`, () => `${y.replace(/[.?!]$/, "")}, ${pick(["thanks", "please", "will you"])}.`])();
   const chats: { line: string; messages: Json[] }[] = [];
-  let reworded = 0, noise = 0;
+  let reworded = 0, noise = 0, pauses = 0, waits = 0;
   for (const e of made) {
     // As the eval writes it: what Beluga just said or asked when the turn before only answered, and an open app the words name.
     const said = (k: number) => { const r = e.turns[k - 1]?.reply; return !r || r.do ? "" : r.say.endsWith("?") ? ` You just asked "${r.say}".` : ` You just said "${r.say}".`; };
-    const user = (t: Turn, k: number, you = t.you) => { const screen = t.screen ?? e.screen; return { role: "user", content: `(Now: ${screen}${said(k)}${namedApp(you, screen)})\n${you}` }; };
+    // Half the examples get the Now line as the app writes it: the clipboard and the time, then timers.
+    const appStyle = rnd() < 0.5, clock = ` It's ${pick(["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"])} ${String(7 + Math.floor(rnd() * 15)).padStart(2, "0")}:${String(Math.floor(rnd() * 60)).padStart(2, "0")}.`;
+    const clipNote = rnd() < 0.2 ? " Clipboard: empty." : ` Clipboard: ${1 + Math.floor(rnd() * 30)} words.`;
+    const appLine = (screen: string) => { const [, main, rest] = screen.match(/^(.*?)((?: Timers: .*| The \w+ timer is ringing\.)?)$/)!; return `${main}${/Clipboard/.test(main) ? "" : clipNote}${clock}${rest}`; };
+    const user = (t: Turn, k: number, you = t.you) => { const screen = appStyle ? appLine(t.screen ?? e.screen) : t.screen ?? e.screen; return { role: "user", content: `(Now: ${screen}${said(k)}${namedApp(you, screen)})\n${you}${pauseNote(you)}` }; };
     const bot = (r: Json) => ({ role: "assistant", content: encodeKind(r) });
+    const turn = (t: Turn, k: number, you = t.you) => [user(t, k, you), ...(t.after ? [bot({ do: t.after.do, say: "" }), { role: "user", content: `(Code: ${t.after.code})` }] : []), bot(t.reply)];
     e.turns.forEach((t, k) => {
-      const before = e.turns.slice(0, k).flatMap((b, i) => [user(b, i), bot(b.reply)]);
+      const before = e.turns.slice(0, k).flatMap((b, i) => turn(b, i));
       let you = t.you; const g = good(you), x = rnd();
       if (x < 0.4 && g.length) { you = pick(g); reworded++; } else if (x < 0.7) { you = noisy(you); noise++; }
       if (tests.has(norm(you))) you = t.you;
-      chats.push({ line: t.you, messages: [{ role: "system", content: system }, ...before, user(t, k, you), bot(t.reply)] });
+      // The Brain is asked on pauses too: a whole request with a pause tag still gets its reply.
+      if (rnd() < 0.12 && !t.after) { you = `${you} <pause ${pick(["0.4s", "0.4s", "2s", "5s"])}>`; pauses++; }
+      chats.push({ line: t.you, messages: [{ role: "system", content: system }, ...before, ...turn(t, k, you)] });
+      // Cut off mid-sentence on a pause, after a word that needs more ("for", "the", "and"…): wait.
+      const words = t.you.split(" "), cuts = words.map((w, i) => (i > 0 && i < words.length - 1 && /^(for|the|a|to|and|in|my|on|because|about|with|of|is|from|at|into|then)$/i.test(w) ? i : 0)).filter(Boolean);
+      if (k === 0 && !t.after && cuts.length && rnd() < 0.18) {
+        const cut = `${words.slice(0, pick(cuts) + 1).join(" ")} <pause ${pick(["0.4s", "0.4s", "0.4s", "2s"])}>`;
+        if (!tests.has(norm(cut))) { chats.push({ line: t.you, messages: [{ role: "system", content: system }, user(t, 0, cut), bot({ kind: "wait", say: pick(["👀", "👀", "👂", "✍️", "💭"]) })] }); waits++; }
+      }
     });
   }
   for (let i = chats.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [chats[i], chats[j]] = [chats[j], chats[i]]; }
@@ -189,5 +221,5 @@ if (argv.includes("--build")) {
   const lines = [...new Set(chats.map((c) => c.line))], held = new Set(lines.filter((_, i) => i % 14 === 0));
   const save = (f: string, xs: typeof chats) => writeFileSync(join(out, f), xs.map(({ messages }) => JSON.stringify({ messages })).join("\n") + "\n");
   save("train.jsonl", chats.filter((c) => !held.has(c.line))); save("valid.jsonl", chats.filter((c) => held.has(c.line)).slice(0, 200));
-  console.log({ chats: chats.length, reworded, noise, plain: chats.length - reworded - noise, valid: chats.filter((c) => held.has(c.line)).length, linesWithGoodRewording: Object.keys(words).filter((y) => good(y).length).length });
+  console.log({ chats: chats.length, reworded, noise, pauses, waits, plain: chats.length - reworded - noise, valid: chats.filter((c) => held.has(c.line)).length, linesWithGoodRewording: Object.keys(words).filter((y) => good(y).length).length });
 }
