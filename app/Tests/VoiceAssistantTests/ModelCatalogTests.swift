@@ -20,7 +20,6 @@ final class ModelCatalogTests: XCTestCase {
             }
         }
         // The Brain offers a few models, not just one. LiteRT runs only Gemma.
-        XCTAssertEqual(ModelCatalog.options(for: .brain, runner: .litert).count, 2)
         for runner in [RunnerKind.llamaCpp, .ollama] {
             XCTAssertGreaterThanOrEqual(ModelCatalog.options(for: .brain, runner: runner).count, 6)
         }

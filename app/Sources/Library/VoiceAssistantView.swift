@@ -321,6 +321,9 @@ struct ModelsView: View {
             if let transfer = setup.transfers[ModelSetup.runnerTransferKey] {
                 Spacer()
                 TransferView(progress: transfer)
+            } else if let problem = setup.runnerProblem {
+                Text(problem)
+                    .foregroundColor(.orange)
             } else if setup.isRunnerInstalled {
                 Label("\(setup.runnerKind.displayName) is installed", systemImage: "checkmark.circle.fill")
                     .foregroundColor(.green)
@@ -375,7 +378,7 @@ struct ModelsView: View {
         let canRun = selected.builtIn != nil || setup.isRunnerInstalled
         if !selected.isInstalled, let size = selected.downloadSize {
             HStack {
-                Text(canRun ? "Not downloaded yet." : "Install a runner first.")
+                Text(canRun || setup.runnerProblem != nil ? "Not downloaded yet." : "Install a runner first.")
                     .foregroundColor(.secondary)
                 Spacer()
                 if let transfer = setup.transfers[selected.builtIn?.id ?? selected.catalog?.id ?? selected.id] {

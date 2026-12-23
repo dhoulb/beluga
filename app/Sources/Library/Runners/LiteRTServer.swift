@@ -10,17 +10,20 @@ enum LiteRTServer {
 
     Google's own `litert-lm serve` reads the whole prompt again when a chat
     branches (each pause check does), so this keeps the read prompts instead.
-    Usage: litert-server.py <models folder> <cache folder> <port> <library folder>
+    Usage: litert-server.py <models folder> <cache folder> <port> <library folder> [Neural Engine folder]
     """
     import collections, json, os, queue, re, select, signal, socket, sys, threading, time
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
     MODELS, CACHE, PORT = sys.argv[1], sys.argv[2], int(sys.argv[3])
     sys.path.insert(0, sys.argv[4])
+    NEURAL_ENGINE = sys.argv[5] if len(sys.argv) > 5 else None
     import litert_lm
     from litert_lm import interfaces
 
-    MAX_TOKENS = 16384   # Beluga's prompt (10,000), its history (4,000) and a reply.
+    # Beluga's prompt (10,000), its history (4,000) and a reply. The Neural
+    # Engine's model file grows in fixed steps, and Google says to give it 32768.
+    MAX_TOKENS = 32768 if NEURAL_ENGINE else 16384
     MAX_REPLY = 2048
     KEPT = 6             # Read prompts kept for reuse.
     SPARES = 3           # Copies of the newest one, made ahead: a copy that can hold a grammar takes 1 s.
@@ -139,10 +142,14 @@ enum LiteRTServer {
             if os.path.basename(name) != name or not os.path.isfile(path):
                 raise FileNotFoundError(f'The model {name} is not downloaded.')
             self.close()
-            # Without the ring buffers LiteRT can go back to an earlier point of a
-            # chat at once. With them it reads the whole prompt again (3 to 12 s).
-            self.engine = litert_lm.Engine(path, backend=litert_lm.Backend.GPU(), max_num_tokens=MAX_TOKENS,
-                                           cache_dir=CACHE, use_ringbuffers_local_attention=False)
+            if NEURAL_ENGINE:
+                # Google's own settings. Not run yet: it needs macOS 27.
+                options = {'backend': litert_lm.Backend.NPU(litert_dispatch_lib_dir=NEURAL_ENGINE)}
+            else:
+                # Without the ring buffers LiteRT can go back to an earlier point of a
+                # chat at once. With them it reads the whole prompt again (3 to 12 s).
+                options = {'backend': litert_lm.Backend.GPU(), 'use_ringbuffers_local_attention': False}
+            self.engine = litert_lm.Engine(path, max_num_tokens=MAX_TOKENS, cache_dir=CACHE, **options)
             self.name = name
 
         def constraint(self, grammar):

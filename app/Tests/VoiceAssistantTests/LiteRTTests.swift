@@ -3,17 +3,39 @@ import XCTest
 
 final class LiteRTTests: XCTestCase {
     func testModelIDsAreTheFileNames() {
-        XCTAssertEqual(LiteRTRunner.modelIDs(fileNames: ["b.litertlm", ".DS_Store", "gemma-4-E4B-it-gpu.litertlm", "b.litertlm.partial"]),
-                       ["b", "gemma-4-E4B-it-gpu"])
+        let files = ["b.litertlm", ".DS_Store", "gemma-4-E4B-it-gpu.litertlm", "b.litertlm.partial", "gemma-4-E2B-it_coreai_4k_32k.litertlm"]
+        XCTAssertEqual(LiteRTRunner(.litert).modelIDs(fileNames: files), ["b", "gemma-4-E4B-it-gpu"])
+        XCTAssertEqual(LiteRTRunner(.litertNeuralEngine).modelIDs(fileNames: files), ["gemma-4-E2B-it_coreai_4k_32k"])
     }
 
     func testCatalogModelsAreOneFileNamedAfterTheID() {
-        let options = ModelCatalog.options(for: .brain, runner: .litert)
         XCTAssertEqual(ModelCatalog.defaultChoiceID(for: .brain, runner: .litert), "gemma-4-E4B-it-gpu")
-        for model in options {
-            XCTAssertEqual(LiteRTRunner.modelIDs(fileNames: model.files), [model.id])
-            XCTAssertNotNil(model.downloadURL(for: model.files[0]))
+        for kind in [RunnerKind.litert, .litertNeuralEngine] {
+            for model in ModelCatalog.options(for: .brain, runner: kind) {
+                XCTAssertEqual(model.runner, kind)
+                XCTAssertEqual(LiteRTRunner(kind).modelIDs(fileNames: model.files), [model.id])
+                XCTAssertNotNil(model.downloadURL(for: model.files[0]))
+            }
         }
+    }
+
+    /// Dave, 2026-12-23: E2B only on the Neural Engine, E4B and E2B on the GPU.
+    func testModelsPerLiteRTRunner() {
+        XCTAssertEqual(ModelCatalog.options(for: .brain, runner: .litertNeuralEngine).map(\.displayName), ["Gemma 4 E2B"])
+        XCTAssertEqual(ModelCatalog.options(for: .brain, runner: .litert).map(\.displayName), ["Gemma 4 E4B", "Gemma 4 E2B"])
+    }
+
+    func testNeuralEngineNeedsMacOS27() {
+        XCTAssertEqual(RunnerKind.litertNeuralEngine.macProblem(macOS: 26), "LiteRT Neural Engine needs macOS 27 or later. This Mac has macOS 26.")
+        XCTAssertNil(RunnerKind.litertNeuralEngine.macProblem(macOS: 27))
+        for kind in RunnerKind.allCases where kind != .litertNeuralEngine {
+            XCTAssertNil(kind.macProblem(macOS: 13))
+        }
+    }
+
+    /// A choice saved when there was one LiteRT option is the GPU one.
+    func testSavedLiteRTChoiceIsTheGPU() {
+        XCTAssertEqual(RunnerKind(rawValue: "litert")?.displayName, "LiteRT GPU")
     }
 
     /// The llama.cpp copy of Gemma must not count as LiteRT's, or the other way round.
@@ -29,6 +51,7 @@ final class LiteRTTests: XCTestCase {
         }
         XCTAssertTrue(takesGrammar(.llamaCpp))
         XCTAssertTrue(takesGrammar(.litert))
+        XCTAssertTrue(takesGrammar(.litertNeuralEngine))
         XCTAssertFalse(takesGrammar(.ollama))
     }
 
