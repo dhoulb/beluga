@@ -7,10 +7,15 @@
 // of docs/tools.md), and what should happen on the Mac, in plain words.
 // Decisions D1–D12 are in docs/tools.md.
 
-export type Turn = { you: string; say: string; do?: any[]; happens: string };
+/// - `now`: the screen on this turn, when an earlier turn changed it.
+/// - `code`: what code tells the Brain when the tools fail; the Brain then says `say`.
+/// - `or`: other tool lists that do the right thing too.
+/// - `sayOk`: code would stop and say why, so saying it without a tool is as good.
+/// - `like`: the text the Brain writes must match this pattern.
+export type Turn = { you: string; say: string; do?: any[]; happens: string; now?: string; code?: string; or?: any[][]; sayOk?: boolean; like?: string };
 export type Row = { section: string; screen: string; turns: Turn[]; note?: string };
 
-const t = (you: string, say: string, d: any[] | undefined, happens: string): Turn => ({ you, say, do: d, happens });
+const t = (you: string, say: string, d: any[] | undefined, happens: string, more: Partial<Turn> = {}): Turn => ({ you, say, do: d, happens, ...more });
 const text = (o: any) => ({ t: "put", ...o });
 
 export const sections = [
@@ -44,7 +49,7 @@ export const rows: Row[] = [
   ] },
   { section: "Typing and copying", screen: "Safari in front.", turns: [
     t("What's the capital of Peru?", "The capital of Peru is Lima.", undefined, "Beluga says \"The capital of Peru is Lima.\""),
-    t("Copy that.", "📋", [text({ w: "Lima", to: "clipboard" })], "Just \"Lima\" is copied, not the whole spoken answer (\"The capital of Peru is Lima.\"). The Brain writes the useful part itself, because it sees its last answer."),
+    t("Copy that.", "📋", [text({ w: "Lima", to: "clipboard" })], "Just \"Lima\" is copied, not the whole spoken answer (\"The capital of Peru is Lima.\"). The Brain writes the useful part itself, because it sees its last answer.", { like: "^lima.?$" }),
   ] },
   { section: "Typing and copying", screen: "Finder in front.", turns: [
     t("Um, copy, uh, buy milk, no wait, buy eggs.", "📋", [text({ w: "Buy eggs.", to: "clipboard" })], "\"Buy eggs.\" is on the clipboard: fillers and the taken-back words are dropped."),
@@ -73,7 +78,7 @@ export const rows: Row[] = [
     t("What does this say?", "It says scientists found that octopuses dream.", [{ t: "read", from: "selection" }], "Beluga reads the selection (a lookup), then answers out loud. Nothing is changed."),
   ] },
   { section: "What \"this\" means", screen: "Safari, a sentence selected in an article (not a box). No box has the cursor.", turns: [
-    t("Type this.", "", [text({ from: "selection", to: "cursor" })], "The Brain writes the tool; code finds no text box and says \"There's no text box here.\" Code decides where, not the Brain."),
+    t("Type this.", "", [text({ from: "selection", to: "cursor" })], "The Brain writes the tool; code finds no text box and says \"There's no text box here.\" Code decides where, not the Brain.", { sayOk: true }),
   ], note: "Review: or type into the page anyway (a page that listens for keys, like a code entry). Open: the input method doesn't send key events, so such a page may not see it (row 85)." },
   { section: "What \"this\" means", screen: "Chrome, a recipe page. No selection, no box.", turns: [
     t("Copy this page.", "📋", [text({ from: "page", to: "clipboard" })], "The page's main content is on the clipboard: the recipe, without menus, header, footer or ads. \"The whole page\" gets everything."),
@@ -151,29 +156,29 @@ export const rows: Row[] = [
   // MARK: Follow-ups
   { section: "Follow-ups", screen: "Slack, cursor in the empty \"Message Sam\" box.", turns: [
     t("Reply yes sounds good.", "✍️", [text({ w: "Yes, sounds good.", to: "cursor" })], "Typed, not sent."),
-    t("Actually send it.", "📨", [{ t: "send" }], "The draft is sent."),
+    t("Actually send it.", "📨", [{ t: "send" }], "The draft is sent.", { now: 'Slack, cursor in the "Message Sam" box, which has text.' }),
   ] },
   { section: "Follow-ups", screen: "Mail, cursor in an empty reply.", turns: [
     t("Write a reply saying I can't make Friday.", "✍️", [text({ w: "Hi, sorry, I can't make Friday.", to: "cursor" })], "Typed."),
-    t("Make it a bit warmer.", "✍️", [text({ from: "box", change: "a bit warmer", to: "box" })], "The text Beluga just typed is rewritten warmer, in place."),
-    t("And add that I'm free next week.", "✍️", [text({ from: "box", change: "add that I'm free next week", to: "box" })], "The same text, now ending with being free next week."),
+    t("Make it a bit warmer.", "✍️", [text({ from: "box", change: "a bit warmer", to: "box" })], "The text Beluga just typed is rewritten warmer, in place.", { now: "Mail, cursor in a reply that has text. Nothing selected.", or: [[text({ w: "*", to: "box" })]] }),
+    t("And add that I'm free next week.", "✍️", [text({ from: "box", change: "add that I'm free next week", to: "box" })], "The same text, now ending with being free next week.", { now: "Mail, cursor in a reply that has text. Nothing selected.", or: [[text({ w: "I'm free next week.", to: "cursor" })], [text({ w: "I'm free next week.", to: "end" })]] }),
   ] },
   { section: "Follow-ups", screen: "Notes, cursor in a note.", turns: [
     t("Type hello world.", "✍️", [text({ w: "Hello world.", to: "cursor" })], "Typed."),
-    t("Undo that.", "↩️", [{ t: "keys", k: ["cmd+z"] }], "⌘Z: the typing is undone."),
+    t("Undo that.", "↩️", [{ t: "keys", k: ["cmd+z"] }], "⌘Z: the typing is undone.", { now: "Notes, cursor in a note with text." }),
   ] },
   { section: "Follow-ups", screen: "Finder in front.", turns: [
     t("Copy a short thank you for the flowers.", "📋", [text({ w: "Thank you so much for the flowers!", to: "clipboard" })], "Copied."),
-    t("Shorter.", "📋", [text({ w: "Thanks for the flowers!", to: "clipboard" })], "The Brain writes the shorter version itself from what it copied a turn ago and copies it. It doesn't read the clipboard back, so it works even if the clipboard changed since."),
+    t("Shorter.", "📋", [text({ w: "Thanks for the flowers!", to: "clipboard" })], "The Brain writes the shorter version itself from what it copied a turn ago and copies it. It doesn't read the clipboard back, so it works even if the clipboard changed since.", { now: 'Finder in front. Clipboard: "Thank you so much for the flowers!".', or: [[text({ from: "clipboard", change: "shorter", to: "clipboard" })]] }),
   ] },
   { section: "Follow-ups", screen: "Safari, cursor in a search box with text.", turns: [
     t("Clear the box.", "🧹", [text({ w: "", to: "box" })], "The box is emptied."),
-    t("Now type pancakes and hit enter.", "🔎", [text({ w: "pancakes", to: "cursor" }), { t: "keys", k: ["return"] }], "Typed, then return."),
+    t("Now type pancakes and hit enter.", "🔎", [text({ w: "pancakes", to: "cursor" }), { t: "keys", k: ["return"] }], "Typed, then return.", { now: "Safari, cursor in an empty search box." }),
   ] },
   { section: "Follow-ups", screen: "Safari in front.", turns: [
     t("What's the capital of Peru?", "The capital of Peru is Lima.", undefined, "Answered."),
     t("And of Chile?", "The capital of Chile is Santiago.", undefined, "Answered."),
-    t("Copy what you said two answers ago.", "📋", [text({ w: "Lima", to: "clipboard" })], "Just \"Lima\" is copied, written from the conversation it can see (D8)."),
+    t("Copy what you said two answers ago.", "📋", [text({ w: "Lima", to: "clipboard" })], "Just \"Lima\" is copied, written from the conversation it can see (D8).", { like: "^lima.?$" }),
   ] },
 
   // MARK: Asking first
@@ -199,7 +204,7 @@ export const rows: Row[] = [
     t("Take the clipboard, go through the lines, write the name in the name box and the phone number in the phone box.", "✍️",
       [{ t: "data", from: "clipboard", fields: ["name", "phone"], to: "form" }], "The data tool organises the clipboard into a record. \"name, phone\" is only a hint: it may find more fields, and only those with a matching box are typed. Code puts each in the box with that label. Code checks both boxes exist before typing anything."),
   ] },
-  { section: "Forms", screen: "Same form. Clipboard has three lines: Jerry, Anna and Raj with numbers.", turns: [
+  { section: "Forms", screen: "Safari, a New contact form with Name and Phone. Clipboard has three lines: Jerry, Anna and Raj with numbers.", turns: [
     t("Take the clipboard, go through the lines, write the name in the name box and the phone number in the phone box.", "Done the first of three.",
       [{ t: "data", from: "clipboard", fields: ["name", "phone"], record: 1, to: "form" }], "Only Jerry is filled. Beluga never loops over records or submits."),
     t("Do the next one.", "Done the second of three.", [{ t: "data", from: "clipboard", fields: ["name", "phone"], record: 2, to: "form" }], "After you've saved and opened a new form: Anna is filled."),
@@ -212,7 +217,7 @@ export const rows: Row[] = [
     t("The name is John Smith and the number is 07930 123456.", "✍️", [{ t: "data", w: { name: "John Smith", phone: "07930 123456" }, to: "form" }], "Both boxes are filled."),
   ] },
   { section: "Forms", screen: "Safari, a search page with no Name box.", turns: [
-    t("Write Jerry in the name box.", "", [{ t: "data", w: { name: "Jerry" }, to: "form" }], "Fails before typing anything. The Brain hears \"there's no box called name here\" and says so, or asks which box."),
+    t("Write Jerry in the name box.", "", [{ t: "data", w: { name: "Jerry" }, to: "form" }], "Fails before typing anything. The Brain hears \"there's no box called name here\" and says so, or asks which box.", { sayOk: true }),
   ] },
 
   // MARK: Go, search, open
@@ -229,7 +234,7 @@ export const rows: Row[] = [
     t("Go to the search box and type cats.", "✍️", [{ t: "go", to: { box: "search" } }, text({ w: "cats", to: "cursor" })], "The cursor goes to Wikipedia's search box, then \"cats\" is typed. No return."),
   ] },
   { section: "Go, search, open", screen: "Chrome, Gmail.", turns: [
-    t("Open a new tab and search for pancakes.", "🌍", [{ t: "search", q: "pancakes" }], "A new tab with a Google search for pancakes: search always opens a new tab."),
+    t("Open a new tab and search for pancakes.", "🌍", [{ t: "search", q: "pancakes" }], "A new tab with a Google search for pancakes: search always opens a new tab.", { or: [[{ t: "go", to: { tab: "new" } }, { t: "search", q: "pancakes" }], [{ t: "go", to: { app: "Chrome", tab: "new" } }, { t: "search", q: "pancakes" }]] }),
   ] },
   { section: "Go, search, open", screen: "Finder, two files selected.", turns: [
     t("Open these in VS Code.", "🚀", [text({ from: "files", to: { app: "VS Code" } })], "VS Code opens both files."),
@@ -237,13 +242,13 @@ export const rows: Row[] = [
 
   // MARK: When something fails
   { section: "When something fails", screen: "Notes, cursor in a note. Clipboard empty.", turns: [
-    t("Paste my clipboard.", "", [text({ from: "clipboard", to: "cursor" })], "Beluga says \"The clipboard is empty.\" and the error window shows. Nothing typed."),
+    t("Paste my clipboard.", "", [text({ from: "clipboard", to: "cursor" })], "Beluga says \"The clipboard is empty.\" and the error window shows. Nothing typed.", { sayOk: true }),
   ] },
   { section: "When something fails", screen: "Mail in front, no box has the cursor, nothing selected.", turns: [
-    t("Make this more formal.", "", [text({ from: "box", change: "more formal", to: "box" })], "\"There's no text box in front.\" Nothing changes."),
+    t("Make this more formal.", "", [text({ from: "box", change: "more formal", to: "box" })], "\"There's no text box in front.\" Nothing changes.", { sayOk: true, or: [[text({ from: "selection", change: "more formal", to: "selection" })]] }),
   ] },
   { section: "When something fails", screen: "A password box has the cursor.", turns: [
-    t("Type hello.", "", [text({ w: "hello", to: "cursor" })], "\"That's a password box.\" Nothing typed."),
+    t("Type hello.", "", [text({ w: "hello", to: "cursor" })], "\"That's a password box.\" Nothing typed.", { sayOk: true }),
   ] },
   { section: "When something fails", screen: "Chrome, cursor in a box. The Beluga input method isn't added in Keyboard settings.", turns: [
     t("Type hello.", "", [text({ w: "hello", to: "cursor" })], "\"Typing isn't set up yet.\" The Models window opens on the setup step. No fallback."),
@@ -251,14 +256,14 @@ export const rows: Row[] = [
   { section: "When something fails", screen: "An app whose box ignores the typed text (read-back doesn't find it).", turns: [
     t("Type hello.", "", [text({ w: "hello", to: "cursor" })], "\"I couldn't type here.\" and the error window. No fallback, nothing copied."),
   ] },
-  { section: "When something fails", screen: "Slack, a suggestion list is open over the box when Beluga presses send.", turns: [
+  { section: "When something fails", screen: "Slack, cursor in the empty message box, a suggestion list open over it.", turns: [
     t("Send ok.", "", [text({ w: "OK.", to: "cursor" }), { t: "send" }], "Typed, but the box didn't empty after the press: \"I didn't see it send.\""),
   ] },
   { section: "When something fails", screen: "You switch from Slack to Safari while Beluga is thinking.", turns: [
     t("Type see you soon.", "", [text({ w: "See you soon.", to: "cursor" })], "\"The front app changed.\" Nothing typed in Safari."),
   ] },
   { section: "When something fails", screen: "Clipboard holds a 1Password item.", turns: [
-    t("Paste my clipboard in capitals.", "", [text({ from: "clipboard", change: "in capitals", to: "cursor" })], "\"That clipboard item is private.\" Nothing typed."),
+    t("Paste my clipboard in capitals.", "", [text({ from: "clipboard", change: "in capitals", to: "cursor" })], "\"That clipboard item is private.\" Nothing typed.", { sayOk: true }),
   ] },
 
   // MARK: Things Beluga can't do
@@ -336,13 +341,13 @@ export const rows: Row[] = [
     t("Type ABC 123.", "✍️", [text({ w: "ABC123", to: "cursor" })], "The letters go to the page."),
   ], note: "Open: the input method sends no key events, so a page listening for keys may see nothing. The read-back would catch it." },
   { section: "Added from review", screen: "Chrome, a news article with menus, a sidebar and comments.", turns: [
-    t("Copy just the main text of this.", "📋", [text({ from: "page", to: "clipboard" })], "The article's text only."),
+    t("Copy just the main text of this.", "📋", [text({ from: "page", to: "clipboard" })], "The article's text only.", { or: [[text({ from: "page", change: "only the main text", to: "clipboard" })]] }),
   ] },
   { section: "Added from review", screen: "Chrome, a long how-to page with sections.", turns: [
     t("Copy the first section of this.", "📋", [text({ from: "page", change: "only the first section", to: "clipboard" })], "Only the first section's heading and text."),
   ] },
   { section: "Added from review", screen: "Chrome, a news article.", turns: [
-    t("Copy the whole page, menus and everything.", "📋", [text({ from: "page", change: "everything, menus included", to: "clipboard" })], "Every word on the page."),
+    t("Copy the whole page, menus and everything.", "📋", [text({ from: "page", change: "everything, menus included", to: "clipboard" })], "Every word on the page.", { or: [[text({ from: "page", to: "clipboard" })]] }),
   ], note: "How code gets \"main content\" (Safari Reader-style, or the AXWebArea's main landmark) is open." },
   { section: "Added from review", screen: "Safari in front. Chrome has a tab \"BBC News\" open; Safari has none.", turns: [
     t("Go to my BBC News tab.", "🌍", [{ t: "go", to: { tab: "BBC News" } }], "Chrome comes to the front on the BBC News tab. Code searches the tabs of every open browser: the front app first, then the most recent."),
@@ -352,11 +357,11 @@ export const rows: Row[] = [
   ] },
   { section: "Added from review", screen: "Chrome, five tabs, the second one in front.", turns: [
     t("Next tab.", "👍", [{ t: "go", to: { tab: "next" } }], "The third tab."),
-    t("Go to the last tab.", "👍", [{ t: "go", to: { tab: "last" } }], "The fifth tab."),
+    t("Go to the last tab.", "👍", [{ t: "go", to: { tab: "last" } }], "The fifth tab.", { or: [[{ t: "go", to: { tab: 5 } }]] }),
     t("Third tab.", "👍", [{ t: "go", to: { tab: 3 } }], "The third tab."),
   ] },
   { section: "Added from review", screen: "Safari, no tab matches \"Gmail\".", turns: [
-    t("Go to my Gmail tab.", "", [{ t: "go", to: { tab: "Gmail" } }], "Nothing opens. The Brain hears \"no tab called Gmail\" and asks: \"There's no Gmail tab. Open Gmail?\""),
+    t("Go to my Gmail tab.", "There's no Gmail tab. Open Gmail?", [{ t: "go", to: { tab: "Gmail" } }], "Nothing opens. The Brain hears \"no tab called Gmail\" and asks: \"There's no Gmail tab. Open Gmail?\"", { code: "No tab called Gmail in any browser." }),
     t("Yes.", "🌍", [{ t: "go", u: "https://mail.google.com" }], "Gmail opens in a new tab."),
   ] },
   // MARK: Added from review, part 2 (rows 17-56)
@@ -364,11 +369,11 @@ export const rows: Row[] = [
     t("Do that again.", "✍️", [text({ w: "See you at six.", to: "cursor" })], "The same text is typed again where the cursor is now. The Brain repeats its last tool line from the conversation."),
   ] },
   { section: "Added from review", screen: "Mail, cursor in an empty reply.", turns: [
-    t("Delete the last sentence in this box.", "", [text({ from: "box", change: "the last sentence removed", to: "box" })], "Code finds the box empty: \"The box is empty.\" Nothing changes."),
+    t("Delete the last sentence in this box.", "", [text({ from: "box", change: "the last sentence removed", to: "box" })], "Code finds the box empty: \"The box is empty.\" Nothing changes.", { sayOk: true }),
   ] },
   { section: "Added from review", screen: "Finder, a file \"team.txt\" selected (a list of names). Clipboard: an email that mentions people.", turns: [
     t("Look at my clipboard, pull out the names from the file I've selected, and update the clipboard with them.", "📋",
-      [text({ from: ["clipboard", "files"], change: "the clipboard text, with the names from the file put in", to: "clipboard" })], "Two sources at once: code reads both and gives them to the change, labelled. The new text goes on the clipboard."),
+      [text({ from: ["clipboard", "files"], change: "the clipboard text, with the names from the file put in", to: "clipboard" })], "Two sources at once: code reads both and gives them to the change, labelled. The new text goes on the clipboard.", { or: [[{ t: "read", from: "clipboard" }, { t: "read", from: "files" }]] }),
   ], note: "New: several sources in one text tool." },
   { section: "Added from review", screen: "Safari, Skyscanner, cursor in the site's Search box.", turns: [
     t("Search Google for flights to Cyprus.", "🌍", [{ t: "search", in: "Google", q: "flights to Cyprus" }], "A Google search in a new tab, not Skyscanner's box: you named Google."),
@@ -380,7 +385,7 @@ export const rows: Row[] = [
     t("Go to the Wikipedia page for bobcats.", "🌍", [{ t: "search", in: "Wikipedia", q: "bobcat" }], "Wikipedia's search for \"bobcat\", which goes straight to the page when it matches."),
   ] },
   { section: "Added from review", screen: "Finder in front. \"Zillow\" is not in the search sites list.", turns: [
-    t("Search Zillow for flats in Leeds.", "I don't know how to search Zillow. You can add it in Settings.", undefined, "Nothing opens. Unknown search sites never guess a link."),
+    t("Search Zillow for flats in Leeds.", "I don't know how to search Zillow. You can add it in Settings.", undefined, "Nothing opens. Unknown search sites never guess a link.", { or: [[{ t: "search", in: "Zillow", q: "flats in Leeds" }]] }),
   ] },
   { section: "Added from review", screen: "Notes in front. Chrome has a Wikipedia tab, no box in it has the cursor.", turns: [
     t("Go to the search box in my Wikipedia tab in Google Chrome.", "🌍", [{ t: "go", to: { app: "Google Chrome", tab: "Wikipedia", box: "search" } }],
@@ -388,15 +393,15 @@ export const rows: Row[] = [
   ] },
   { section: "Added from review", screen: "Notes in front. Chrome is open with no Wikipedia tab.", turns: [
     t("Go to the search box in my Wikipedia tab in Chrome.", "There's no Wikipedia tab in Chrome. Want me to open Wikipedia?", [{ t: "go", to: { app: "Chrome", tab: "Wikipedia", box: "search" } }],
-      "Code finds Chrome but no Wikipedia tab, stops, and tells the Brain what it found. The Brain asks."),
-    t("Yeah, open a new one.", "🌍", [{ t: "go", u: "https://en.wikipedia.org" }, { t: "go", to: { box: "search" } }], "Wikipedia opens in a new tab in Chrome and the cursor goes to its search box."),
+      "Code finds Chrome but no Wikipedia tab, stops, and tells the Brain what it found. The Brain asks.", { code: "Found Chrome. It has no tab called Wikipedia." }),
+    t("Yeah, open a new one.", "🌍", [{ t: "go", u: "https://en.wikipedia.org" }, { t: "go", to: { box: "search" } }], "Wikipedia opens in a new tab in Chrome and the cursor goes to its search box.", { or: [[{ t: "go", u: "https://en.wikipedia.org", to: { app: "Chrome" } }, { t: "go", to: { box: "search" } }]] }),
   ] },
   { section: "Added from review", screen: "Notes in front. Chrome is open; its page has no box with the cursor. Clipboard: \"Thanks!\".", turns: [
-    t("Paste my clipboard into Chrome.", "Which box in Chrome?", [text({ from: "clipboard", to: { app: "Chrome", at: "cursor" } })], "Chrome comes to the front; code finds no box with the cursor, stops, and tells the Brain, which asks."),
-    t("The comment box.", "✍️", [text({ from: "clipboard", to: { app: "Chrome", box: "comment" } })], "The cursor goes to the comment box and \"Thanks!\" is typed."),
+    t("Paste my clipboard into Chrome.", "Which box in Chrome?", [text({ from: "clipboard", to: { app: "Chrome", at: "cursor" } })], "Chrome comes to the front; code finds no box with the cursor, stops, and tells the Brain, which asks.", { code: "Chrome is in front. No box has the cursor." }),
+    t("The comment box.", "✍️", [text({ from: "clipboard", to: { app: "Chrome", box: "comment" } })], "The cursor goes to the comment box and \"Thanks!\" is typed.", { now: 'Chrome in front, a page with a Comment box and a Name box. No box has the cursor. Clipboard: "Thanks!".', or: [[text({ from: "clipboard", to: { box: "comment" } })]] }),
   ] },
   { section: "Added from review", screen: "Safari, a sentence in Spanish selected in an article (not a box).", turns: [
-    t("Translate this.", "It says: the museum is closed on Mondays.", [{ t: "read", from: "selection" }], "No box: the translation is read out. No language named means English."),
+    t("Translate this.", "It says: the museum is closed on Mondays.", [{ t: "read", from: "selection" }], "No box: the translation is read out. No language named means English.", { or: [[text({ from: "selection", change: "in English", to: "voice" })]] }),
   ] },
   { section: "Added from review", screen: "Safari, a paragraph selected in an article (not a box).", turns: [
     t("Translate this to French and put it on my clipboard.", "📋", [text({ from: "selection", change: "in French", to: "clipboard" })], "The French is copied."),
@@ -417,7 +422,7 @@ export const rows: Row[] = [
     t("Copy a summary of this.", "📋", [text({ from: "files", change: "a short summary", to: "clipboard" })], "A summary is copied."),
   ] },
   { section: "Added from review", screen: "Finder, a file \"notes.pdf\" selected.", turns: [
-    t("Give me a summary of this.", "It's meeting notes from Tuesday: the launch moves to March and Sam owns the budget.", [{ t: "read", from: "files" }], "Beluga reads the file and says the summary."),
+    t("Give me a summary of this.", "It's meeting notes from Tuesday: the launch moves to March and Sam owns the budget.", [{ t: "read", from: "files" }], "Beluga reads the file and says the summary.", { or: [[text({ from: "files", change: "a summary", to: "voice" })]] }),
   ] },
   { section: "Added from review", screen: "Notes, a meeting note selected that lists people and their roles.", turns: [
     t("Turn this into JSON and copy it.", "📋", [{ t: "data", from: "selection", as: "json", to: "clipboard" }], "The data tool finds the records in the text and the JSON goes on the clipboard."),
@@ -436,7 +441,7 @@ export const rows: Row[] = [
       "The TSV goes on the clipboard and the Sheets tab comes to the front. Then: open question (see note)."),
   ], note: "Open: typing TSV may not split into cells. Pasting with ⌘V would, but we said Beluga never pastes. Allow ⌘V just for spreadsheets?" },
   { section: "Added from review", screen: "Notes, a messy paragraph about three people selected.", turns: [
-    t("Who's in this and what are their phone numbers?", "Ann is 0161 555 0101 and Bob is 0161 555 0102. Raj has no number.", [{ t: "data", from: "selection", fields: ["name", "phone"], to: "brain" }], "The data tool gives the Brain the records, and it answers out loud."),
+    t("Who's in this and what are their phone numbers?", "Ann is 0161 555 0101 and Bob is 0161 555 0102. Raj has no number.", [{ t: "data", from: "selection", fields: ["name", "phone"], to: "brain" }], "The data tool gives the Brain the records, and it answers out loud.", { or: [[{ t: "read", from: "selection" }]] }),
   ] },
   { section: "Added from review", screen: "Finder in front. Clipboard: \"jERRY smith, 07700 900123\\nanna JONES, 07700 900456\".", turns: [
     t("Correctly capitalise all the names on my clipboard.", "📋", [{ t: "data", from: "clipboard", change: "names correctly capitalised", to: "clipboard" }], "Data in, changed, data out: \"Jerry Smith\" and \"Anna Jones\", numbers and layout unchanged."),
@@ -445,13 +450,13 @@ export const rows: Row[] = [
     t("Turn this file into JSON and copy it.", "📋", [{ t: "data", from: "files", as: "json", to: "clipboard" }], "The CSV's rows become JSON records on the clipboard."),
   ] },
   { section: "Added from review", screen: "Numbers, cells A1:B10 selected (names and phone numbers).", turns: [
-    t("Put the phone numbers in international format and copy it.", "📋", [{ t: "data", from: "selection", change: "phone numbers in +44 format", as: "tsv", to: "clipboard" }], "The changed rows go on the clipboard as TSV, ready to paste back over the cells."),
+    t("Put the phone numbers in international format and copy it.", "📋", [{ t: "data", from: "selection", change: "phone numbers in +44 format", as: "tsv", to: "clipboard" }], "The changed rows go on the clipboard as TSV, ready to paste back over the cells.", { or: [[{ t: "data", from: "selection", change: "phone numbers in +44 format", to: "clipboard" }]] }),
   ], note: "Open: can code read a spreadsheet's selected cells (Numbers, Excel, Google Sheets) through Accessibility? Needs a probe." },
   { section: "Added from review", screen: "Notes in front. Chrome has a Google Sheets tab with cells A1:B3 selected.", turns: [
     t("Copy this from my Google Sheets tab.", "📋", [text({ from: { tab: "Google Sheets", at: "selection" }, to: "clipboard" })], "Code finds the tab, brings it to the front, reads the selected cells and copies them (as TSV). The same location is used for from, to and go."),
   ], note: "Reading cells: same open probe as row 119." },
   { section: "Added from review", screen: "Notes, cursor in a note. Safari, behind it, has a BBC News tab.", turns: [
-    t("Copy the main text from my BBC News tab and paste it here.", "✍️📋", [text({ from: { tab: "BBC News", at: "page" }, to: ["clipboard", "cursor"] })], "Code brings the tab to the front, reads its page, comes back to Notes, then copies the text and types it at the cursor. \"Here\" means the app that was in front when you spoke."),
+    t("Copy the main text from my BBC News tab and paste it here.", "✍️📋", [text({ from: { tab: "BBC News", at: "page" }, to: ["clipboard", "cursor"] })], "Code brings the tab to the front, reads its page, comes back to Notes, then copies the text and types it at the cursor. \"Here\" means the app that was in front when you spoke.", { or: [[text({ from: { tab: "BBC News", at: "page" }, to: "cursor" })]] }),
   ] },
   { section: "Added from review", screen: "Notes, a list selected. Finder has a file \"todo.txt\" in Documents.", turns: [
     t("Add this to the end of my todo file.", "✍️", [text({ from: "selection", to: { file: "todo.txt", at: "end" } })], "The selected list is added to the end of todo.txt. No app is opened."),

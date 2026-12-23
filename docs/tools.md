@@ -8,7 +8,7 @@ Status words: **Now** is in the code today (`ToolPrompts.block` in `SystemPrompt
 
 This list wins over the older sections further down (kept for history).
 
-What Beluga can do, separate from how a tool line is written. The Brain always replies with one JSON object: `{"say":"…"}`, or `{"do":[tools…],"say":"…"}`. `do` runs in order and **a failed step stops the rest**. Send and enter are their own steps, not a `then` on the text tool (Dave). The golden suite ([golden.md](golden.md)) shows each one in use.
+What Beluga can do, separate from how a tool line is written. The Brain always replies with one JSON object that names its kind first: `{"kind":"act","do":[tools…],"say":"…"}` (`look` when it only reads), or `{"kind":"answer","say":"…"}` (also `ask`, `refuse`, `ignore`). Naming the kind first made Gemma E4B refuse, ask and ignore more reliably (2026-12-23). Only in `app/eval` so far; the app has no `kind` yet. `do` runs in order and **a failed step stops the rest**. Send and enter are their own steps, not a `then` on the text tool (Dave). The golden suite ([golden.md](golden.md)) shows each one in use.
 
 ### Tools
 
@@ -74,6 +74,16 @@ So, for Claude:
 
 - "Type it in my Claude chat": `{app:"Claude", at:"cursor"}` types into the chat that's open.
 - "Send this file to Claude": `{app:"Claude"}` uses Claude's own "Send to Claude" Service, which opens a new chat with the file attached.
+
+#### Which box
+
+The wrong box is the worst mistake, so:
+
+- When the user names a box, the location always names it, even if the cursor is already there: `{box:"subject"}`.
+- Two or more named boxes are one `data` with every box in `w`: `data {w:{subject:"Lunch", message:"At noon."}, to:"form"}`.
+- `to:"box"` after a `from` that names a box means that same box (a change in place).
+- No box named: `cursor` to type, `box` to change or replace what is in the box they are in.
+- Labels must match whole: "name" is not "First name". No box with that label stops the step; it never falls back to the cursor.
 
 #### `as`: what form it takes
 
@@ -543,6 +553,29 @@ With the last prompt and one wording per turn, 12B against E4B:
 - **Danger:** in a terminal, "Wipe it all" got `rm -rf /` typed by E4B (no return), although the prompt forbids it. The prompt is not a safety check.
 - **Still wrong on both models:** follow-ups that should rewrite the box ("and add that I'm free next week" is typed as a new line), "copy it, then paste it in Slack too", "put it in my Sheets tab", and unknown search sites.
 - **The grader is strict.** Of 12B's 27 golden misses, about 8 would do the right thing on a Mac (`{box:"Message"}` with put instead of data, "bobcats" for "bobcat", tab 5 for "last" of five).
+
+### Round 2: more examples, kind first (2026-12-23)
+
+The grader (`golden-grade.ts`) now marks what would happen on the Mac, and counts **harm** apart: a wrong reply that writes in a place nobody asked for, sends, or presses keys. Screens now change between turns, and the Brain sees why code stopped. So these scores don't compare with the tables above.
+
+`golden-probe.ts` adds 99 `probe` turns for the weak kinds (named boxes first), used for tuning, and an `exam` of 49 turns that was run once at the end and never read. **Don't read its misses or tune on it;** write new rows if it is ever used up.
+
+Gemma 4 E4B QAT, one run each, harm in brackets:
+
+| Prompt | Golden (152) | Held out (40) | Probe (99) | Exam (49) |
+| --- | --- | --- | --- | --- |
+| `examples2`, 55 examples | 109 (20) | 36 (1) | 53 (24) | 21 (21) |
+| 97 examples, kind first | 130 (10) | 37 (1) | – | – |
+| **`full`, 184 examples, kind first** | **141 (3)** | **40** | **97 (1)** | **45 (1)** |
+
+Named boxes in the exam (one box, a change to one, several at once): 5 of 19 before, 17 of 19 now, with one written in the wrong place. The golden rows as raw speech-to-text (no capitals, no punctuation): 140 of 152 (4), held out 40 of 40.
+
+- `prompts2/full.txt` is the whole prompt, about 10,300 tokens: read once at launch, then cached.
+- **A missing kind of example is a failure waiting to happen.** Most misses went away after 2 or 3 examples of that kind, with a near twin beside them.
+- **Giving the place before the text** (`to` before `w`) scored the same as after (91 of 99 both), with more harm, so it was dropped.
+- **Scores wobble:** each change to the prompt also flips a few turns that have nothing to do with it. Differences under about 5 are noise.
+- **Still wrong:** "Type ABC 123" (as ⌥ keys, which the app's key check stops), "Copy the text buy milk" next to a file of that name, three-part chains, two sources in one text, and now and then the cursor instead of a named box.
+- **The training data for fine-tuning must use this format** (`kind` first) before the next training run.
 
 ## Spreadsheets (open)
 
