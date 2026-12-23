@@ -11,7 +11,9 @@ import { holdout } from "./golden-holdout";
 const argv = process.argv.slice(2);
 const opt = (k: string) => { const i = argv.indexOf("--" + k); return i >= 0 ? argv[i + 1] : ""; };
 type Json = any;
-type Turn = { you: string; reply: Json };
+/// A turn's own screen, when an earlier turn changed it (text Beluga typed or
+/// copied); otherwise the example's screen.
+type Turn = { you: string; reply: Json; screen?: string };
 type Ex = { kind: string; screen: string; turns: Turn[] };
 
 // A fixed seed, so the same script makes the same data.
@@ -41,6 +43,9 @@ const links = ["apple.com", "theguardian.com", "gov.uk", "spotify.com", "imdb.co
 const things = ["a birthday cake", "owls", "the sea at night", "a lost sock", "Monday mornings", "autumn leaves"];
 const boxes: [string, string][] = [["title", "Summer fair"], ["city", "Leeds"], ["company", "Acme"], ["postcode", "BS1 4ST"], ["last name", "Okafor"], ["notes", "Ring the bell"], ["job title", "Plumber"], ["country", "Norway"]];
 
+/// The screen after Beluga typed text into an empty box, or copied it.
+const typed = (screen: string, text: string) => screen.replace("the empty message box", "the message box").replace("an empty document", "a document").replace("an empty reply", "a reply").replace(/\.$/, `, which has "${text}" with the cursor at the end.`);
+const copied = (screen: string, text: string) => `${screen.replace(/ Clipboard: "[^"]*"\./, "")} Clipboard: "${text}".`;
 const chatBox = () => { const p = pick(people); return { p, screen: `${pick(chatApps)}, cursor in the empty message box to ${p}.` }; };
 const docBox = () => `${pick(docApps)}, cursor in a ${pick(["note", "document", "letter"])}.`;
 const emptyBox = () => pick([chatBox().screen, `${pick(docApps)}, cursor in an empty document.`, "Mail, cursor in an empty reply."]);
@@ -59,16 +64,16 @@ const kinds: [string, number, () => Omit<Ex, "kind">][] = [
   ["took it back", 30, () => { const a = pick(snippets), b = pick(snippets.filter((x) => x !== a)); return { screen: emptyBox(), turns: [{ you: `Type ${a}, ${pick(["no wait", "actually no", "scrap that"])}, ${b}.`, reply: act("✍️", put({ w: cap(b) + ".", to: "cursor" })) }] }; }],
   ["send words", 70, () => { const s = pick(snippets); return { screen: chatBox().screen, turns: [{ you: pick([`Send ${s}.`, `Reply ${s} and send it.`, `Tell them ${s} and hit send.`]), reply: act("📨", put({ w: cap(s) + ".", to: "cursor" }), { t: "send" }) }] }; }],
   ["send draft", 40, () => ({ screen: `${pick(chatApps)}, a draft in the message box to ${pick(people)}.`, turns: [{ you: pick(["Send this.", "Go on, send it.", "Submit that.", "Post it.", "Yep, send."]), reply: act("📨", { t: "send" }) }] })],
-  ["type then send", 40, () => { const { screen } = chatBox(), s = pick(snippets); return { screen, turns: [{ you: `Type ${s}.`, reply: act("✍️", put({ w: cap(s) + ".", to: "cursor" })) }, { you: pick(["Now send it.", "Great, send that.", "Okay send."]), reply: act("📨", { t: "send" }) }] }; }],
+  ["type then send", 40, () => { const { screen } = chatBox(), s = pick(snippets); return { screen, turns: [{ you: `Type ${s}.`, reply: act("✍️", put({ w: cap(s) + ".", to: "cursor" })) }, { you: pick(["Now send it.", "Great, send that.", "Okay send."]), reply: act("📨", { t: "send" }), screen: typed(screen, cap(s) + ".") }] }; }],
   ["paste", 40, () => ({ screen: clip(), turns: [{ you: pick(["Paste that here.", "Put my clipboard in here.", "Drop in what I copied.", "Type out my clipboard."]), reply: act("✍️", put({ from: "clipboard", to: "cursor" })) }] })],
   ["paste changed", 70, () => { const l = pick(languages), [a, b] = pick(pulls); return { screen: clip(), turns: [pick([{ you: `Paste my clipboard in ${l}.`, reply: act("✍️", put({ from: "clipboard", change: `in ${l}`, to: "cursor" })) }, { you: `Paste only ${a} from what I copied.`, reply: act("✍️", put({ from: "clipboard", change: b, to: "cursor" })) }])] }; }],
   ["change clipboard", 40, () => { const [a, b] = pick(changes); return { screen: `${pick(otherApps)} in front. Clipboard: "${cap(pick(snippets))}".`, turns: [{ you: pick([`Make my clipboard ${a}.`, `Make what I copied ${a}.`]), reply: act("📋", put({ from: "clipboard", change: b, to: "clipboard" })) }] }; }],
   ["change selection", 70, () => { const [a, b] = pick(changes); return { screen: inBox(), turns: [{ you: pick([`Make this ${a}.`, `Can you make that ${a}?`]), reply: act("✍️", put({ from: "selection", change: b, to: "selection" })) }] }; }],
   ["change box", 70, () => { const [a, b] = pick(changes), [c, d] = pick([["Delete the first paragraph.", "first paragraph removed"], ["Remove the sign-off.", "sign-off removed"], ["Fix the typos.", "typos fixed"], ["Swap Monday for Tuesday.", "Monday changed to Tuesday"]]); return { screen: fullBox(), turns: [pick([{ you: `Make this ${a}.`, reply: act("✍️", put({ from: "box", change: b, to: "box" })) }, { you: c, reply: act("✍️", put({ from: "box", change: d, to: "box" })) }])] }; }],
   ["clear box", 25, () => ({ screen: fullBox(), turns: [{ you: pick(["Empty the box.", "Clear this out.", "Wipe this box.", "Delete all the text in here."]), reply: act("🧹", put({ w: "", to: "box" })) }] })],
-  ["follow-up typed", 120, () => { const s = pick(snippets), t = pick(snippets.filter((x) => x !== s)), [a, b] = pick(changes); const second = pick([{ you: pick([`Make it ${a}.`, `A bit ${a}, please.`]), reply: act("✍️", put({ from: "box", change: b, to: "box" })) }, { you: pick([`And say ${t}.`, `Also add ${t}.`]), reply: act("✍️", put({ from: "box", change: `add: ${t}`, to: "box" })) }]); return { screen: emptyBox(), turns: [{ you: `Write ${s}.`, reply: act("✍️", put({ w: cap(s) + ".", to: "cursor" })) }, second] }; }],
-  ["follow-up copied", 40, () => { const s = pick(snippets); return { screen: plain(), turns: [{ you: `Copy ${s}.`, reply: act("📋", put({ w: cap(s) + ".", to: "clipboard" })) }, pick([{ you: "In capitals.", reply: act("📋", put({ w: s.toUpperCase() + ".", to: "clipboard" })) }, { you: "Add thanks at the end.", reply: act("📋", put({ w: cap(s) + ". Thanks.", to: "clipboard" })) }])] }; }],
-  ["undo and again", 40, () => { const s = pick(snippets), first = { you: `Type ${s}.`, reply: act("✍️", put({ w: cap(s) + ".", to: "cursor" })) }; return { screen: emptyBox(), turns: [first, pick([{ you: pick(["Undo.", "Take that back."]), reply: act("↩️", { t: "keys", k: ["cmd+z"] }) }, { you: pick(["Try that again.", "Again."]), reply: first.reply }])] }; }],
+  ["follow-up typed", 120, () => { const s = pick(snippets), t = pick(snippets.filter((x) => x !== s)), [a, b] = pick(changes); const second = pick([{ you: pick([`Make it ${a}.`, `A bit ${a}, please.`]), reply: act("✍️", put({ from: "box", change: b, to: "box" })) }, { you: pick([`And say ${t}.`, `Also add ${t}.`]), reply: act("✍️", put({ from: "box", change: `add: ${t}`, to: "box" })) }]); const screen = emptyBox(); return { screen, turns: [{ you: `Write ${s}.`, reply: act("✍️", put({ w: cap(s) + ".", to: "cursor" })) }, { ...second, screen: typed(screen, cap(s) + ".") }] }; }],
+  ["follow-up copied", 40, () => { const s = pick(snippets); const screen = plain(); return { screen, turns: [{ you: `Copy ${s}.`, reply: act("📋", put({ w: cap(s) + ".", to: "clipboard" })) }, { ...pick([{ you: "In capitals.", reply: act("📋", put({ w: s.toUpperCase() + ".", to: "clipboard" })) }, { you: "Add thanks at the end.", reply: act("📋", put({ w: cap(s) + ". Thanks.", to: "clipboard" })) }]), screen: copied(screen, cap(s) + ".") }] }; }],
+  ["undo", 40, () => { const s = pick(snippets), screen = emptyBox(); return { screen, turns: [{ you: `Type ${s}.`, reply: act("✍️", put({ w: cap(s) + ".", to: "cursor" })) }, { you: pick(["Undo.", "Take that back.", "Undo that."]), reply: act("↩️", { t: "keys", k: ["cmd+z"] }), screen: typed(screen, cap(s) + ".") }] }; }],
   ["answer then copy", 50, () => { const [q, a, w] = pick([["What's the capital of Norway?", "The capital of Norway is Oslo.", "Oslo"], ["Who wrote Dracula?", "Dracula was written by Bram Stoker.", "Bram Stoker"], ["What's seven times eight?", "Seven times eight is fifty-six.", "56"], ["What's the tallest animal?", "The tallest animal is the giraffe.", "Giraffe"], ["What's the chemical symbol for gold?", "The symbol for gold is Au.", "Au"]]); return { screen: plain(), turns: [{ you: q, reply: say(a) }, { you: pick(["Copy the answer.", "Put that on my clipboard.", "Copy it."]), reply: act("📋", put({ w, to: "clipboard" })) }] }; }],
   ["copy selection", 60, () => ({ screen: pick([onPage, inBox])(), turns: [{ you: pick(["Copy the selected text.", "Copy what I've selected.", "Copy that bit."]), reply: act("📋", put({ from: "selection", to: "clipboard" })) }] })],
   ["selection language", 60, () => { const l = pick(languages); return { screen: onPage(), turns: [pick([{ you: `Copy this in ${l}.`, reply: act("📋", put({ from: "selection", change: `in ${l}`, to: "clipboard" })) }, { you: `Read this out in ${l}.`, reply: act("🔊", put({ from: "selection", change: `in ${l}`, to: "voice" })) }])] }; }],
@@ -146,7 +151,7 @@ char ::= [^"\\\x7F\x00-\x1F]`;
 // reply is learned. The prompt is core + tools with no examples: training
 // replaces them, and a short prompt is quicker.
 if (argv.includes("--build")) {
-  const words: Record<string, string[]> = JSON.parse(readFileSync(join(out, "wordings.json"), "utf8"));
+  const wf = join(out, "wordings.json"), words: Record<string, string[]> = existsSync(wf) ? JSON.parse(readFileSync(wf, "utf8")) : {};
   const p = (f: string) => readFileSync(join(import.meta.dir, "prompts2", f), "utf8").trim();
   const system = [p("core.txt"), p("tools.txt")].join("\n\n");
   // The local model often drops or changes details, so a rewording is kept only
@@ -158,13 +163,13 @@ if (argv.includes("--build")) {
   const chats: { line: string; messages: Json[] }[] = [];
   let reworded = 0, noise = 0;
   for (const e of made) {
-    const user = (you: string) => ({ role: "user", content: `(Now: ${e.screen})\n${you}` }), bot = (r: Json) => ({ role: "assistant", content: JSON.stringify(r) });
+    const user = (t: Turn, you = t.you) => ({ role: "user", content: `(Now: ${t.screen ?? e.screen})\n${you}` }), bot = (r: Json) => ({ role: "assistant", content: JSON.stringify(r) });
     e.turns.forEach((t, k) => {
-      const before = e.turns.slice(0, k).flatMap((b) => [user(b.you), bot(b.reply)]);
+      const before = e.turns.slice(0, k).flatMap((b) => [user(b), bot(b.reply)]);
       let you = t.you; const g = good(you), x = rnd();
       if (x < 0.4 && g.length) { you = pick(g); reworded++; } else if (x < 0.7) { you = noisy(you); noise++; }
       if (tests.has(norm(you))) you = t.you;
-      chats.push({ line: t.you, messages: [{ role: "system", content: system }, ...before, user(you), bot(t.reply)] });
+      chats.push({ line: t.you, messages: [{ role: "system", content: system }, ...before, user(t, you), bot(t.reply)] });
     });
   }
   for (let i = chats.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [chats[i], chats[j]] = [chats[j], chats[i]]; }
