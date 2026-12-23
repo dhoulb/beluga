@@ -65,7 +65,7 @@ Dave, 2026-12-14: code never alters what goes into a model or what comes out. It
 
 ## Current state
 
-2026-12-23: the Brain's prompt, reply format and tools were replaced with the ones the golden suite tests. The package builds on Dave's Mac and all 207 unit tests pass. The new tools have not yet run on real apps, so the live results below are the old tools'.
+2026-12-23: the Brain's prompt, reply format and tools were replaced with the ones the golden suite tests. The package builds on Dave's Mac (macOS 27.3.1) and all 212 unit tests pass. Golden suite there, with the app's own model (Gemma 4 E4B Q4_0): 462 of 494 turns right, 11 of the misses harmful (wrong place, sent, or keys). The new tools have not yet run on real apps, so the live results below are the old tools'.
 
 2026-12-14 (overnight, on Dave's Mac, Gemma 4 E4B on llama.cpp): real text turns ran through the whole app with `--turns-test` and the Learn demos with `--demo-test` (heard with Parakeet from the demo voice):
 

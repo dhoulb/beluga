@@ -4,7 +4,7 @@ The intended features of Beluga, and the status of each. Keep this file true: wh
 
 Status values: **Working** (checked on a Mac), **Built** (compiles and unit tests pass, not yet checked by real use), **Stub** (shows in the UI, does nothing yet), **Planned** (agreed, no code yet).
 
-Last checked: 2026-12-23. The app builds and all 207 unit tests pass. The Models window, Settings and the notch overlay were checked with `--snapshot`. A real spoken conversation has not been tested yet.
+Last checked: 2026-12-23. The app builds and all 212 unit tests pass. The Models window, Settings and the notch overlay were checked with `--snapshot`. A real spoken conversation has not been tested yet.
 
 ## Principles
 
@@ -154,7 +154,7 @@ The tools and prompt were replaced on 2026-12-23. "Built" below means: unit test
 
 | Feature | Status | Notes |
 | --- | --- | --- |
-| One prompt, tested as the app uses it | Built | Made from `app/eval` (`BrainPrompt.swift`). The golden suite has 494 turns, 64 of them as the app sends them. Best so far: 143 of the 152 main turns, up from 118 (2026-12-22) |
+| One prompt, tested as the app uses it | Built | Made from `app/eval` (`BrainPrompt.swift`). The golden suite has 494 turns, 64 of them as the app sends them. On Dave's Mac with the app's model, 2026-12-23: 462 of 494 right, 142 of the 152 main turns (118 on 2026-12-22), 11 harmful misses |
 | Copy: "copy this", "copy all of that", "copy your last answer", "copy just the booking code" | Built | The Brain says where the text is and code copies it word for word; only new or changed words go through the Brain |
 | Dictation: "copy this…", "take a note…", "write this…", "jot this down…" | Built | Notch shows ✍️. Questions in the note do not end it. Ends on an end phrase ("done", "that's it"), the hotkey, Stop listening, or its own silence (2 s if the note looks finished, else 4 s) |
 | Type at the cursor, over the selection, in place of the box, or after its text | Built | Accessibility insert (Chrome and Electron apps have theirs switched on first), else typed as keystrokes; never pastes. Only into the app the user is in or named; never into password boxes or while the screen is locked. Read back after. Asks for Accessibility on first use |
@@ -171,7 +171,7 @@ The tools and prompt were replaced on 2026-12-23. "Built" below means: unit test
 | Read places: "what's on my clipboard?", "sum up this page", "what does my Notes window say?" | Built | Selection, box, page, window, tab, files, clipboard, a terminal's last lines. Up to 4,000 characters whole; from longer text the start and the lines that fit the question |
 | Read out: "read me this page", "read me all of it" | Built | Goes straight to the voice, not through the Brain |
 | Files: "save this to my desktop as plan.txt", "add this to my todo file" | Built | Home folder only. Never replaces a file: adds to the end, or makes a new one beside it |
-| Several things in one turn: "copy this, make it capitals and type it back" | Built | The Brain lists the steps first, then one tool for each. A failed step stops the rest. Hard ones: 54 of 59 |
+| Several things in one turn: "copy this, make it capitals and type it back" | Built | The Brain lists the steps first, then one tool for each. A failed step stops the rest. Hard ones: 56 of 59 |
 | Something not found goes back to the Brain | Built | "no box called subject. Boxes here: To, Message." It asks or tries again, at most 3 rounds |
 | "A bit more", "do that again", "make it shorter" | Built | The Brain sees its own past tools and what it said in the conversation |
 | Can't do: rename, move or delete files, screenshots, formatting, buying | Built | One short line that it can't. The most common harmful miss is acting when it should refuse (2 of the 152 main turns) |
