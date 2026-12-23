@@ -54,6 +54,8 @@ public final class OpenAICompatibleClient {
     /// Shown in errors ("llama.cpp", "Ollama").
     public let runnerName: String
     private let session: URLSession
+    /// llama.cpp and Beluga's LiteRT server hold a reply to a grammar. Ollama does not.
+    var takesGrammar: Bool { runnerName != RunnerKind.ollama.displayName }
 
     public init(baseURL: URL, runnerName: String, session: URLSession = .shared) {
         self.baseURL = baseURL
@@ -108,7 +110,7 @@ public final class OpenAICompatibleClient {
                     let body = Self.chatBody(
                         model: model, messages: messages, system: system, stream: true,
                         jsonSchema: nil, temperature: nil, maxTokens: nil,
-                        grammar: self.runnerName == "llama.cpp" ? grammar : nil
+                        grammar: self.takesGrammar ? grammar : nil
                     )
                     let request = try self.makeJSONRequest(path: "v1/chat/completions", body: body, timeout: 300)
                     let bytes: URLSession.AsyncBytes
@@ -208,7 +210,7 @@ public final class OpenAICompatibleClient {
                 "json_schema": ["name": "reply", "strict": true, "schema": jsonSchema] as [String: Any]
             ] as [String: Any]
         }
-        // A GBNF grammar (llama.cpp only): the reply cannot break its syntax.
+        // A GBNF grammar (not on Ollama): the reply cannot break its syntax.
         if let grammar { body["grammar"] = Self.grammar(grammar, for: model) }
         if let temperature { body["temperature"] = temperature }
         if let maxTokens { body["max_tokens"] = maxTokens }

@@ -19,8 +19,9 @@ final class ModelCatalogTests: XCTestCase {
                 XCTAssertFalse(choices.contains { $0.label.contains("recommended") })
             }
         }
-        // The Brain offers a few models, not just one.
-        for runner in RunnerKind.allCases {
+        // The Brain offers a few models, not just one. LiteRT runs only Gemma.
+        XCTAssertEqual(ModelCatalog.options(for: .brain, runner: .litert).count, 2)
+        for runner in [RunnerKind.llamaCpp, .ollama] {
             XCTAssertGreaterThanOrEqual(ModelCatalog.options(for: .brain, runner: runner).count, 6)
         }
         XCTAssertNotNil(ModelCatalog.recommended(for: .voice, runner: .ollama))

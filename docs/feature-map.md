@@ -8,11 +8,11 @@ Last checked: 2026-12-14. The app builds and all 162 unit tests pass. The Models
 
 ## Principles
 
-- Private and local. All models run on the Mac through llama.cpp or Ollama. No data leaves the Mac unless the user picks a cloud provider (planned).
+- Private and local. All models run on the Mac through llama.cpp, Ollama or LiteRT. No data leaves the Mac unless the user picks a cloud provider (planned).
 - Natural pace of conversation, not "talk, stop, wait".
 - Beluga is not human and does not pretend to be. Its emoji reactions show feedback and mood, like the coloured auras of the drones in Iain M. Banks' Culture novels.
 - Short answers by default: one or two sentences, then stop.
-- Use llama.cpp or Ollama for inference. Never write our own.
+- Use llama.cpp, Ollama or LiteRT for inference. Never write our own.
 - Native macOS code only (Swift, SwiftUI, AppKit). No external dependencies.
 - Every option that works offline says "(local)" in the UI.
 
@@ -106,11 +106,13 @@ Last checked: 2026-12-14. The app builds and all 162 unit tests pass. The Models
 | --- | --- | --- |
 | Beluga's llama-server stops when Beluga quits, is killed, or crashed last time | Built | Checked on a Mac: quit and `kill` both stop it; pid file catches crashes (only servers whose Beluga is gone) |
 | Pick the runner that's ready: until the user picks a runner, Ollama is chosen when it already has a Brain model and llama.cpp has none | Built | `RunnerKind.readyKind`, run at launch; the automatic pick is not saved |
-| Runner: llama.cpp (local, default) or Ollama (local), in the Brain section | Working | Only the Brain needs it (Dave, 2026-12-14). Checked with `--snapshot`; both detected on this Mac |
+| Runner: llama.cpp (local, default), Ollama (local) or LiteRT (local), a dropdown in the Brain section | Working | Only the Brain needs it (Dave, 2026-12-14). Checked with `--snapshot`; both detected on this Mac |
 | llama.cpp is the default, unless only Ollama is installed | Built | |
 | Beluga starts and stops its own llama.cpp server | Working | Router mode on a free port; seen starting and stopping with the app |
 | Install llama.cpp from GitHub releases | Built | Newest release with a macOS archive, into Application Support. Not yet run for real |
 | Install Ollama | Built | Opens ollama.com/download |
+| LiteRT runner: Gemma 4 E4B and E2B on the GPU, with Install and Download | Built | Dave, 2026-12-23. Install, start and grammar replies checked on a Mac in a throwaway folder; not yet used in a real conversation. Timed on Dave's Mac with E4B and a prompt of about 8,600 tokens, against llama.cpp: reads it in 6.6 s against 7.2 s, writes 66 tokens a second against 57, about 18% less chip energy per token written |
+| LiteRT on the Neural Engine | Planned | Needs macOS 27. Google has published only Gemma 4 E2B for it, and no steps for converting our own |
 | Cloud services for the Brain "coming soon" | Stub | A line in the Brain description |
 | Banner until a runner and Brain are installed | Working | Checked with `--snapshot` |
 | Listening: only speech models (Automatic, Mac speech, Parakeet, Whisper) | Built | Dave, 2026-12-14: chat models that take audio (Gemma E2B) are no longer listed |

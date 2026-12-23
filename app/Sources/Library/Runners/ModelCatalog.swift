@@ -187,12 +187,17 @@ public enum ModelCatalog {
                 gguf("Qwen3.8-Flash-Next", "Qwen 3.8 Flash Next", 93_700_000_000, "unsloth/Qwen3.8-Flash-Next-GGUF", [],
                      quant: "UD-IQ4_XS", memoryGB: 128, build: 10_665)
             ]
+        case (.brain, .litert):
+            return [
+                litert("gemma-4-E4B-it-gpu", "Gemma 4 E4B", 3_360_000_000, "litert-community/gemma-4-E4B-it-litert-lm"),
+                litert("gemma-4-E2B-it-gpu", "Gemma 4 E2B", 2_390_000_000, "litert-community/gemma-4-E2B-it-litert-lm")
+            ]
         case (.listening, _):
             return []
         case (.voice, .ollama):
             // Apache 2.0. The `phonon:40m-*` tags are CC BY-NC, so not used.
             return [ollama("phonon", "Phonon", 112_000_000)]
-        case (.voice, .llamaCpp):
+        case (.voice, .llamaCpp), (.voice, .litert):
             return []
         }
     }
@@ -220,6 +225,11 @@ public enum ModelCatalog {
                              quant: String = "Q4_K_M", memoryGB: Int = 0, build: Int = 0) -> CatalogModel {
         CatalogModel(id: id, displayName: name, runner: .llamaCpp, approximateSize: size, huggingFaceRepo: repo, files: files,
                      quant: quant, minimumMemoryGB: memoryGB, minimumBuild: build)
+    }
+
+    /// The id is the file name: LiteRT's models are one file each.
+    private static func litert(_ id: String, _ name: String, _ size: Int64, _ repo: String) -> CatalogModel {
+        CatalogModel(id: id, displayName: name, runner: .litert, approximateSize: size, huggingFaceRepo: repo, files: [id + ".litertlm"])
     }
 
     /// The default selection for a role.

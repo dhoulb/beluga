@@ -272,7 +272,7 @@ struct ModelsView: View {
                 roleSection(.listening, title: "Listening",
                             detail: "Turns your speech into text. Parakeet and Whisper are more accurate than your Mac's built-in recognition. Automatic picks the best one you have downloaded.")
                 roleSection(.brain, title: "Brain",
-                            detail: "Understands what you say, decides when you've finished, and writes the answer. It runs in llama.cpp or Ollama, apps that run AI models on your Mac. Cloud services such as OpenAI are coming soon.")
+                            detail: "Understands what you say, decides when you've finished, and writes the answer. It runs in llama.cpp, Ollama or LiteRT, apps that run AI models on your Mac. Cloud services such as OpenAI are coming soon.")
                 roleSection(.voice, title: "Voice",
                             detail: "Speaks the answer. Kokoro sounds more natural than your Mac's built-in voice.")
             }
@@ -312,10 +312,11 @@ struct ModelsView: View {
     @ViewBuilder
     private var runnerRows: some View {
         Picker("Runner", selection: $setup.runnerKind) {
-            Text("llama.cpp (local)").tag(RunnerKind.llamaCpp)
-            Text("Ollama (local)").tag(RunnerKind.ollama)
+            ForEach(RunnerKind.allCases) { kind in
+                Text("\(kind.displayName) (local)").tag(kind)
+            }
         }
-        .pickerStyle(.radioGroup)
+        .pickerStyle(.menu)
         HStack {
             if let transfer = setup.transfers[ModelSetup.runnerTransferKey] {
                 Spacer()

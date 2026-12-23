@@ -51,11 +51,8 @@ enum Snapshot {
             BelugaWindows.show(.models, for: model)
             after(1.0) {
                 capture(main, "models-\(originalRunner.rawValue).png", height: 1350, into: directory)
-                // The other runner too, then put the user's choice back.
-                let other: RunnerKind = originalRunner == .ollama ? .llamaCpp : .ollama
-                setup.runnerKind = other
-                after(4.0) {
-                    capture(main, "models-\(other.rawValue).png", height: 1350, into: directory)
+                // The other runners too, then put the user's choice back.
+                captureRunners(RunnerKind.allCases.filter { $0 != originalRunner }, setup: setup, into: directory) {
                     setup.runnerKind = originalRunner
                     BelugaWindows.show(.history, for: model)
                     after(1.0) {
@@ -69,6 +66,16 @@ enum Snapshot {
                     }
                 }
             }
+        }
+    }
+
+    /// The Models tab with each of these runners in turn.
+    private static func captureRunners(_ runners: [RunnerKind], setup: ModelSetup, into directory: URL, then: @escaping () -> Void) {
+        guard let runner = runners.first else { return then() }
+        setup.runnerKind = runner
+        after(4.0) {
+            capture(BelugaWindows.mainTitle, "models-\(runner.rawValue).png", height: 1350, into: directory)
+            captureRunners(Array(runners.dropFirst()), setup: setup, into: directory, then: then)
         }
     }
 

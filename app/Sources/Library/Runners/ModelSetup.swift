@@ -109,7 +109,7 @@ public final class ModelSetup: ObservableObject {
 
     public init(defaults: UserDefaults = .standard, runners: [ModelRunner]? = nil) {
         self.defaults = defaults
-        let list = runners ?? [LlamaCppRunner(defaults: defaults), OllamaRunner()]
+        let list = runners ?? [LlamaCppRunner(defaults: defaults), OllamaRunner(), LiteRTRunner()]
         self.runners = Dictionary(uniqueKeysWithValues: list.map { ($0.kind, $0) })
         let found = Set(list.filter { $0.isInstalled() }.map(\.kind))
         installedRunners = found
@@ -427,19 +427,20 @@ public final class ModelSetup: ObservableObject {
         }
     }
 
-    /// Installs the selected runner: llama.cpp from GitHub, or opens the
+    /// Installs the selected runner (llama.cpp or LiteRT), or opens the
     /// Ollama download page.
     public func installRunner() {
         switch runnerKind {
         case .ollama:
             NSWorkspace.shared.open(OllamaRunner.downloadPage)
-        case .llamaCpp:
+        case .llamaCpp, .litert:
+            let install = runnerKind == .litert ? LiteRTInstaller.install : LlamaCppInstaller.install
             guard transfers[Self.runnerTransferKey] == nil else { return }
             transfers[Self.runnerTransferKey] = TransferProgress(fraction: nil, status: "Starting")
             problem = nil
             Task {
                 do {
-                    try await LlamaCppInstaller.install { update in
+                    try await install { update in
                         DispatchQueue.main.async { self.transfers[Self.runnerTransferKey] = update }
                     }
                     await MainActor.run { self.transfers[Self.runnerTransferKey] = nil }
