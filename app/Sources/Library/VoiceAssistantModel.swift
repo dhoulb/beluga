@@ -368,6 +368,10 @@ public class VoiceAssistantModel: ObservableObject {
 
     private func makeConversation() -> ConversationEngine {
         let engine = ConversationEngine(
+            // The Learn tab's "Try it here" box is a target like any other app.
+            tools: ToolRunner(clipboard: SystemClipboard(),
+                              keyboard: PlaygroundKeyboard(base: SystemKeyboard(), playground: playground),
+                              places: PlaygroundPlaces(base: SystemPlaces(), playground: playground)),
             configProvider: { [weak self] in
                 guard let self else {
                     return ConversationConfig(mode: .toggle, detectEndOfTurn: false, mainPrompt: SystemPrompts.brain(SystemPrompts.main),
@@ -381,7 +385,7 @@ public class VoiceAssistantModel: ObservableObject {
                     keepListening: self.keepListening,
                     wakeWord: self.effectiveWakeWord,
                     memoryMinutes: self.memoryMinutes,
-                    situation: self.defaults.object(forKey: Situation.enabledKey) as? Bool ?? true
+                    situation: self.defaults.object(forKey: NowLine.enabledKey) as? Bool ?? true
                 )
             },
             stackProvider: { [weak self] in
@@ -422,11 +426,6 @@ public class VoiceAssistantModel: ObservableObject {
             self?.history.setAnswer(answer)
         }
         engine.timers = timers
-        // The Learn tab's "Try it here" box is a target like any other app.
-        let clipboard = SystemClipboard()
-        engine.tools = ToolRunner(clipboard: clipboard,
-                                  keyboard: PlaygroundKeyboard(base: SystemKeyboard(clipboard: clipboard), playground: playground))
-        engine.context = PlaygroundContextReader(base: SystemContextReader(), playground: playground)
         FrontApp.belugaIsTarget = { [weak self] in self?.playground.isFocused ?? false }
         engine.historyProvider = { [weak self] in
             self?.history.entries ?? []

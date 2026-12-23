@@ -5,7 +5,7 @@ import SwiftUI
 
 /// The "Try it here" text box in the Learn tab (Dave, 2026-12-14). When it
 /// has focus, Beluga's own window is a target like any other app: "make
-/// this nicer", "write this…", "copy this text" and "a bit more" act on it.
+/// this nicer", "write this…" and "copy this" act on it.
 /// Beluga cannot drive its own window through Accessibility (it would wait
 /// on itself), so the tools edit the box directly. Main queue only.
 public final class Playground: ObservableObject {
@@ -52,13 +52,15 @@ public final class Playground: ObservableObject {
         textView?.selectAll(nil)
     }
 
-    /// Selects the `length` characters before the cursor.
-    public func selectBeforeCursor(length: Int) -> Bool {
-        guard let textView else { return false }
-        let range = textView.selectedRange()
-        guard range.length == 0, range.location >= length else { return false }
-        textView.setSelectedRange(NSRange(location: range.location - length, length: length))
-        return true
+    public func moveToEnd() {
+        textView?.setSelectedRange(NSRange(location: (text as NSString).length, length: 0))
+    }
+
+    /// Puts the cursor back in the box.
+    public func focus() {
+        guard let textView else { return }
+        NSApp.activate(ignoringOtherApps: true)
+        textView.window?.makeFirstResponder(textView)
     }
 }
 
@@ -87,8 +89,7 @@ struct PlaygroundTextView: NSViewRepresentable {
 
 // MARK: - Tools that know the playground
 
-/// Types into the playground when Beluga's own window is the target, else
-/// into other apps as usual.
+/// Types into the playground when it has focus, else into other apps.
 public final class PlaygroundKeyboard: KeyboardActions {
     private let base: KeyboardActions
     private let playground: Playground
@@ -102,10 +103,6 @@ public final class PlaygroundKeyboard: KeyboardActions {
         app?.pid == ProcessInfo.processInfo.processIdentifier
     }
 
-    private var targetIsBeluga: Bool {
-        isBeluga(FrontApp.current())
-    }
-
     public func check(_ app: FrontApp?) -> ActionBlock? {
         guard isBeluga(app) else { return base.check(app) }
         if FrontApp.screenIsLocked { return .screenLocked }
@@ -113,14 +110,14 @@ public final class PlaygroundKeyboard: KeyboardActions {
     }
 
     public func press(_ chords: [KeyChord]) async {
-        let own = await MainActor.run { targetIsBeluga }
-        guard own else { return await base.press(chords) }
+        guard await MainActor.run(body: { isBeluga(FrontApp.current()) }) else { return await base.press(chords) }
         await MainActor.run {
             for chord in chords {
                 switch chord.name {
                 case "cmd+a": playground.selectAll()
                 case "return": playground.insert("\n")
                 case "tab": playground.insert("\t")
+                case "delete": playground.textView?.deleteBackward(nil)
                 case "cmd+z": playground.textView?.undoManager?.undo()
                 default: break
                 }
@@ -129,8 +126,7 @@ public final class PlaygroundKeyboard: KeyboardActions {
     }
 
     public func insert(_ text: String) async -> Bool {
-        let own = await MainActor.run { targetIsBeluga }
-        guard own else { return await base.insert(text) }
+        guard await MainActor.run(body: { isBeluga(FrontApp.current()) }) else { return await base.insert(text) }
         await MainActor.run { playground.insert(text) }
         return true
     }
@@ -141,35 +137,71 @@ public final class PlaygroundKeyboard: KeyboardActions {
     }
 }
 
-/// Reads "this" from the playground when it has focus.
-public final class PlaygroundContextReader: ContextReader {
-    private let base: ContextReader
+/// The playground is the box in front when it has focus: Beluga cannot read
+/// its own window through Accessibility. Everything else is the real Mac.
+@MainActor
+public final class PlaygroundPlaces: Places {
+    private let base: Places
     private let playground: Playground
 
-    public init(base: ContextReader, playground: Playground) {
+    nonisolated public init(base: Places, playground: Playground) {
         self.base = base
         self.playground = playground
     }
 
-    public func read(app: FrontApp?) -> ThisContext? {
-        guard app?.pid == ProcessInfo.processInfo.processIdentifier else { return base.read(app: app) }
-        guard playground.isFocused else { return nil }
-        let selected = playground.selectedText
-        if !selected.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return ThisContext(kind: .selection, app: "Beluga's Learn tab", text: selected)
-        }
-        let text = playground.text
-        return text.isEmpty ? nil : ThisContext(kind: .box, app: "Beluga's Learn tab", text: text)
+    private var box: TextBox { TextBox(label: "", text: playground.text, isLong: true) }
+
+    public func frontApp() -> FrontApp? { base.frontApp() }
+
+    public func screen() async -> Screen {
+        guard playground.isFocused else { return await base.screen() }
+        var screen = Screen(app: "Beluga", window: "Learn")
+        screen.cursor = box
+        let words = ToolText.wordCount(playground.selectedText)
+        if words > 0 { screen.selection = .init(words: words, isInBox: true) }
+        return screen
     }
 
-    public func selectAllInFocus() -> Bool {
-        guard playground.isFocused else { return base.selectAllInFocus() }
+    public func bookmark() -> Bookmark {
+        guard playground.isFocused else { return base.bookmark() }
+        return Bookmark(app: base.frontApp()) { @MainActor [playground] in playground.focus() }
+    }
+
+    public func boxes() -> [TextBox] { playground.isFocused ? [box] : base.boxes() }
+    public func focusedBox() -> TextBox? { playground.isFocused ? box : base.focusedBox() }
+
+    public func read(_ spot: Place.Spot) throws -> PlaceContent {
+        guard playground.isFocused, spot != .files else { return try base.read(spot) }
+        guard spot == .selection else { return PlaceContent(label: spot == .page ? "page" : "box", text: playground.text) }
+        guard !playground.selectedText.isEmpty else { throw StepError.notFound("nothing is selected.") }
+        return PlaceContent(label: "selection", text: playground.selectedText)
+    }
+
+    public func selectAll() -> Bool {
+        guard playground.isFocused else { return base.selectAll() }
         playground.selectAll()
         return true
     }
 
-    public func selectBeforeCursor(length: Int) -> Bool {
-        guard playground.isFocused else { return base.selectBeforeCursor(length: length) }
-        return playground.selectBeforeCursor(length: length)
+    public func moveToEnd() -> Bool {
+        guard playground.isFocused else { return base.moveToEnd() }
+        playground.moveToEnd()
+        return true
     }
+
+    public func goTo(app: String) async throws -> Bool { try await base.goTo(app: app) }
+    public func goTo(window: String) async throws { try await base.goTo(window: window) }
+    public func goTo(tab: Place.Tab, app: String) async throws { try await base.goTo(tab: tab, app: app) }
+    public func goTo(box name: String) async throws {
+        guard playground.isFocused else { return try await base.goTo(box: name) }
+        throw StepError.notFound("no box called \(name).")
+    }
+    public func goToMainBox() async -> Bool { playground.isFocused ? true : await base.goToMainBox() }
+    public func goToBrowser() async throws { try await base.goToBrowser() }
+    public func text(of file: URL) -> String? { base.text(of: file) }
+    public func handOver(_ content: PlaceContent, to app: String) async throws -> Bool { try await base.handOver(content, to: app) }
+    public func open(_ link: URL, inFrontTab: Bool) async throws { try await base.open(link, inFrontTab: inFrontTab) }
+    public func open(files: [URL]) async throws { try await base.open(files: files) }
+    public func pressSend() async -> Bool { playground.isFocused ? false : await base.pressSend() }
+    public func file(named name: String) -> URL? { base.file(named: name) }
 }

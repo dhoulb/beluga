@@ -214,9 +214,23 @@ public struct OverlayState: Equatable {
 /// time carries on. Only in memory, so Quit forgets everything.
 public struct ConversationMemory {
     public struct Exchange: Equatable {
-        public let user: String
-        public let assistant: String
+        /// What the user said, and what Beluga said back.
+        public let words: String
+        public let spoken: String
+        /// The messages as the Brain got and wrote them (Now line, tools,
+        /// notes from code), so they are still in the prompt cache.
+        public var messages: [[String: String]]
+
+        public init(words: String, spoken: String, messages: [[String: String]]) {
+            self.words = words
+            self.spoken = spoken
+            self.messages = messages
+        }
     }
+
+    /// A note from code longer than this many characters (a page, the
+    /// clipboard) is cut in the history: its answer is there.
+    static let longestNote = 600
 
     /// Dave (2026-12-14): keep the context until a break, unless it gets
     /// huge. What counts is its length in tokens, not the number of turns.
@@ -264,19 +278,24 @@ public struct ConversationMemory {
 
     public init() {}
 
+    /// Every message, oldest first.
+    public var messages: [[String: String]] { exchanges.flatMap(\.messages) }
+
     /// Estimated tokens of all exchanges.
     public var tokenCount: Int {
-        exchanges.reduce(0) { $0 + Self.tokens(in: $1.user) + Self.tokens(in: $1.assistant) }
+        messages.reduce(0) { $0 + Self.tokens(in: $1["content"] ?? "") }
     }
 
     /// Adds an exchange. Returns true if the history was trimmed, so the
     /// caller can pre-warm the new start of it.
     @discardableResult
-    public mutating func add(user: String, assistant: String, msPerToken: Double = PromptSpeed.defaultMsPerToken) -> Bool {
-        let user = user.trimmingCharacters(in: .whitespacesAndNewlines)
-        let assistant = assistant.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !user.isEmpty, !assistant.isEmpty else { return false }
-        exchanges.append(Exchange(user: user, assistant: assistant))
+    public mutating func add(_ exchange: Exchange, msPerToken: Double = PromptSpeed.defaultMsPerToken) -> Bool {
+        var exchange = exchange
+        exchange.messages = exchange.messages.map { message in
+            guard message["role"] == "user", let text = message["content"], text.hasPrefix("(Code:"), text.count > Self.longestNote else { return message }
+            return ["role": "user", "content": text.prefix(Self.longestNote) + "…)"]
+        }
+        exchanges.append(exchange)
         let limits = Self.limits(msPerToken: msPerToken)
         guard tokenCount > limits.limit else { return false }
         while exchanges.count > 1, tokenCount > limits.trimTo {
@@ -429,8 +448,8 @@ public enum BargeIn: Equatable {
             return .listen
         }
         // "Copy this…", "take a note…" at the start.
-        if let start = CommandMatcher.dictationStart(in: heard, names: [wakeWord]),
-           own.isDisjoint(with: spokenWords(start.command)) {
+        if let note = CommandMatcher.dictationStart(in: heard, names: [wakeWord]),
+           own.isDisjoint(with: words.dropLast(note.count)) {
             return .listen
         }
         guard seconds <= maxStopSeconds else { return nil }

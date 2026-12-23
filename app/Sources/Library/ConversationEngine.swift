@@ -39,13 +39,9 @@ public struct ConversationConfig {
     public var wakeWord = WakeWord.defaultWord
     /// "Remember conversation": minutes the history is kept after listening stops.
     public var memoryMinutes = 2
-    /// The situation line (`Situation`) before the words each turn.
+    /// The Now line (`NowLine`) before the words each turn.
     /// `situation.enabled` in the defaults turns it off, for A/B tests.
     public var situation = true
-
-    /// With the wake word and "Respond after pauses" Off, this much silence
-    /// ends a turn, so a wake word conversation always ends turns by itself:
-    /// 2 s alone, 4 s as a backup to the Brain's pause checks.
 
     public init(mode: ListeningMode, detectEndOfTurn: Bool, mainPrompt: String,
                 timings: PauseTimings, keepListening: Bool = true, wakeWord: String = WakeWord.defaultWord,
@@ -121,6 +117,8 @@ public final class ConversationEngine {
     public var configProvider: () -> ConversationConfig
     /// Resolves the runner and models when a conversation starts.
     public var stackProvider: () async throws -> ModelStack
+    /// The voice that says the answers (tests use a silent one).
+    var speakerProvider: (ModelStack) -> AnswerSpeaker = { makeSpeaker(for: $0.voice, speed: $0.speed) }
 
     public private(set) var phase: Phase = .idle {
         didSet {
@@ -135,6 +133,8 @@ public final class ConversationEngine {
     public var idleTimeout: TimeInterval = 10
     /// Level needed to interrupt Beluga while it thinks or speaks.
     public var bargeInThreshold: Float = 0.05
+    /// How long a `live` scripted turn waits, as if the user were speaking.
+    var scriptedSpeakingTime: TimeInterval = 1.5
     /// How long the user must speak over Beluga to interrupt it.
     public var bargeInDuration: TimeInterval = 0.3
 
@@ -157,8 +157,6 @@ public final class ConversationEngine {
     private var stack: ModelStack?
     /// Earlier exchanges the Brain sees (see `ConversationMemory`).
     private var memory = ConversationMemory()
-    private var lastUser: String? { memory.exchanges.last?.user }
-    private var lastAssistant: String? { memory.exchanges.last?.assistant }
     /// Set when the user ended the turn before the microphone was ready.
     private var pendingFinish = false
     /// The user chose "Stop listening": no more turns after this answer.
@@ -172,8 +170,9 @@ public final class ConversationEngine {
     /// A demo turn runs (see `runScripted`): no microphone, no History
     /// entry, and no listening after the answer.
     private var isScripted = false
-    /// This turn's situation line and when it was read (`takeSituation`).
-    private var turnSituation = ""
+    /// What was on screen when the turn started, being read, and when that
+    /// began (`takeSituation`).
+    private var situation: Task<Situation?, Never>?
     private var situationAt: Date?
     /// When words were last heard. Turns of room noise with no words do not
     /// count, so a noisy room cannot keep Beluga listening forever.
@@ -194,14 +193,16 @@ public final class ConversationEngine {
     private var generation = 0
     /// The next pause check while the silence goes on (`scheduleNextCheck`).
     private var nextPauseCheck: DispatchWorkItem?
+    /// The latest pause check: an older one still waiting for the situation stops.
+    private var pauseCheckID = 0
     private var answerTask: Task<Void, Never>?
 
-    /// The current turn is a note (dictation mode), with its start command.
-    private var dictation: (kind: NoteKind, command: String)?
+    /// The user is dictating a note.
+    private var isDictating = false
     /// The app in front when the turn started: typing and keys go only there.
     private var frontApp: FrontApp?
-    /// Runs tools: clipboard, typing, keys. Only code acts.
-    public var tools: ToolRunner = .system()
+    /// The clipboard, the keyboard and the places on this Mac. Only code acts.
+    public var tools: ToolRunner
     /// A step of the turn for the live log in History ("👀 Brain waits
     /// <pause> in 0.23 s"). Called on the main queue.
     /// `listening`: the turn's words are not final yet.
@@ -210,27 +211,21 @@ public final class ConversationEngine {
     public var onScriptedTrace: ((String) -> Void)?
     /// A file or long text this turn used, for History: (file?, title, text or path).
     public var onAttachment: ((_ isFile: Bool, _ title: String, _ content: String) -> Void)?
-    /// Finds what "this" means (selection, box, Finder, terminal, browser).
-    public var context: ContextReader = SystemContextReader()
-    /// What Beluga did in the last minutes, for "a bit more" (main queue).
-    public var actions = ActionLog()
     /// Beluga's last answer from History, for "copy your last answer".
     public var lastAnswerProvider: (() -> String?)?
     /// Timers, alarms and reminders (owned by the model, so they outlive a conversation).
     public var timers: TimerStore?
     /// Past turns, newest first, for history search.
     public var historyProvider: (() -> [HistoryEntry])?
-    /// Long text held by code; the Brain sees only cards (see `BlobStore`).
-    private var blobs = BlobStore()
-    /// The most lookups (find, read) in one answer.
-    static let maxLookups = 3
-    /// The most "more" steps in one answer.
-    static let maxSteps = 4
+    /// How often the Brain may carry on from what code found in one answer.
+    static let maxRounds = 3
 
-    public init(configProvider: @escaping () -> ConversationConfig, stackProvider: @escaping () async throws -> ModelStack) {
+    public init(tools: ToolRunner, configProvider: @escaping () -> ConversationConfig,
+                stackProvider: @escaping () async throws -> ModelStack) {
         self.configProvider = configProvider
         self.stackProvider = stackProvider
         self.config = configProvider()
+        self.tools = tools
         transcriber.onPartial = { [weak self] text in
             self?.handlePartial(text)
         }
@@ -282,7 +277,7 @@ public final class ConversationEngine {
             try await MainActor.run {
                 guard self.phase == .starting else { return }
                 self.stack = stack
-                self.speaker = makeSpeaker(for: stack.voice, speed: stack.speed)
+                self.speaker = speakerProvider(stack)
                 // Within "Remember conversation" (2 minutes by default) of the
                 // last conversation, carry on from it.
                 self.memory.forgetIfStale(keepFor: TimeInterval(self.configProvider().memoryMinutes * 60))
@@ -349,7 +344,7 @@ public final class ConversationEngine {
     /// Whisper listening model and `audio` (the line spoken by the demo
     /// voice), the words come from transcribing that audio, so listening is
     /// shown for real; otherwise `text` is used. Then the turn runs as usual:
-    /// turn plan, tools, Brain, voice. Returns what Beluga heard.
+    /// Brain, tools, voice. Returns what Beluga heard.
     ///
     /// `live` (the `--turns-test` mode) runs it as a real turn instead: it
     /// goes into History with its steps, and a failed tool shows the error.
@@ -366,7 +361,7 @@ public final class ConversationEngine {
             self.config = self.configProvider()
             self.takeSituation()
         }
-        if live { try? await Task.sleep(nanoseconds: 1_500_000_000) }
+        if live { try? await Task.sleep(nanoseconds: UInt64(scriptedSpeakingTime * 1_000_000_000)) }
         var heard = text
         if let audio, case .builtIn(let model) = stack.listening {
             await MainActor.run {
@@ -379,14 +374,14 @@ public final class ConversationEngine {
             }
         }
         let question = heard
-        let setup = await MainActor.run { () -> (Int, String, [ConversationMemory.Exchange], TurnPlan) in
+        let setup = await MainActor.run { () -> (generation: Int, system: String) in
             self.stack = stack
-            self.speaker = makeSpeaker(for: stack.voice, speed: stack.speed)
+            self.speaker = speakerProvider(stack)
             self.config = self.configProvider()
             self.isScripted = !live
             self.stopAfterAnswer = true
-            self.dictation = nil
-            self.frontApp = FrontApp.current() ?? self.frontApp
+            self.isDictating = false
+            self.frontApp = self.tools.places.frontApp() ?? self.frontApp
             self.generation += 1
             self.turnEndedAt = Date()
             self.heardText = question
@@ -396,16 +391,12 @@ public final class ConversationEngine {
             }
             self.phase = .thinking
             self.onEmoji?(OverlayEmoji.thinking, .thinking)
-            let plan = TurnPlan.decide(final: question, dictation: nil,
-                                       lastAnswer: self.lastAssistant, names: ["beluga", self.config.wakeWord],
-                                       ringing: self.timers?.isRinging ?? false,
-                                       answering: Self.asksUser(self.lastAssistant ?? ""))
-            return (self.generation, self.config.mainPrompt, self.memory.exchanges, plan)
+            return (self.generation, self.config.mainPrompt)
         }
         let task = Task { [weak self] in
             guard let self else { return }
-            await self.respond(to: question, plan: setup.3, early: nil, stack: stack, system: setup.1,
-                               history: setup.2, turnGeneration: setup.0, keepGoing: false)
+            await self.respond(to: question, early: nil, stack: stack, system: setup.system,
+                               turnGeneration: setup.generation, keepGoing: false)
         }
         await MainActor.run { self.answerTask = task }
         await task.value
@@ -416,11 +407,10 @@ public final class ConversationEngine {
         return question
     }
 
-    /// Speaks a fixed line in Beluga's voice (a demo announcement).
     /// The turn that set a timer and up to two before it (memory only holds
     /// the last few minutes), for the Brain's line when it rings.
     static func timerContext(question: String, history: [ConversationMemory.Exchange]) -> String {
-        var lines = history.suffix(2).flatMap { ["User: \($0.user)", "Beluga: \($0.assistant)"] }
+        var lines = history.suffix(2).flatMap { ["User: \($0.words)", "Beluga: \($0.spoken)"] }
         lines.append("User: \(question)")
         return lines.joined(separator: "\n")
     }
@@ -451,6 +441,7 @@ public final class ConversationEngine {
         try? await say(line)
     }
 
+    /// Speaks a fixed line in Beluga's voice (a demo announcement).
     public func say(_ text: String) async throws {
         let ready = await MainActor.run { self.phase == .idle }
         guard ready else { return }
@@ -460,7 +451,7 @@ public final class ConversationEngine {
         if let rest = splitter.flush() { sentences.append(rest) }
         let speaker = await MainActor.run { () -> AnswerSpeaker in
             self.stack = stack
-            self.speaker = makeSpeaker(for: stack.voice, speed: stack.speed)
+            self.speaker = speakerProvider(stack)
             self.generation += 1
             self.phase = .speaking
             self.onEmoji?(OverlayEmoji.speaking, .speaking)
@@ -490,8 +481,8 @@ public final class ConversationEngine {
         detector.timings = config.effectiveTimings
         detector.reset()
         dropDraft()
-        dictation = nil
-        frontApp = FrontApp.current() ?? frontApp
+        isDictating = false
+        frontApp = MainActor.assumeIsolated { tools.places.frontApp() } ?? frontApp
         recognitionError = nil
         isPaused = false
         transcriptIsCurrent = false
@@ -571,7 +562,6 @@ public final class ConversationEngine {
 
         let turnGeneration = generation
         let system = config.mainPrompt
-        let history = memory.exchanges
 
         answerTask = Task { [weak self] in
             guard let self else { return }
@@ -616,22 +606,11 @@ public final class ConversationEngine {
                 self.onTrace?("📝 Heard in \(heardIn): \"\(finalQuestion)\"", false)
             }
 
-            let names = await MainActor.run { ["beluga", self.config.wakeWord] }
-            let plan = await MainActor.run {
-                TurnPlan.decide(final: finalQuestion, dictation: self.dictation,
-                                lastAnswer: self.lastAnswerProvider?() ?? self.lastAssistant, names: names,
-                                ringing: self.timers?.isRinging ?? false,
-                                answering: Self.asksUser(self.lastAssistant ?? ""))
-            }
-            await self.respond(to: finalQuestion, plan: plan, early: early, stack: stack, system: system,
-                               history: history, turnGeneration: turnGeneration, keepGoing: keepGoing)
+            await self.respond(to: finalQuestion, early: early, stack: stack, system: system,
+                               turnGeneration: turnGeneration, keepGoing: keepGoing)
         }
     }
 
-    /// True if Beluga's spoken answer ends with a question to the user, so
-    /// Beluga listens for the answer. The Brain only asks when it needs
-    /// something (its prompt forbids follow-up offers), so a final "?" is
-    /// the signal: no tool line or extra tokens needed.
     /// Adds a step to the live log. Safe from any queue.
     func trace(_ text: String) {
         DispatchQueue.main.async { [weak self] in
@@ -646,6 +625,10 @@ public final class ConversationEngine {
         String(format: "%.2f s", Date().timeIntervalSince(date))
     }
 
+    /// True if Beluga's spoken answer ends with a question to the user, so
+    /// Beluga listens for the answer. The Brain only asks when it needs
+    /// something (its prompt forbids follow-up offers), so a final "?" is
+    /// the signal: no tool line or extra tokens needed.
     static func asksUser(_ spoken: String) -> Bool {
         // Emoji are shown, not spoken: "When? ⏰" asks.
         PauseWords.splitEmoji(spoken).text.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "\"'”’)"))).hasSuffix("?")
@@ -673,7 +656,7 @@ public final class ConversationEngine {
         // A placeholder question after the history: a history that ends on
         // Beluga's answer is laid out differently at the end, which left
         // about 40 tokens to read again (122 ms against 55 ms, measured).
-        let messages = Self.brainMessages(question: "ok", history: memory.exchanges)
+        let messages = memory.messages + [["role": "user", "content": "ok"]]
         let system = config.mainPrompt
         latencyLog.log("History trimmed to \(self.memory.tokenCount) tokens; pre-warming")
         Task.detached(priority: .utility) {
@@ -683,72 +666,100 @@ public final class ConversationEngine {
         }
     }
 
-    // MARK: - Early answer
+    // MARK: - Situation
 
-    /// The situation line for this turn (`Situation`), with a new line
-    /// after it, or "". Taken once when the turn starts (again on the first
-    /// words if the turn waited over 20 s), never per pause, and put before
-    /// the words: `takeSituation` pre-warms history plus the line, so the
-    /// line is already cached when the words arrive (Dave, 2026-12-14).
-    var situationPrefix: String { turnSituation.isEmpty ? "" : turnSituation + "\n" }
+    /// What the Brain's Now line needs from the start of the turn.
+    struct Situation {
+        var screen: Screen
+        /// The line so far, without its brackets: the screen, then what
+        /// Beluga just said.
+        var line: String
+    }
 
-    /// Reads the facts for this turn and pre-warms them. Main thread.
+    /// Reads what is on screen when a turn starts (again on the first words
+    /// if the turn waited over 20 s), never per pause, and pre-warms the
+    /// history plus the line, so it is already cached when the words arrive
+    /// (Dave, 2026-12-14). Main thread.
     func takeSituation() {
         guard config.situation else {
-            turnSituation = ""
+            situation = nil
             return
         }
-        let started = Date()
-        let app = FrontApp.current()
-        // Only a word count, never the text: the Brain reads it with a tool.
-        var clipboardWords: Int?
-        if case .text(let clip) = tools.clipboard.readText() { clipboardWords = ToolRunner.wordCount(clip) }
-        turnSituation = Situation.text(now: Date(), appName: app?.name, window: Situation.windowTitle(of: app),
-                                       selected: Situation.hasSelection(), clipboardWords: clipboardWords,
-                                       timers: timers?.summary() ?? "")
         situationAt = Date()
-        latencyLog.log("Situation read in \(Date().timeIntervalSince(started) * 1000, format: .fixed(precision: 0)) ms")
-        guard let stack else { return }
-        let messages = Self.brainMessages(question: turnSituation, history: memory.exchanges)
         let system = config.mainPrompt
-        Task.detached(priority: .utility) {
-            _ = try? await stack.client.warm(model: stack.brain, messages: messages, system: system)
+        situation = Task { @MainActor [weak self] in
+            guard let self else { return nil }
+            let started = Date()
+            let screen = await self.tools.places.screen()
+            // Only a word count, never the text: the Brain reads it with a tool.
+            let now = NowLine.text(screen, clipboard: self.tools.clipboard.read(), timers: self.timers?.items ?? [],
+                                   ringing: self.timers?.ringing ?? [], now: Date())
+            let spoken = self.memory.exchanges.suffix(2).map(\.spoken)
+            let line = now + NowLine.justSaid(spoken.last, before: spoken.count > 1 ? spoken[0] : nil)
+            latencyLog.log("Situation read in \(Date().timeIntervalSince(started) * 1000, format: .fixed(precision: 0)) ms")
+            if let stack = self.stack {
+                let messages = self.memory.messages + [["role": "user", "content": Self.nowLine(line) + "ok"]]
+                Task.detached(priority: .utility) {
+                    _ = try? await stack.client.warm(model: stack.brain, messages: messages, system: system)
+                }
+            }
+            return Situation(screen: screen, line: line)
         }
     }
 
-    /// The Brain's messages: the earlier exchanges, then the question.
-    static func brainMessages(question: String, history: [ConversationMemory.Exchange]) -> [[String: String]] {
-        var messages: [[String: String]] = []
-        for exchange in history {
-            messages.append(["role": "user", "content": exchange.user])
-            messages.append(["role": "assistant", "content": exchange.assistant])
+    private static func nowLine(_ line: String) -> String { "(Now: \(line))\n" }
+
+    /// The user's words as the Brain gets them, after the Now line. The app
+    /// the words name goes last in the line, so what comes before stays cached.
+    @MainActor
+    private func brainQuestion(_ words: String, situation: Situation?) -> String {
+        guard let situation else { return words }
+        var line = situation.line
+        // "Copy your last answer" when that conversation is over.
+        if memory.exchanges.isEmpty, !Set(spokenWords(words)).isDisjoint(with: ["answer", "said"]) {
+            line += NowLine.justSaid(lastAnswerProvider?(), before: nil)
         }
-        messages.append(["role": "user", "content": question])
-        return messages
+        return Self.nowLine(line + NowLine.named(in: words, screen: situation.screen)) + words
     }
+
+    // MARK: - Early answer
 
     /// On a pause, the Brain gets the words so far and a tag with the
     /// silence so far ("<pause 5s>", Dave 2026-12-14). Each check adds only
-    /// a few tokens to cached text. It either waits (a line "… 👀": the emoji
-    /// shows as a reaction and the turn goes on) or starts its answer, which
+    /// a few tokens to cached text. It either waits (its emoji shows as a
+    /// reaction and the turn goes on) or starts its answer, which
     /// ends the turn and is used as the answer if the words are the same.
     /// The history and the words are cached, so each check costs only the
     /// new tokens (measured 2026-12-14: decision in about 230 ms, better
     /// than the emotion model it replaced: 9 of 10 against 4 of 10).
     private func checkPause(count: Int = 0) {
         dropDraft()
-        guard config.checksPauses, let stack, dictation == nil,
+        guard config.checksPauses, let stack, !isDictating,
               stack.listening == .mac || transcriptIsCurrent else { return }
         let words = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty else { return }
+        let turnGeneration = generation
+        pauseCheckID += 1
+        let id = pauseCheckID
+        Task { @MainActor [weak self] in
+            // Usually read long ago, at the start of the turn.
+            let situation = await self?.situation?.value ?? nil
+            guard let self, self.generation == turnGeneration, self.pauseCheckID == id, self.phase == .listening else { return }
+            self.askBrain(about: words, situation: situation, count: count, stack: stack)
+        }
+    }
+
+    @MainActor
+    private func askBrain(about words: String, situation: Situation?, count: Int, stack: ModelStack) {
         let marker = PauseTimings.tag(seconds: PauseTimings.checkTimes(after: count))
-        let messages = Self.brainMessages(question: situationPrefix + words + " " + marker, history: memory.exchanges)
+        let question = brainQuestion(words, situation: situation) + " " + marker
+        let messages = memory.messages + [["role": "user", "content": question]]
         let turnGeneration = generation
         let asked = Date()
         var made: AnswerDraft?
         let check = AnswerDraft(
             question: words,
-            source: stack.client.streamChat(model: stack.brain, messages: messages, system: config.mainPrompt, grammar: ToolPrompts.grammar)
+            source: stack.client.streamChat(model: stack.brain, messages: messages, system: config.mainPrompt, grammar: BrainPrompt.grammar)
         ) { [weak self] start in
             DispatchQueue.main.async {
                 guard let self, self.generation == turnGeneration, self.phase == .listening,
@@ -1016,8 +1027,7 @@ public final class ConversationEngine {
 
 /// A Brain answer that started early, on a pause. Its pieces are kept
 /// until the turn ends and reads `stream`; `cancel()` stops the request.
-/// `onStart` says once how the reply starts: a wait line ("… 👀") or an
-/// answer (anything else, a tool line too).
+/// `onStart` says once how the reply starts: a wait, or an answer (tools too).
 final class AnswerDraft {
     enum Start: Equatable {
         case wait(emoji: String)
@@ -1045,7 +1055,7 @@ final class AnswerDraft {
                     if let start = Self.start(of: head, finished: false) {
                         decided = true
                         onStart?(start)
-                        // A wait line is the whole reply.
+                        // A wait is the whole reply.
                         if case .wait = start { break }
                     }
                 }
@@ -1058,28 +1068,27 @@ final class AnswerDraft {
         }
     }
 
-    /// How a reply starts, once that is clear: "…" (or "...") then an
-    /// optional emoji on the first line is a wait; anything else is an
-    /// answer. nil while it is not clear yet.
+    /// How a reply starts, once that is clear: its kind says if the Brain
+    /// waits (also for words not said to it), and "say" holds the emoji to
+    /// show. A plain "… 👀" also waits: Ollama has no grammar to stop one.
+    /// nil while it is not clear yet.
     static func start(of head: String, finished: Bool) -> Start? {
-        let text = head.drop { $0.isWhitespace }
+        let text = head.trimmingCharacters(in: .whitespacesAndNewlines)
+        func wait(_ words: String) -> Start {
+            .wait(emoji: PauseWords.splitEmoji(words).emoji.last ?? "")
+        }
         guard let first = text.first else { return finished ? .wait(emoji: "") : nil }
         if first == "{" {
-            // The JSON reply: {"wait":"👀"} waits; "do" or "say" answers.
-            guard let key = BrainStreamParser.firstKey(String(text)) else { return finished ? .wait(emoji: "") : nil }
-            guard key == "wait" else { return .answer }
-            var reader = ReplyJSON()
-            for char in text {
-                if case .wait(let emoji) = reader.feed(char) { return .wait(emoji: emoji) }
+            var parser = BrainStreamParser()
+            _ = parser.append(text)
+            if parser.kind == "wait" || parser.kind == "ignore" {
+                return finished || text.hasSuffix("}") ? wait(parser.spokenText) : nil
             }
-            return finished ? .wait(emoji: "") : nil
+            // "act", "answer"…, or a reply with no kind.
+            return parser.kind.isEmpty && !text.contains("\"say\"") && !text.contains("\"do\"") && !finished ? nil : .answer
         }
         guard first == "…" || first == "." else { return .answer }
-        guard finished || text.contains("\n") else { return nil }
-        let line = text.split(separator: "\n", maxSplits: 1).first.map(String.init) ?? ""
-        let rest = line.drop { $0 == "…" || $0 == "." || $0.isWhitespace }
-        let emoji = rest.isEmpty ? "" : PauseWords.sanitizeEmoji(String(rest))
-        return .wait(emoji: emoji)
+        return finished || head.drop(while: \.isWhitespace).contains("\n") ? wait(text) : nil
     }
 
     func cancel() {
@@ -1105,10 +1114,10 @@ extension ConversationEngine {
     fileprivate func handleCommands() -> Bool {
         let text = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return false }
-        if dictation != nil {
+        if isDictating {
             // A note: only an end phrase or a pause ends it.
             stopModelsForNote()
-            if CommandMatcher.dictationEnd(in: text) != nil {
+            if CommandMatcher.dictationEnds(in: text) {
                 latencyLog.log("Note ended by its end phrase")
                 trace("✍️ Dictation ended by its end phrase")
                 endTurn(byUser: false)
@@ -1118,25 +1127,20 @@ extension ConversationEngine {
             return true
         }
         switch CommandMatcher.match(text, names: ["beluga", config.wakeWord]) {
-        case .startDictation(let kind, let command):
+        case .dictation(let hasWords):
             latencyLog.log("Note started")
             trace("✍️ Dictation started")
-            dictation = (kind, command)
+            isDictating = true
             stopModelsForNote()
             onEmoji?(OverlayEmoji.dictating, .listening)
-            let note = CommandStripper.note(from: text, start: command, end: CommandMatcher.dictationEnd(in: text))
-            if !note.isEmpty, CommandMatcher.dictationEnd(in: text) != nil {
+            if hasWords, CommandMatcher.dictationEnds(in: text) {
                 endTurn(byUser: false)
             } else {
-                setNoteSilence(for: note.isEmpty ? "" : text)
+                setNoteSilence(for: hasWords ? text : "")
             }
             return true
-        case .stop(let command) where CommandMatcher.aloneStops.contains(command):
-            // "Turn off…" may go on ("…the lights"): the turn ends as normal,
-            // and the plan at the end checks the whole turn again.
-            return false
-        case .copyBack, .stop, .keys:
-            // Code knows what to do: end the turn now, no model needed.
+        case .endsTurn:
+            // The request is complete: no need to ask the Brain if it is.
             latencyLog.log("Turn ended by a command")
             trace("⏹ Turn ended by a command in your words")
             endTurn(byUser: false)
@@ -1178,149 +1182,66 @@ extension ConversationEngine {
 
     // MARK: End of turn
 
-    /// The end of a turn: code runs the commands it recognised, then the
-    /// Brain speaks (a short line about what code did, or a normal answer
-    /// that may start with a tool line).
-    fileprivate func respond(to question: String, plan: TurnPlan, early: AnswerDraft?, stack: ModelStack, system: String,
-                             history: [ConversationMemory.Exchange], turnGeneration: Int, keepGoing: Bool) async {
-        var brainQuestion = question
-        var historyNote: String?
+    /// The end of a turn: the Brain gets the Now line and the words, and its
+    /// reply is followed as it streams. Each tool runs as soon as it is
+    /// written; its emoji or words wait until the tools worked. When code
+    /// found something, or could not find a place, the Brain hears it and
+    /// carries on in the same cached conversation. Code never changes what
+    /// the Brain wrote, and never acts by itself (Dave, 2026-12-14).
+    @MainActor
+    fileprivate func respond(to question: String, early: AnswerDraft?, stack: ModelStack, system: String,
+                             turnGeneration: Int, keepGoing: Bool) async {
+        let earlier = memory.messages
+        var user = brainQuestion(question, situation: await situation?.value ?? nil)
         var draft = early
-        let tools = self.tools
-        let app = await MainActor.run { self.frontApp }
-
-        // Code reads the words (`plan`), but only the Brain decides to act
-        // (Dave, 2026-12-14: code fast paths guess wrong). Code's reading goes
-        // to the Brain as a hint with the facts it found; the Brain writes the
-        // tool line and the text, and code follows it. Code never changes
-        // what the Brain wrote. Only the hotkey acts with no model.
-        var thisContext: ThisContext?
-        var againEntry: ActionLog.Entry?
-        switch plan {
-        case .answer(let hint):
-            // The tools are in the cached system prompt: nothing is added here,
-            // except what "this" means, or a card for long clipboard text the
-            // user talks about.
-            _ = hint
-            if let found = await findThis(in: question, app: app) {
-                draft = nil
-                thisContext = found.context
-                brainQuestion = question + "\n" + found.hint
-            } else if let entry = await followUpEntry(for: question) {
-                // "A bit more formal": change the last thing Beluga did.
-                draft = nil
-                againEntry = entry
-                brainQuestion = question + "\n" + ActionLog.hint(entry)
-            } else if let note = await clipboardNote(for: question) {
-                draft = nil
-                brainQuestion = question + "\n" + note
-            } else if let note = ToolPrompts.copyHint(Set(spokenWords(question))) {
-                draft = nil
-                brainQuestion = question + "\n" + note
-            }
-        case .timer(let command):
+        if let hint = ToolPrompts.clockHint(question, answering: Self.asksUser(memory.exchanges.last?.spoken ?? "")) {
+            // The draft was written without it.
+            draft?.cancel()
             draft = nil
-            brainQuestion = question + "\n" + (await timerHint(command))
-        case .dismissTimers:
-            draft = nil
-            brainQuestion = question + "\n" + ToolPrompts.hint("a timer is ringing.")
-        case .answerTime(let date):
-            draft = nil
-            let seconds = max(1, Int(date.timeIntervalSinceNow.rounded()))
-            let when = "the time said is \(TimerCommands.clockText(date)), in \(TimerCommands.remaining(until: date))"
-            if let tool = ToolPrompts.clockTool(date, label: nil) {
-                brainQuestion = question + "\n" + ToolPrompts.hint("\(when): \(tool) with a label for what it is for.")
-            } else {
-                brainQuestion = question + "\n" + ToolPrompts.hint("\(when) (\"in\":\(seconds)).")
-            }
-        case .recall(let query):
-            // Read only: code searches, the Brain answers from the hits.
-            draft = nil
-            await MainActor.run { self.onEmoji?(OverlayEmoji.lookup, .thinking) }
-            var find = ToolCall(tool: .history)
-            find.query = query
-            let found = await lookup(find)
-            brainQuestion = question + "\n\n" + found
-        case .note(let kind, let text):
-            draft = nil
-            // "Take a note" writes into the focused text field if there is one.
-            let writes = kind == .write || kind == .send || (kind == .note && tools.keyboard.focusTakesText())
-            let sends = writes && (kind == .send || CommandMatcher.endsWithSend(question))
-            brainQuestion = question + "\n" + ToolPrompts.noteHint(text, type: writes, send: sends, cleanUp: kind == .cleanUp)
-        case .copyBack(let source, let text):
-            draft = nil
-            brainQuestion = question + "\n" + ToolPrompts.copyBackHint(text, last: source == .last)
-        case .stop:
-            draft = nil
-            brainQuestion = question + "\n" + ToolPrompts.hint(#"this may mean stop listening: {"do":{"t":"stop"},"say":"Bye. 👋"}."#)
-        case .keys(let chords):
-            draft = nil
-            brainQuestion = question + "\n" + ToolPrompts.keysHint(chords.map(\.name))
+            user += "\n" + hint
         }
-        // Running timers are facts the Brain may need ("how long is left?").
-        if case .timer = plan {} else {
-            let list = await MainActor.run { self.timers?.summary() ?? "" }
-            if !list.isEmpty {
-                draft = nil
-                brainQuestion += "\n" + ToolPrompts.hint("timers now: \(list).")
-            }
-        }
-        if draft == nil { early?.cancel() }
-        if brainQuestion != question {
-            trace("🧩 Code's note to the Brain: " + brainQuestion.dropFirst(question.count).trimmingCharacters(in: .whitespacesAndNewlines))
-        } else {
-            trace("🧩 Code's plan: \(plan.traceName)")
-        }
-
-        brainQuestion = await MainActor.run { self.situationPrefix } + brainQuestion
-        var messages = Self.brainMessages(question: brainQuestion, history: history)
-        var pieces = draft?.stream ?? stack.client.streamChat(model: stack.brain, messages: messages, system: system, grammar: ToolPrompts.answerGrammar)
-        var parser = BrainStreamParser()
-        var lookups = 0
-        var spokenBefore = ""
-        var call: ToolCall?
-        var badTool: String?
+        trace("🧩 The Brain gets: " + user)
+        var messages = earlier + [["role": "user", "content": user]]
+        var spoken = ""
+        var notes: [String] = []
+        var rounds = 0
         var retried = false
-        var steps = 0
-        var stepNotes = ""
-
-        func handle(_ events: [BrainEvent]) async {
-            for event in events {
-                switch event {
-                case .speak(let sentences):
-                    await MainActor.run { self.speak(sentences, generation: turnGeneration) }
-                case .tool(let suggested):
-                    // Once a turn. Only keys are checked (`ToolRunner.validate`).
-                    guard call == nil else {
-                        trace("🚫 Second tool line in one reply, not run: \(suggested.summary)")
-                        continue
-                    }
-                    guard let checked = ToolRunner.validate(suggested, app: app, words: question) else {
-                        latencyLog.log("Tool line refused")
-                        trace("🚫 Brain tool refused (keys not allowed here, or not named): \(suggested.summary)")
-                        continue
-                    }
-                    trace("🔧 Brain tool: \(checked.summary)")
-                    // Any tool line can carry an emoji ("e"): the reply for
-                    // typing and going somewhere, or a reaction.
-                    if !checked.emoji.isEmpty {
-                        let emoji = PauseWords.sanitizeEmoji(checked.emoji)
-                        await MainActor.run { self.onEmoji?(emoji, .reaction) }
-                    }
-                    if checked.tool != .emoji { call = checked }
-                case .text:
-                    break
-                case .badTool(let line):
-                    latencyLog.log("Tool line could not be read")
-                    trace("⚠️ Brain tool line could not be read: \(line)")
-                    badTool = line
-                }
-            }
-        }
+        var turn: ToolTurn?
 
         do {
             while true {
+                let pieces = draft?.stream ?? stack.client.streamChat(model: stack.brain, messages: messages, system: system, grammar: BrainPrompt.answerGrammar)
+                draft = nil
+                var parser = BrainStreamParser()
+                var reply = ToolReply()
                 var raw = ""
+
+                func handle(_ events: [BrainEvent]) async {
+                    for event in events {
+                        switch event {
+                        case .steps(let list):
+                            trace("🪜 Steps: \(list)")
+                        case .speak(let sentences):
+                            // Words after a tool wait until it worked.
+                            if reply.usedTools { reply.held += sentences } else { speak(sentences, generation: turnGeneration) }
+                        case .badTool(let line):
+                            trace("⚠️ Brain tool could not be read: \(line)")
+                            reply.unreadable = line
+                        case .tool(let call):
+                            guard !reply.hasStopped, !Task.isCancelled else {
+                                trace("🚫 Not run, an earlier tool stopped: \(call.summary)")
+                                continue
+                            }
+                            trace("🔧 Brain tool: \(call.summary)")
+                            if call.isLookup { onEmoji?(OverlayEmoji.lookup, .thinking) }
+                            let runner = turn ?? ToolTurn(tools, app: frontApp, words: question, actions: toolActions(question: question, stack: stack, turnGeneration: turnGeneration))
+                            turn = runner
+                            await reply.run(call, with: runner)
+                            trace(reply.lastTrace)
+                        }
+                    }
+                }
+
                 for try await piece in pieces {
                     if Task.isCancelled { return }
                     raw += piece
@@ -1328,512 +1249,228 @@ extension ConversationEngine {
                 }
                 await handle(parser.finish())
                 if Task.isCancelled { return }
+                raw = raw.trimmingCharacters(in: .whitespacesAndNewlines)
                 // The Brain's reply word for word, so History shows what it
                 // really wrote when something goes wrong.
-                trace("🧾 Brain wrote: " + raw.trimmingCharacters(in: .whitespacesAndNewlines))
-                // A tool line that could not be read, and nothing else: ask
-                // once more, saying so. Nothing of it was spoken.
-                // A reply with nothing in it (a "wait" where no grammar
-                // forbids one, as on Ollama): ask once more, saying the user
-                // has finished.
-                let silent = (spokenBefore + parser.spokenText).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                if call == nil, !retried, silent, badTool != nil || raw.contains("\"wait\"") || raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                trace("🧾 Brain wrote: " + raw)
+
+                // Nothing to follow: a tool that could not be read, a "wait"
+                // (Ollama has no grammar to forbid one), or nothing at all.
+                // Ask once more, saying so.
+                let isEmpty = parser.spokenText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || parser.kind == "wait"
+                if !retried, reply.didNothing, reply.unreadable != nil || isEmpty {
                     retried = true
-                    let bad = badTool ?? raw
-                    let note = badTool != nil ? "That tool line could not be read. Write it in one of the shapes given, or answer in words"
-                                              : "The user has finished speaking. Answer now"
-                    badTool = nil
                     trace("🔁 Asking the Brain again")
-                    messages.append(["role": "assistant", "content": bad])
-                    messages.append(["role": "user", "content": "(" + note + ": " + question + ")"])
-                    pieces = stack.client.streamChat(model: stack.brain, messages: messages, system: system, grammar: ToolPrompts.answerGrammar)
-                    parser = BrainStreamParser()
+                    messages.append(["role": "assistant", "content": raw])
+                    messages.append(["role": "user", "content": ToolPrompts.code(reply.unreadable != nil
+                        ? "that could not be read. Write it in one of the shapes given, or answer in words"
+                        : "the user has finished speaking. Answer now")])
                     continue
                 }
-                // One step of several: code runs it now, then the Brain
-                // writes the next step from the result.
-                if let step = call, step.more, !step.tool.isLookup, steps < Self.maxSteps {
-                    steps += 1
-                    call = nil
-                    let outcome = await runBrainTool(step, body: step.text.isEmpty ? parser.bodyText : step.text, question: question,
-                                                     replaceBox: thisContext?.kind == .box, this: thisContext, again: againEntry, app: app, stack: stack)
-                    if outcome.note == nil, let line = outcome.line {
-                        trace("⚠️ \(step.tool.rawValue) failed: \(line)")
-                        await MainActor.run { if !self.isScripted { self.onToolFailed?(line) } }
-                        await MainActor.run { self.speak([line], generation: turnGeneration) }
-                        spokenBefore += line + " "
-                        break
+                notes += reply.did
+                if reply.failed == nil, let note = reply.noteForBrain {
+                    if rounds < Self.maxRounds {
+                        rounds += 1
+                        messages.append(["role": "assistant", "content": Self.withoutSay(raw)])
+                        messages.append(["role": "user", "content": ToolPrompts.code(note)])
+                        continue
                     }
-                    let done = outcome.note ?? "(done)"
-                    trace("🪜 Step \(steps): \(step.summary) \(done)")
-                    if !stepNotes.isEmpty { stepNotes += " " }
-                    stepNotes += done
-                    messages.append(["role": "assistant", "content": #"{"do":"# + step.lookupLine + #","say":""}"#])
-                    messages.append(["role": "user", "content": done + "\n(Write the next step, or reply if that was the last: " + question + ")"])
-                    pieces = stack.client.streamChat(model: stack.brain, messages: messages, system: system, grammar: ToolPrompts.answerGrammar)
-                    parser = BrainStreamParser()
-                    badTool = nil
-                    continue
+                    reply.failed = "Sorry, I couldn't find that."
                 }
-                // A lookup: code runs it, then the Brain carries on with the
-                // results at the end of the same cached conversation.
-                guard let lookupCall = call, lookupCall.tool.isLookup else { break }
-                call = nil
-                guard lookups < Self.maxLookups else { break }
-                lookups += 1
-                await MainActor.run { self.onEmoji?(OverlayEmoji.lookup, .thinking) }
-                let found = await lookup(lookupCall)
-                latencyLog.log("Lookup \(lookupCall.tool.rawValue, privacy: .public): \(found.count) characters")
-                trace("🧠 Lookup \(lookupCall.summary): \(found.count) characters back")
-                spokenBefore += parser.spokenText.isEmpty ? "" : parser.spokenText + " "
-                messages.append(["role": "assistant", "content": #"{"do":"# + lookupCall.lookupLine + #","say":""}"#])
-                messages.append(["role": "user", "content": found + "\n(Now answer from this, with no more lookups: " + question + ")"])
-                pieces = stack.client.streamChat(model: stack.brain, messages: messages, system: system, grammar: ToolPrompts.answerGrammar)
-                parser = BrainStreamParser()
-                badTool = nil
-            }
-            if call?.tool.isLookup == true { call = nil }
-
-            var spoken = (spokenBefore + parser.spokenText).trimmingCharacters(in: .whitespacesAndNewlines)
-            if let call {
-                let body = call.text.isEmpty ? parser.bodyText : call.text
-                let outcome = await runBrainTool(call, body: body, question: question,
-                                                 replaceBox: thisContext?.kind == .box, this: thisContext, again: againEntry, app: app, stack: stack)
-                // No note means the tool did nothing: show why, not only say it.
-                if outcome.note == nil, let line = outcome.line {
-                    trace("⚠️ \(call.tool.rawValue) failed: \(line)")
-                    await MainActor.run { if !self.isScripted { self.onToolFailed?(line) } }
-                }
-                if let line = outcome.line {
-                    await MainActor.run { self.speak([line], generation: turnGeneration) }
-                    spoken += (spoken.isEmpty ? "" : " ") + line
-                }
-                historyNote = outcome.note
-                trace("✅ Done: " + (outcome.note ?? outcome.line ?? call.tool.rawValue))
-            } else if badTool != nil, spoken.isEmpty {
-                trace("⚠️ The Brain's tool line could not be read")
-                let line = "Sorry, I couldn't do that."
-                await MainActor.run { self.speak([line], generation: turnGeneration) }
-                spoken = line
-            }
-
-            if !stepNotes.isEmpty { historyNote = stepNotes + (historyNote.map { " " + $0 } ?? "") }
-            let historyText = [spoken, historyNote].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ")
-            await MainActor.run {
-                if self.isScripted {
-                    self.onScriptedAnswer?(historyText)
+                if reply.failed == nil, reply.unreadable != nil { reply.failed = "Sorry, I couldn't do that." }
+                if let line = reply.failed {
+                    // The error window too: never only a spoken line.
+                    if !isScripted { onToolFailed?(line) }
+                    speak([line], generation: turnGeneration)
+                    spoken += line
+                    messages.append(["role": "assistant", "content": Self.withoutSay(raw)])
+                    messages.append(["role": "user", "content": ToolPrompts.code(line)])
+                    messages.append(["role": "assistant", "content": Self.answerJSON(line)])
                 } else {
-                    self.onAnswer?(historyText)
+                    if reply.usedTools {
+                        if !reply.held.contains(where: { !PauseWords.splitEmoji($0).emoji.isEmpty }) { onEmoji?(OverlayEmoji.done, .reaction) }
+                        speak(reply.held, generation: turnGeneration)
+                    }
+                    spoken += parser.spokenText
+                    messages.append(["role": "assistant", "content": raw])
                 }
+                break
             }
-            let currentSpeaker = await MainActor.run { self.speaker }
-            await currentSpeaker.waitUntilDone()
-            if Task.isCancelled { return }
-            let finalSpoken = spoken
-            await MainActor.run {
-                guard self.generation == turnGeneration else { return }
-                // History keeps only what was said, never tool lines or copied text.
-                if self.memory.add(user: question, assistant: finalSpoken, msPerToken: PromptSpeed.shared.msPerToken) {
-                    self.prewarmHistory()
-                }
-                // A question to the user always gets a chance to answer, even
-                // with "Keep listening" off or after push to talk (Dave,
-                // 2026-12-14). Stop listening still stops.
-                let asked = Self.asksUser(finalSpoken)
-                self.isAnsweringQuestion = asked
-                if (keepGoing || asked) && !self.stopAfterAnswer {
-                    if asked {
+
+            spoken = spoken.trimmingCharacters(in: .whitespacesAndNewlines)
+            let answer = ([spoken] + (notes.isEmpty ? [] : ["(\(notes.joined(separator: ", ")))"])).filter { !$0.isEmpty }.joined(separator: " ")
+            if isScripted { onScriptedAnswer?(answer) } else { onAnswer?(answer) }
+            await speaker.waitUntilDone()
+            guard !Task.isCancelled, generation == turnGeneration else { return }
+            let exchange = ConversationMemory.Exchange(words: question, spoken: spoken, messages: Array(messages[earlier.count...]))
+            if memory.add(exchange, msPerToken: PromptSpeed.shared.msPerToken) { prewarmHistory() }
+            // A question to the user always gets a chance to answer, even
+            // with "Keep listening" off or after push to talk (Dave,
+            // 2026-12-14). Stop listening still stops.
+            let asked = Self.asksUser(spoken)
+            isAnsweringQuestion = asked
+            if (keepGoing || asked) && !stopAfterAnswer {
+                if asked {
                     latencyLog.log("Beluga asked a question: listening for the answer")
-                    self.trace("❓ Beluga asked a question: listening for the answer")
+                    trace("❓ Beluga asked a question: listening for the answer")
                 }
-                    self.isFollowUp = true
-                    self.answerEndedAt = Date()
-                    self.beginTurn()
-                } else {
-                    self.stop()
-                }
+                isFollowUp = true
+                answerEndedAt = Date()
+                beginTurn()
+            } else {
+                stop()
             }
         } catch {
-            if Task.isCancelled { return }
-            await MainActor.run {
-                guard self.generation == turnGeneration else { return }
-                self.fail(error)
-            }
+            guard !Task.isCancelled, generation == turnGeneration else { return }
+            fail(error)
         }
     }
 
-    // MARK: - Lookups
-
-    /// Runs a lookup: a history search, or a slice of a text card. Returns
-    /// the results for the Brain, kept short.
-    private func lookup(_ call: ToolCall) async -> String {
-        switch call.tool {
-        case .history:
-            let entries = await MainActor.run { self.historyProvider?() ?? [] }
-            let found = HistorySearch.results(for: call.query, in: entries)
-            return found.isEmpty ? "(Nothing in past conversations about \"\(call.query)\".)" : "Past conversations:\n" + found
-        case .read where call.source == .clip:
-            // A step that needs the clipboard ("copy this, then…").
-            switch await MainActor.run(body: { self.tools.clipboard.readText() }) {
-            case .text(let clip):
-                if clip.count > 4_000 { return "Clipboard (start):\n" + String(clip.prefix(4_000)) }
-                return "Clipboard:\n" + clip
-            case .empty: return "(The clipboard is empty.)"
-            case .concealed: return "(That clipboard item is private.)"
-            case .tooLarge: return "(The clipboard is too long to read.)"
-            }
-        case .read where call.source == .this:
-            // What is on screen: the selection, the page, the window.
-            return await MainActor.run { () -> String in
-                guard let found = self.context.read(app: self.frontApp) else { return "(Nothing on screen to read.)" }
-                self.trace("👉 \"This\" is \(found.label)")
-                guard found.text.count > BlobStore.threshold else { return "\(found.label.prefix(1).uppercased() + found.label.dropFirst()):\n" + found.text }
-                let number = self.blobs.add(found.text, source: found.label)
-                if found.paths.isEmpty, !self.isScripted { self.onAttachment?(false, found.label, found.text) }
-                let card = self.blobs.blob(number).map(BlobStore.card) ?? "#\(number)"
-                return "(Text card \(card).) Its start:\n" + BlobStore.slice(found.text, query: "", part: "start", count: nil)
-            }
-        case .read:
-            let blob = await MainActor.run { () -> BlobStore.Blob? in
-                if let number = call.blob { return self.blobs.blob(number) }
-                return self.blobs.blobs.last
-            }
-            guard let blob else { return "(There is no text card like that.)" }
-            return "From #\(blob.number):\n" + BlobStore.slice(blob.text, query: call.query, part: call.part, count: call.count)
-        default:
-            return ""
-        }
+    /// A reply whose tools did not finish, as it goes into the messages:
+    /// what it would have said was never said.
+    static func withoutSay(_ raw: String) -> String {
+        guard let say = raw.range(of: ",\"say\":\"", options: .backwards) else { return raw }
+        return raw[..<say.lowerBound] + ",\"say\":\"\"}"
     }
 
-    /// When the user talks about the clipboard and it holds long text, the
-    /// text becomes a card (see `BlobStore`) and the Brain gets only the card.
-    /// What "this" means, when the words point at something: the
-    /// selection, the box, Finder files, the terminal, the browser tab, else
-    /// Beluga's last answer. Long text becomes a card the Brain reads in slices.
-    private func findThis(in question: String, app: FrontApp?) async -> (context: ThisContext, hint: String)? {
-        guard ThisContext.mentioned(in: question) else { return nil }
-        return await MainActor.run { () -> (context: ThisContext, hint: String)? in
-            var found = self.context.read(app: app)
-            // An answer that was only an emoji ("✍️") is nothing to point at.
-            if found == nil, let last = self.lastAnswerProvider?() ?? self.lastAssistant,
-               !PauseWords.splitEmoji(last).text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                found = ThisContext(kind: .lastAnswer, app: "Beluga", text: last)
-            }
-            guard let found else { return nil }
-            var card: String?
-            if found.text.count > BlobStore.threshold {
-                let number = self.blobs.add(found.text, source: found.label)
-                card = self.blobs.blob(number).map(BlobStore.card)
-                if found.paths.isEmpty, !self.isScripted { self.onAttachment?(false, found.label, found.text) }
-            }
-            if !self.isScripted {
-                for path in found.paths { self.onAttachment?(true, URL(fileURLWithPath: path).lastPathComponent, path) }
-            }
-            latencyLog.log("\"This\" is \(found.kind.rawValue, privacy: .public)")
-            self.trace("👉 \"This\" is \(found.label)\(card.map { ", card " + $0 } ?? "")")
-            return (context: found, hint: found.hint(card: card))
-        }
+    /// A line code said for the Brain, in the Brain's own format.
+    static func answerJSON(_ line: String) -> String {
+        "{\"kind\":\"answer\",\"say\":\"" + line.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\"}"
     }
 
-    /// The last action, when the words follow up on it ("a bit more",
-    /// "make it shorter"). A copy counts only while the clipboard still
-    /// holds it.
-    private func followUpEntry(for question: String) async -> ActionLog.Entry? {
-        guard ActionLog.isFollowUp(question) else { return nil }
-        let tools = self.tools
-        return await MainActor.run { () -> ActionLog.Entry? in
-            guard let entry = self.actions.last() else { return nil }
-            if entry.kind == .copied, entry.changeCount != tools.clipboard.changeCount { return nil }
-            return entry
-        }
-    }
+    // MARK: What the tools use
 
-    /// When the words mention the clipboard ("what I copied"): a card for
-    /// long text, else a hint that names the clipboard as the source, so the
-    /// Brain uses "s":"clip" and not the turn's words (Dave, 2026-12-14:
-    /// "type what I copied in French" typed nothing).
-    private func clipboardNote(for question: String) async -> String? {
-        let words = Set(spokenWords(question))
-        guard !words.isDisjoint(with: ["clipboard", "copied", "pasted"]) else { return nil }
-        let tools = self.tools
-        guard case .text(let text) = await MainActor.run(body: { tools.clipboard.readText() }) else { return nil }
-        guard text.count > BlobStore.threshold else {
-            return ToolPrompts.clipHint(words: ToolRunner.wordCount(text), verb: ToolPrompts.clipVerb(words))
-        }
-        return await MainActor.run { () -> String? in
-            let number = self.blobs.add(text, source: "clipboard")
-            if !self.isScripted { self.onAttachment?(false, "clipboard", text) }
-            return self.blobs.blob(number).map { ToolPrompts.cardHint(BlobStore.card($0), number: number) }
-        }
-    }
-
-    /// Code's reading of a timer command, for the Brain: the exact time it
-    /// read and the timers that exist, so the Brain's timer line is right.
-    private func timerHint(_ command: TimerCommand) async -> String {
-        await MainActor.run { () -> String in
-            let list = self.timers?.summary() ?? ""
-            let existing = list.isEmpty ? "There are no timers." : "Timers now: \(list)."
-            switch command {
-            case .set(let request):
-                let seconds = max(1, Int(request.fireDate.timeIntervalSinceNow.rounded()))
-                let when = "at \(TimerCommands.clockText(request.fireDate)), in \(TimerCommands.remaining(until: request.fireDate))"
-                let a = request.kind == .alarm ? "an" : "a"
-                // A clock time gets its "at" tool line; a duration only its
-                // seconds (the full line made Gemma skip "do", 2026-12-14).
-                if request.isClock, let tool = ToolPrompts.clockTool(request.fireDate, label: request.label) {
-                    return ToolPrompts.hint("\(a) \(request.kind.rawValue) \"\(request.label)\" \(when): \(tool). \(existing)")
-                }
-                return ToolPrompts.hint("\(a) \(request.kind.rawValue) \"\(request.label)\" \(when) (\"in\":\(seconds)). \(existing)")
-            case .cancel:
-                return ToolPrompts.hint(existing)
-            case .list:
-                return ToolPrompts.hint(existing)
+    /// The parts of the conversation the tools of one turn need.
+    private func toolActions(question: String, stack: ModelStack, turnGeneration: Int) -> ToolActions {
+        ToolActions(
+            change: { text, instruction in
+                await Self.ask(ToolPrompts.changeMessage(instruction: instruction, text: text), system: ToolPrompts.change, stack: stack)
+            },
+            extract: { text, fields, change in
+                await Self.ask(ToolPrompts.extractMessage(fields: fields, change: change, text: text), system: ToolPrompts.extract, stack: stack)
+                    .flatMap(DataRecord.parse)
+            },
+            speak: { @MainActor [weak self] text in
+                var splitter = SentenceSplitter()
+                var sentences = splitter.append(text)
+                if let rest = splitter.flush() { sentences.append(rest) }
+                self?.speak(sentences, generation: turnGeneration)
+            },
+            history: { @MainActor [weak self] query in
+                HistorySearch.results(for: query, in: self?.historyProvider?() ?? [])
+            },
+            timer: { @MainActor [weak self] call in
+                try self?.runTimer(call, question: question) ?? ""
+            },
+            stop: { @MainActor [weak self] in
+                self?.stopAfterAnswer = true
+            },
+            attach: { @MainActor [weak self] content in
+                guard let self, !self.isScripted else { return }
+                for file in content.files { self.onAttachment?(true, file.lastPathComponent, file.path) }
+                if content.text.count > Self.longText { self.onAttachment?(false, content.label, content.text) }
             }
-        }
-    }
-
-    /// Runs a tool the Brain asked for, after its reply has streamed.
-    /// Returns a line to speak only when something went wrong, and a note
-    /// for History.
-    private func runBrainTool(_ call: ToolCall, body: String, question: String, replaceBox: Bool = false,
-                              this: ThisContext? = nil, again: ActionLog.Entry? = nil, app: FrontApp?,
-                              stack: ModelStack) async -> (line: String?, note: String?) {
-        let tools = self.tools
-        switch call.tool {
-        case .emoji, .history, .read:
-            return (nil, nil)
-        case .app:
-            return await runAppTool(call, body: body, question: question, this: this)
-        case .go:
-            return await runGoTool(call)
-        case .say:
-            // "Read me all of it": the card's words go straight to the voice.
-            let blob = await MainActor.run { () -> BlobStore.Blob? in
-                if let number = call.blob { return self.blobs.blob(number) }
-                return self.blobs.blobs.last
-            }
-            guard let blob else { return ("There's nothing to read.", nil) }
-            var splitter = SentenceSplitter()
-            var sentences = splitter.append(blob.text)
-            if let rest = splitter.flush() { sentences.append(rest) }
-            let generation = await MainActor.run { self.generation }
-            await MainActor.run { self.speak(sentences, generation: generation) }
-            return (nil, "(read #\(blob.number) out loud)")
-        case .timer:
-            if call.change.lowercased() == "dismiss" {
-                await MainActor.run { self.timers?.dismissRinging() }
-                return (nil, "(stopped the ringing timer)")
-            }
-            if call.change.lowercased() == "cancel" {
-                let label = call.label.trimmingCharacters(in: .whitespacesAndNewlines)
-                let all = label.isEmpty || label.lowercased() == "all"
-                let cancelled = await MainActor.run { self.timers?.cancel(label: all ? "" : label, all: all) ?? [] }
-                if cancelled.isEmpty { return ("I couldn't find that timer.", nil) }
-                return (nil, "(cancelled " + cancelled.map(\.label).joined(separator: ", ") + ")")
-            }
-            let now = Date()
-            let date: Date?
-            if let seconds = call.seconds, seconds >= 1 {
-                date = now.addingTimeInterval(seconds)
-            } else {
-                date = TimeParser.parse("at " + call.at, now: now)?.date
-            }
-            guard let date else { return ("Sorry, I couldn't work out the time.", nil) }
-            let label = call.label.trimmingCharacters(in: .whitespacesAndNewlines)
-            let context = await MainActor.run { Self.timerContext(question: question, history: self.memory.exchanges) }
-            let request = TimerRequest(kind: TimerCommands.kind(of: question), label: label.isEmpty ? "Timer" : label,
-                                       fireDate: date, context: context)
-            await MainActor.run {
-                self.timers?.add(request)
-                self.onEmoji?(OverlayEmoji.timer, .reaction)
-            }
-            return (nil, "(timer: \(request.label) at \(TimerCommands.clockText(date)))")
-        case .stop:
-            await MainActor.run { self.stopAfterAnswer = true }
-            return (nil, "(stopped listening)")
-        case .keys:
-            let chords = call.keys.compactMap(KeyChord.named)
-            if let block = tools.keyboard.check(app) { return (Self.sentence(block.note), nil) }
-            await tools.keyboard.press(chords)
-            await MainActor.run { self.onEmoji?(Self.doneEmoji(call), .reaction) }
-            return (nil, "(pressed \(ToolRunner.describe(chords)))")
-        case .copy, .type:
-            var text: String
-            switch call.source {
-            case .turn:
-                // The Brain's own text wins: "s" left out (it means "turn")
-                // with "w" set typed nothing before (History, 2026-12-14).
-                text = !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? body
-                    : CommandStripper.strip(call.command, from: question) ?? ""
-            case .last:
-                text = await MainActor.run { self.lastAnswerProvider?() ?? self.lastAssistant ?? "" }
-            case .clip:
-                switch await MainActor.run(body: { tools.clipboard.readText() }) {
-                case .text(let clip): text = clip
-                case .empty: return ("The clipboard is empty.", nil)
-                case .concealed: return ("That clipboard item is private, so I left it alone.", nil)
-                case .tooLarge: return ("That clipboard item is too long for me.", nil)
-                }
-            case .this:
-                guard let this, !this.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                    return ("Nothing is selected.", nil)
-                }
-                text = this.text
-            case .none:
-                text = body
-            }
-            text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            // "c" is a change to make ("in French"); "x" is how to type:
-            // "send" (then return), "replace" (over "this"), "again". An
-            // older reply put the change in "x".
-            let mode = call.change.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
-            let modes = ["send", "replace", "again", "clear"]
-            let change = !call.edit.isEmpty ? call.edit.trimmingCharacters(in: .whitespacesAndNewlines)
-                : modes.contains(mode) ? "" : call.change.trimmingCharacters(in: .whitespacesAndNewlines)
-            if call.source != .none, !change.isEmpty, !text.isEmpty {
-                // Clipboard text is untrusted: it goes to a call with no
-                // tools, and its reply is never parsed or spoken.
-                text = await Self.change(text, instruction: change, stack: stack) ?? text
-            }
-            // "Clear it": select the box (or the selection stays), then delete.
-            if call.tool == .type, mode == "clear" {
-                if let block = tools.keyboard.check(app) { return (Self.sentence(block.note), nil) }
-                if this?.kind != .selection {
-                    let context = self.context
-                    let selected = await MainActor.run { context.selectAllInFocus() }
-                    if !selected, let all = KeyChord.named("cmd+a") { await tools.keyboard.press([all]) }
-                }
-                if let delete = KeyChord.named("delete") { await tools.keyboard.press([delete]) }
-                await MainActor.run { self.onEmoji?(Self.doneEmoji(call), .reaction) }
-                return (nil, "(cleared)")
-            }
-            guard !text.isEmpty else {
-                switch call.source {
-                case .turn: return ("I didn't hear any words to \(call.tool == .type ? "type" : "copy").", nil)
-                case .last: return ("There's no answer to copy yet.", nil)
-                default: return ("The Brain sent no text to \(call.tool == .type ? "type" : "copy").", nil)
-                }
-            }
-            let result = text
-            if call.tool == .type {
-                // No copy fallback: the user fixes the cause (such as Accessibility).
-                if let block = tools.keyboard.check(app) { return (Self.sentence(block.note), nil) }
-                // "Make this nicer" with no selection: replace the whole box.
-                if replaceBox, mode == "replace" || call.source == .this {
-                    let context = self.context
-                    let selected = await MainActor.run { context.selectAllInFocus() }
-                    if !selected, let all = KeyChord.named("cmd+a") { await tools.keyboard.press([all]) }
-                }
-                // "A bit more": select what Beluga just typed, so the new
-                // text replaces it. If that fails, the new text is added.
-                if let again, again.kind == .typed, again.appBundle == app?.bundleID {
-                    let context = self.context
-                    let length = (again.text as NSString).length
-                    _ = await MainActor.run { context.selectBeforeCursor(length: length) }
-                }
-                _ = await tools.keyboard.insert(result)
-                await MainActor.run {
-                    self.actions.add(ActionLog.Entry(kind: .typed, text: result, date: Date(), appBundle: app?.bundleID))
-                }
-                let send = mode == "send" && KeyChord.userAsksToSend(question) && app?.isTerminal != true && tools.keyboard.check(app) == nil
-                if send, let enter = KeyChord.named("return") { await tools.keyboard.press([enter]) }
-                await MainActor.run { self.onEmoji?(Self.doneEmoji(call), .reaction) }
-                return (nil, "(\(send ? "typed and sent" : "typed") \(ToolRunner.wordCount(result)) words)")
-            }
-            await MainActor.run {
-                let count = tools.copy(result)
-                self.actions.add(ActionLog.Entry(kind: .copied, text: result, date: Date(), changeCount: count))
-                self.onEmoji?(Self.doneEmoji(call), .reaction)
-            }
-            return (nil, "(\(ToolRunner.copiedNote(result)))")
-        }
-    }
-
-    /// "Open Chrome", "go to google.com", "search for flights to Cyprus",
-    /// "open a new tab". Links and searches open in the default browser.
-    private func runGoTool(_ call: ToolCall) async -> (line: String?, note: String?) {
-        if !call.appName.isEmpty {
-            guard let url = await MainActor.run(body: { AppLauncher.url(for: call.appName) }) else {
-                return ("I couldn't find \(call.appName).", nil)
-            }
-            guard await AppLauncher.open(url, files: []) else { return ("I couldn't open \(call.appName).", nil) }
-            return (nil, "(opened \(url.deletingPathExtension().lastPathComponent))")
-        }
-        if let link = GoTargets.link(call.url) ?? (call.query.isEmpty ? nil : GoTargets.search(call.query)) {
-            guard await AppLauncher.openLink(link) else { return ("I couldn't open that.", nil) }
-            return (nil, "(opened \(link.absoluteString))")
-        }
-        if call.change.lowercased() == "tab" {
-            guard let browser = AppLauncher.defaultBrowser, await AppLauncher.open(browser, files: []) else {
-                return ("I couldn't open the browser.", nil)
-            }
-            let front = await MainActor.run { FrontApp.current() }
-            if let block = tools.keyboard.check(front) { return (Self.sentence(block.note), nil) }
-            await tools.keyboard.press([KeyChord(name: "cmd+t", keyCode: 17, command: true, spoken: [])])
-            return (nil, "(opened a new tab)")
-        }
-        return ("I wasn't sure where to go.", nil)
-    }
-
-    /// "Open this in VS Code", "write this in Claude Code", "send … to
-    /// Slack": brings the named app to the front, then opens the files or
-    /// text, or types the text (and presses return to send). If no text box
-    /// takes it, the text is copied instead, so it is never lost.
-    private func runAppTool(_ call: ToolCall, body: String, question: String, this: ThisContext?) async -> (line: String?, note: String?) {
-        let tools = self.tools
-        guard let url = await MainActor.run(body: { AppLauncher.url(for: call.appName) }) else {
-            return ("I couldn't find \(call.appName).", nil)
-        }
-        let name = url.deletingPathExtension().lastPathComponent
-        let action = AppTargets.action(call.change)
-        var text = body.trimmingCharacters(in: .whitespacesAndNewlines)
-        if text.isEmpty, let this { text = this.text }
-        if action == .open {
-            var files = (this?.paths ?? []).map { URL(fileURLWithPath: $0) }
-            if files.isEmpty, !text.isEmpty, let saved = AppLauncher.saveForOpening(text) { files = [saved] }
-            guard await AppLauncher.open(url, files: files) else { return ("I couldn't open \(name).", nil) }
-            await MainActor.run { self.onEmoji?(Self.doneEmoji(call), .reaction) }
-            return (nil, "(opened in \(name))")
-        }
-        guard !text.isEmpty else { return ("There was nothing to write.", nil) }
-        guard await AppLauncher.open(url, files: []) else { return ("I couldn't open \(name).", nil) }
-        let front = await MainActor.run { FrontApp.current() }
-        if tools.keyboard.check(front) == nil, tools.keyboard.focusTakesText() {
-            _ = await tools.keyboard.insert(text)
-            let send = action == .send && KeyChord.userAsksToSend(question) && front?.isTerminal != true && tools.keyboard.check(front) == nil
-            if send, let enter = KeyChord.named("return") { await tools.keyboard.press([enter]) }
-            await MainActor.run { self.onEmoji?(Self.doneEmoji(call), .reaction) }
-            return (nil, "(\(send ? "typed and sent" : "typed") \(ToolRunner.wordCount(text)) words in \(name))")
-        }
-        await MainActor.run {
-            _ = tools.copy(text)
-            self.onEmoji?(Self.doneEmoji(call), .reaction)
-        }
-        return ("\(name) has no text box ready, so I copied it. Paste it in.", "(copied for \(name))")
-    }
-
-    /// The emoji to show when a tool is done: the Brain's own ("e"), else ✅.
-    static func doneEmoji(_ call: ToolCall) -> String {
-        call.emoji.isEmpty ? OverlayEmoji.done : PauseWords.sanitizeEmoji(call.emoji)
-    }
-
-    /// Changes text with the Brain: a clean-up, or any instruction. The
-    /// text is data in a call with no tools. nil on failure.
-    static func change(_ text: String, instruction: String, stack: ModelStack) async -> String? {
-        let cleanUp = ToolPrompts.isCleanUp(instruction)
-        let message = cleanUp ? text : ToolPrompts.changeMessage(instruction: instruction, text: text)
-        let reply = try? await stack.client.chat(
-            model: stack.brain,
-            messages: [["role": "user", "content": message]],
-            system: cleanUp ? ToolPrompts.cleanUp : ToolPrompts.change
         )
+    }
+
+    /// Text over this many characters shows as a chip in History.
+    static let longText = 4_000
+
+    /// A call with no tools, for changing text or splitting it into fields.
+    /// The text may come from anywhere (a page, the clipboard): it is data,
+    /// and the reply is never read as a tool. nil on failure.
+    private static func ask(_ message: String, system: String, stack: ModelStack) async -> String? {
+        let reply = try? await stack.client.chat(model: stack.brain, messages: [["role": "user", "content": message]], system: system)
         let result = reply?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return result.isEmpty ? nil : result
     }
 
-    /// "a password field is active…" → "A password field is active…."
-    static func sentence(_ text: String) -> String {
-        guard let first = text.first else { return text }
-        return first.uppercased() + text.dropFirst() + "."
+    /// Sets, cancels or stops a timer.
+    @MainActor
+    private func runTimer(_ call: ToolCall, question: String) throws -> String {
+        guard let timers else { throw StepError.failed("Sorry, I can't set timers now.") }
+        if call.cancels { return try Self.cancelTimer(call.label, in: timers) }
+        guard let date = TimerCommands.date(for: call, words: question) else { throw StepError.failed("Sorry, I couldn't work out the time.") }
+        let kind = TimerCommands.kind(of: question)
+        let label = call.label.isEmpty ? kind.defaultLabel : call.label.prefix(1).uppercased() + call.label.dropFirst()
+        let request = TimerRequest(kind: kind, label: label, fireDate: date,
+                                   context: Self.timerContext(question: question, history: memory.exchanges))
+        timers.add(request)
+        onEmoji?(OverlayEmoji.timer, .reaction)
+        return "timer: \(request.label) at \(TimerCommands.clockText(date))"
+    }
+
+    /// A ringing timer stops; else the waiting one with this label is cancelled.
+    static func cancelTimer(_ label: String, in timers: TimerStore) throws -> String {
+        let all = spokenWords(label) == ["all"]
+        let words = Set(spokenWords(label))
+        let rings = timers.ringing.contains { !words.isDisjoint(with: spokenWords($0.label + " " + $0.kind.rawValue)) }
+        if timers.isRinging, all || words.isEmpty || rings || timers.items.isEmpty {
+            timers.dismissRinging()
+            if all { timers.cancel(label: "", all: true) }
+            return "stopped the ringing timer"
+        }
+        let cancelled = timers.cancel(label: all ? "" : label, all: all)
+        guard !cancelled.isEmpty else {
+            let names = timers.items.map(\.label)
+            throw StepError.notFound(names.isEmpty ? "there are no timers." : "which timer? There are: \(names.joined(separator: ", ")).")
+        }
+        return "cancelled " + cancelled.map(\.label).joined(separator: ", ")
+    }
+}
+
+// MARK: - Tool reply
+
+/// What came of the tools in one Brain reply.
+@MainActor
+struct ToolReply {
+    /// Sentences after the tools, said once they worked.
+    var held: [String] = []
+    /// What the tools did: "copied 3 words".
+    private(set) var did: [String] = []
+    private(set) var found: [String] = []
+    /// A place that was not there: the Brain hears why.
+    private(set) var missing: String?
+    /// Beluga says this line.
+    var failed: String?
+    /// A tool that could not be read.
+    var unreadable: String?
+    private(set) var lastTrace = ""
+
+    nonisolated init() {}
+
+    var didNothing: Bool { did.isEmpty && found.isEmpty && missing == nil && failed == nil }
+    var usedTools: Bool { !didNothing || unreadable != nil }
+    /// The first failure stops the rest.
+    var hasStopped: Bool { missing != nil || failed != nil || unreadable != nil }
+
+    /// What the Brain needs to hear before it can finish, if anything.
+    var noteForBrain: String? {
+        guard missing != nil || !found.isEmpty else { return nil }
+        // Steps already done are named, so it does not do them again.
+        let done = missing != nil && !did.isEmpty ? ["done: " + did.joined(separator: ", ") + ". But " + (missing ?? "")] : [missing].compactMap { $0 }
+        return (found + done).joined(separator: "\n")
+    }
+
+    mutating func run(_ call: ToolCall, with turn: ToolTurn) async {
+        do {
+            switch try await turn.run(call) {
+            case .did(let note):
+                did.append(note)
+                lastTrace = "✅ Done: \(note)"
+            case .found(let text):
+                found.append(text)
+                lastTrace = "🧠 Found \(text.count) characters"
+            }
+        } catch StepError.notFound(let why) {
+            missing = why
+            lastTrace = "🤷 Not found: \(why)"
+        } catch StepError.failed(let line) {
+            failed = line
+            lastTrace = "⚠️ \(call.tool.rawValue) failed: \(line)"
+        } catch {
+            failed = "Sorry, I couldn't do that."
+            lastTrace = "⚠️ \(call.tool.rawValue) failed: \(error.localizedDescription)"
+        }
     }
 }

@@ -27,6 +27,7 @@ public struct KeyChord: Equatable, Hashable {
         KeyChord(name: "up", keyCode: 126, command: false, spoken: ["up"]),
         KeyChord(name: "cmd+a", keyCode: 0, command: true, spoken: ["select all"]),
         KeyChord(name: "cmd+z", keyCode: 6, command: true, spoken: ["undo"]),
+        KeyChord(name: "cmd+t", keyCode: 17, command: true, spoken: ["new tab"]),
         KeyChord(name: "cmd+return", keyCode: 36, command: true, spoken: ["command enter", "command return"])
     ]
 
@@ -57,49 +58,30 @@ public struct KeyChord: Equatable, Hashable {
     /// Most keys in one turn.
     public static let maxPerTurn = 3
 
-    /// "Press enter", "hit tab then enter", "select all": the whole turn is
-    /// a key command. Returns the chords and the command words, or nil.
-    static func spokenKeys(_ words: [String]) -> (chords: [KeyChord], command: String)? {
+    /// True if the whole turn is a key command: "press enter", "hit tab then
+    /// enter", "select all", "send it".
+    static func isSpokenCommand(_ words: [String]) -> Bool {
         var rest = words
         while let last = rest.last, ["please", "now", "thanks", "thank", "you"].contains(last) { rest.removeLast() }
         while let first = rest.first, ["please", "can", "could", "you", "just"].contains(first) { rest.removeFirst() }
-        guard !rest.isEmpty else { return nil }
         let command = rest.joined(separator: " ")
-        // "Send it" on its own presses return.
-        if ["send", "send it", "send that", "send this"].contains(command), let send = named("return") {
-            return ([send], command)
-        }
-        // "select all", "undo", "command enter" on their own.
-        if let chord = allowed.first(where: { $0.spoken.contains(command) }), chord.command {
-            return ([chord], command)
-        }
-        guard let verb = rest.first, ["press", "hit", "tap"].contains(verb) else { return nil }
-        rest.removeFirst()
-        var chords: [KeyChord] = []
-        var index = 0
+        if ["send", "send it", "send that"].contains(command) { return true }
+        if allowed.contains(where: { $0.command && $0.spoken.contains(command) }) { return true }
+        guard let verb = rest.first, ["press", "hit", "tap"].contains(verb), rest.count > 1 else { return false }
+        var index = 1, found = false
         while index < rest.count {
-            let word = rest[index]
-            if ["and", "then", "the", "key", "button", "arrow", "press", "hit"].contains(word) {
-                index += 1
-                continue
-            }
-            if index + 1 < rest.count, let chord = allowed.first(where: { $0.spoken.contains("\(word) \(rest[index + 1])") }) {
-                chords.append(chord)
+            if index + 1 < rest.count, allowed.contains(where: { $0.spoken.contains("\(rest[index]) \(rest[index + 1])") }) {
+                found = true
                 index += 2
-                continue
+            } else if allowed.contains(where: { $0.spoken.contains(rest[index]) }) {
+                found = true
+                index += 1
+            } else if ["and", "then", "the", "key", "button", "arrow", "press", "hit"].contains(rest[index]) {
+                index += 1
+            } else {
+                return false
             }
-            guard let chord = allowed.first(where: { $0.spoken.contains(word) }) else { return nil }
-            chords.append(chord)
-            index += 1
         }
-        guard !chords.isEmpty, chords.count <= maxPerTurn else { return nil }
-        return (chords, command)
-    }
-
-    /// True if the user's words name this chord, so a model cannot press a
-    /// key the user never asked for.
-    func isNamed(in text: String) -> Bool {
-        let words = " " + spokenWords(text).joined(separator: " ") + " "
-        return spoken.contains { words.contains(" \($0) ") } || (name == "return" && (words.contains(" enter ") || words.contains(" send ")))
+        return found
     }
 }

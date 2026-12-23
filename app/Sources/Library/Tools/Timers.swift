@@ -24,26 +24,13 @@ public struct TimerRequest: Equatable {
     public var fireDate: Date
     /// The conversation that set it, for the Brain's line when it rings.
     public var context: String?
-    /// Said as a clock time ("at 6 pm"), not a duration ("in 5 minutes").
-    public var isClock = false
 
-    public init(kind: TimerKind, label: String, fireDate: Date, context: String? = nil, isClock: Bool = false) {
-        self.isClock = isClock
+    public init(kind: TimerKind, label: String, fireDate: Date, context: String? = nil) {
         self.kind = kind
         self.label = label
         self.fireDate = fireDate
         self.context = context
     }
-}
-
-/// A timer command that code understood with no model.
-public enum TimerCommand: Equatable {
-    case set(TimerRequest)
-    /// Cancel timers whose label has these words (empty: the only one, or all
-    /// with `all`).
-    case cancel(label: String, all: Bool)
-    /// "How long is left on my timer?"
-    case list
 }
 
 // MARK: - Time parser
@@ -226,39 +213,9 @@ public enum TimeParser {
 
 // MARK: - Timer commands
 
-/// Understands timer, alarm and reminder requests with plain rules, so they
-/// need no model and no tool text.
+/// Small readings of timer words, and how timers are shown.
 public enum TimerCommands {
     static let kindWords: Set<String> = ["timer", "timers", "alarm", "alarms", "remind", "reminder", "reminders"]
-    static let cancelWords: Set<String> = ["cancel", "delete", "remove", "clear", "stop", "dismiss"]
-    static let listPhrases = ["how long", "how much time", "what timers", "which timers", "what alarms", "what reminders",
-                              "time left", "is left", "do i have", "when is", "when's"]
-
-    /// Words removed from the ends of a label.
-    static let leadingFiller: Set<String> = [
-        "hey", "hi", "ok", "okay", "so", "beluga", "can", "could", "would", "will", "you", "please", "just", "set",
-        "start", "make", "create", "add", "put", "me", "a", "an", "the", "my", "new", "timer", "alarm", "reminder",
-        "remind", "wake", "up", "for", "to", "about", "that", "of", "called", "named", "saying", "i", "need", "want",
-        "also", "and", "quick", "on", "it's", "its"
-    ]
-    static let trailingFiller: Set<String> = [
-        "to", "for", "about", "at", "in", "on", "please", "thanks", "thank", "you", "o'clock", "from", "now", "timer",
-        "alarm", "reminder", "today", "tomorrow", "tonight", "and", "a", "the", "me", "set", "up"
-    ]
-
-    /// Words that stop a ringing timer when they are the whole turn
-    /// ("stop", "OK thanks", "turn it off").
-    static let dismissWords: Set<String> = [
-        "stop", "ok", "okay", "dismiss", "thanks", "thank", "you", "the", "alarm", "timer", "reminder", "it", "that",
-        "off", "turn", "cancel", "shut", "up", "quiet", "enough", "got", "i", "hey", "please", "alright", "right"
-    ]
-
-    /// True if the whole turn just asks a ringing timer to stop.
-    public static func isDismiss(_ text: String, names: [String] = ["beluga"]) -> Bool {
-        let nameWords = Set(names.flatMap { spokenWords($0) })
-        let words = spokenWords(text).filter { !nameWords.contains($0) }
-        return !words.isEmpty && words.count <= 6 && words.allSatisfy(dismissWords.contains)
-    }
 
     /// True if the words are about timers at all ("timer", "alarm",
     /// "remind me", "wake me up").
@@ -267,8 +224,6 @@ public enum TimerCommands {
         return !kindWords.isDisjoint(with: words) || text.lowercased().contains("wake me")
     }
 
-    /// The command, or nil if the words are not a timer command code can
-    /// run (the Brain then gets the tool hint).
     /// Reminder, alarm or timer, from the user's words.
     public static func kind(of text: String) -> TimerKind {
         let words = spokenWords(text)
@@ -278,42 +233,16 @@ public enum TimerCommands {
         return .timer
     }
 
-    public static func parse(_ text: String, now: Date = Date(), calendar: Calendar = .current) -> TimerCommand? {
-        guard mentionsTimer(text) else { return nil }
-        let words = spokenWords(text)
-        let lower = " " + words.joined(separator: " ") + " "
-        let kind = kind(of: text)
-
-        if !cancelWords.isDisjoint(with: words), TimeParser.parse(text, now: now, calendar: calendar) == nil {
-            let all = words.contains("all") || words.contains("every") || words.contains("everything")
-            let label = labelWords(from: words.filter { !cancelWords.contains($0) && !["all", "every", "everything", "timers", "alarms", "reminders"].contains($0) })
-            return .cancel(label: label, all: all)
-        }
-        if listPhrases.contains(where: { lower.contains(" \($0) ") }) {
-            return .list
-        }
-        guard let time = TimeParser.parse(text, now: now, calendar: calendar) else { return nil }
-        // Remove the time words, then the command words around the label.
-        let timeWords = spokenWords(time.phrase)
-        // Keep the user's capitals for the label ("Call Sam").
-        var rest = TimeParser.digits(text).replacingOccurrences(of: "’", with: "'")
-            .split { !$0.isLetter && !$0.isNumber && $0 != "'" }.map(String.init)
-        if let index = CommandMatcher.find(timeWords, in: rest.map { $0.lowercased() }) {
-            rest.removeSubrange(index..<(index + timeWords.count))
-        }
-        let label = labelWords(from: rest)
-        return .set(TimerRequest(kind: kind, label: label.isEmpty ? kind.defaultLabel : label, fireDate: time.date,
-                                 isClock: !time.isDuration))
-    }
-
-    /// A tidy label from what is left: "my doctor's appointment" → "Doctor's appointment".
-    static func labelWords(from words: [String]) -> String {
-        var rest = words
-        while let first = rest.first, leadingFiller.contains(first.lowercased()) { rest.removeFirst() }
-        while let last = rest.last, trailingFiller.contains(last.lowercased()) { rest.removeLast() }
-        guard !rest.isEmpty else { return "" }
-        let text = rest.joined(separator: " ")
-        return text.prefix(1).uppercased() + text.dropFirst()
+    /// When the Brain's timer rings: its duration ("in":"40 min"), or the
+    /// next time the clock shows its time ("at":"18:00"). The user's words
+    /// say which day when they gave the same time ("at nine tomorrow").
+    public static func date(for call: ToolCall, words: String, now: Date = Date(), calendar: Calendar = .current) -> Date? {
+        if let seconds = call.seconds { return now.addingTimeInterval(seconds) }
+        let parts = call.at.split(separator: ":").compactMap { Int($0) }
+        guard parts.count == 2, (0...23).contains(parts[0]), (0...59).contains(parts[1]) else { return nil }
+        if let said = TimeParser.parse(words, now: now, calendar: calendar), !said.isDuration,
+           clock24(said.date, calendar: calendar) == String(format: "%02d:%02d", parts[0], parts[1]) { return said.date }
+        return TimeParser.nextDate(hour: parts[0], minute: parts[1], half: "fixed", dayOffset: 0, now: now, calendar: calendar)
     }
 
     /// How long until `date`, short: "45 s", "4 min", "1 h 20 min".
@@ -326,6 +255,12 @@ public enum TimerCommands {
         let hours = minutes / 60
         let rest = minutes % 60
         return rest == 0 ? "\(hours) h" : "\(hours) h \(rest) min"
+    }
+
+    /// "18:05", as the Brain reads and writes times.
+    public static func clock24(_ date: Date, calendar: Calendar = .current) -> String {
+        let parts = calendar.dateComponents([.hour, .minute], from: date)
+        return String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
     }
 
     /// "15:04" or "3:04 PM", as the Mac shows times.

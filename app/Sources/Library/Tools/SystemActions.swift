@@ -2,28 +2,7 @@ import AppKit
 import ApplicationServices
 import Carbon.HIToolbox
 
-// MARK: - Clipboard
-
-/// What reading the clipboard gave.
-public enum ClipboardRead: Equatable {
-    case text(String)
-    case empty
-    /// A password manager marked it secret: never read.
-    case concealed
-    case tooLarge
-}
-
-/// The clipboard, behind a protocol so tests use a fake.
-public protocol Clipboard: AnyObject {
-    var changeCount: Int { get }
-    func readText() -> ClipboardRead
-    /// Writes plain text. `transient`: clipboard managers should not keep it.
-    /// Returns the new change count.
-    @discardableResult func write(_ text: String, transient: Bool) -> Int
-    /// Every item and type on the clipboard, to put back later.
-    func snapshot() -> [[String: Data]]
-    func restore(_ items: [[String: Data]])
-}
+// MARK: - System clipboard
 
 /// The system clipboard.
 public final class SystemClipboard: Clipboard {
@@ -40,18 +19,27 @@ public final class SystemClipboard: Clipboard {
 
     public var changeCount: Int { pasteboard.changeCount }
 
-    public func readText() -> ClipboardRead {
+    public func read() -> ClipboardRead {
         let types = pasteboard.types ?? []
         if types.contains(Self.concealed) || types.contains(Self.transient) { return .concealed }
+        if let files = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !files.isEmpty {
+            return .files(files)
+        }
         guard let text = pasteboard.string(forType: .string), !text.isEmpty else { return .empty }
         return text.count > Self.maxRead ? .tooLarge : .text(text)
     }
 
     @discardableResult
-    public func write(_ text: String, transient: Bool) -> Int {
+    public func write(_ text: String) -> Int {
         pasteboard.clearContents()
         pasteboard.setString(text, forType: .string)
-        if transient { pasteboard.setData(Data(), forType: Self.transient) }
+        return pasteboard.changeCount
+    }
+
+    @discardableResult
+    public func write(files: [URL]) -> Int {
+        pasteboard.clearContents()
+        pasteboard.writeObjects(files as [NSURL])
         return pasteboard.changeCount
     }
 
@@ -78,17 +66,9 @@ public final class SystemClipboard: Clipboard {
 
 // MARK: - Front app
 
-/// The app in front when a turn started. Typing and keys only go to it.
-public struct FrontApp: Equatable {
-    public let pid: pid_t
-    public let bundleID: String?
-    public let name: String
-
-    /// The lock screen's app, in front while the screen is locked.
-    public static let lockScreen = "com.apple.loginwindow"
-
+extension FrontApp {
     /// True while the screen is locked.
-    public static var screenIsLocked: Bool {
+    static var screenIsLocked: Bool {
         guard let session = CGSessionCopyCurrentDictionary() as? [String: Any] else { return false }
         return session["CGSSessionScreenIsLocked"] as? Bool ?? false
     }
@@ -106,61 +86,13 @@ public struct FrontApp: Equatable {
 
     /// Set by the model: true while Beluga's own playground box has focus.
     public static var belugaIsTarget: (() -> Bool)?
-
-    /// Terminals run what is typed, so they get at most one key per turn.
-    public var isTerminal: Bool {
-        guard let bundleID else { return false }
-        return ["com.apple.Terminal", "com.googlecode.iterm2", "com.mitchellh.ghostty", "dev.warp.Warp-Stable",
-                "net.kovidgoyal.kitty", "io.alacritty", "com.github.wez.wezterm"].contains(bundleID)
-    }
 }
 
-// MARK: - Keyboard and typing
-
-/// Why Beluga would not type or press keys.
-public enum ActionBlock: Equatable {
-    /// Accessibility is off (Beluga asked macOS to show the prompt).
-    case noAccessibility
-    /// Another app is in front now, or Beluga is.
-    case appChanged
-    /// A password field or other secure input is active.
-    case secureInput
-    /// There was no app in front when the turn started.
-    case noApp
-    /// The screen is locked: keys would go to the lock screen.
-    case screenLocked
-
-    /// A short note for the Brain, which writes the spoken line.
-    public var note: String {
-        switch self {
-        case .noAccessibility: return "Beluga needs Accessibility permission for this; macOS is asking now"
-        case .appChanged: return "the app in front changed, so Beluga did not act"
-        case .secureInput: return "a password field is active, so Beluga did not act"
-        case .noApp: return "no app was in front"
-        case .screenLocked: return "the screen is locked, so Beluga did not type"
-        }
-    }
-}
-
-/// Sends keys and text to the front app. A protocol so tests use a fake.
-public protocol KeyboardActions: AnyObject {
-    /// nil if it is safe to act on `app` now, else why not.
-    func check(_ app: FrontApp?) -> ActionBlock?
-    func press(_ chords: [KeyChord]) async
-    /// Puts text at the cursor. Returns false if it could not.
-    func insert(_ text: String) async -> Bool
-    /// True if the focused element takes text. Never prompts: false while
-    /// Accessibility is off.
-    func focusTakesText() -> Bool
-}
+// MARK: - System keyboard
 
 /// The real keyboard: CGEvent keys and Accessibility text insert.
 public final class SystemKeyboard: KeyboardActions {
-    private let clipboard: Clipboard
-
-    public init(clipboard: Clipboard) {
-        self.clipboard = clipboard
-    }
+    public init() {}
 
     public func check(_ app: FrontApp?) -> ActionBlock? {
         guard let app else { return .noApp }
@@ -193,11 +125,11 @@ public final class SystemKeyboard: KeyboardActions {
         }
     }
 
-    private func post(keyCode: UInt16, command: Bool) {
+    private func post(keyCode: UInt16, command: Bool, shift: Bool = false) {
         let source = CGEventSource(stateID: .hidSystemState)
         for down in [true, false] {
             guard let event = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(keyCode), keyDown: down) else { continue }
-            event.flags = command ? .maskCommand : []
+            event.flags = command ? .maskCommand : shift ? .maskShift : []
             event.post(tap: .cghidEventTap)
         }
     }
@@ -217,7 +149,8 @@ public final class SystemKeyboard: KeyboardActions {
         let source = CGEventSource(stateID: .hidSystemState)
         for (index, line) in text.components(separatedBy: "\n").enumerated() {
             if index > 0 {
-                post(keyCode: UInt16(kVK_Return), command: false)
+                // With shift, so a chat box starts a new line and sends nothing.
+                post(keyCode: UInt16(kVK_Return), command: false, shift: true)
                 try? await Task.sleep(nanoseconds: 10_000_000)
             }
             let units = Array(line.utf16)
@@ -240,135 +173,21 @@ public final class SystemKeyboard: KeyboardActions {
     }
 
     public func focusTakesText() -> Bool {
-        guard AXIsProcessTrusted(), let field = Self.focusedElement() else { return false }
+        guard Accessibility.isOn, let field = Accessibility.focused() else { return false }
         // Text roles first: some browsers and Electron apps report a text box
         // whose selected text is not settable.
-        var role: AnyObject?
-        if AXUIElementCopyAttributeValue(field, kAXRoleAttribute as CFString, &role) == .success,
-           let role = role as? String, Self.textRoles.contains(role) {
-            return true
-        }
-        var settable: DarwinBoolean = false
-        return AXUIElementIsAttributeSettable(field, kAXSelectedTextAttribute as CFString, &settable) == .success && settable.boolValue
+        return Accessibility.textRoles.contains(Accessibility.role(field)) || Accessibility.isSettable(field, kAXSelectedTextAttribute)
     }
-
-    /// The focused element in the front app. Chrome and Electron apps hide
-    /// their text boxes from Accessibility until a screen reader asks, and
-    /// may still report a focused web area, so Beluga switches their
-    /// Accessibility on first, once per app run: `AXManualAccessibility`
-    /// (Electron; other apps ignore it) and, for a Chromium browser,
-    /// `AXEnhancedUserInterface`. Never that one for other apps: it can
-    /// break window animations.
-    static func focusedElement() -> AXUIElement? {
-        if let front = NSWorkspace.shared.frontmostApplication { switchOnAccessibility(front) }
-        return systemFocus()
-    }
-
-    /// Process ids whose Accessibility Beluga has already switched on.
-    private static var switchedOn: Set<pid_t> = []
-
-    /// Turns on a Chromium or Electron app's Accessibility tree. The first
-    /// time it waits a moment, while the app builds the tree.
-    static func switchOnAccessibility(_ front: NSRunningApplication) {
-        let pid = front.processIdentifier
-        guard !switchedOn.contains(pid) else { return }
-        let app = AXUIElementCreateApplication(pid)
-        var changed = AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue) == .success
-        if let bundleID = front.bundleIdentifier, chromiumBrowsers.contains(bundleID) {
-            changed = AXUIElementSetAttributeValue(app, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue) == .success || changed
-        }
-        switchedOn.insert(pid)
-        if changed { usleep(150_000) }
-    }
-
-    /// Chromium browsers, which also read `AXEnhancedUserInterface`.
-    static let chromiumBrowsers: Set<String> = [
-        "com.google.Chrome", "com.google.Chrome.beta", "com.google.Chrome.canary", "com.microsoft.edgemac",
-        "com.brave.Browser", "company.thebrowser.Browser", "com.vivaldi.Vivaldi", "com.operasoftware.Opera",
-        "org.chromium.Chromium"
-    ]
-
-    private static func systemFocus() -> AXUIElement? {
-        let system = AXUIElementCreateSystemWide()
-        var focused: AnyObject?
-        guard AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &focused) == .success,
-              let element = focused, CFGetTypeID(element) == AXUIElementGetTypeID() else { return nil }
-        return (element as! AXUIElement)
-    }
-
-    /// Accessibility roles of elements that take typed text.
-    static let textRoles: Set<String> = [kAXTextFieldRole, kAXTextAreaRole, kAXComboBoxRole, "AXSearchField"]
 
     /// Sets the focused field's selected text, which types at the cursor
     /// without touching the clipboard. False if the field does not allow it.
     private func insertWithAccessibility(_ text: String) -> Bool {
-        guard let field = Self.focusedElement() else { return false }
-        var settable: DarwinBoolean = false
-        guard AXUIElementIsAttributeSettable(field, kAXSelectedTextAttribute as CFString, &settable) == .success,
-              settable.boolValue else { return false }
-        let before = Self.value(of: field)
+        guard let field = Accessibility.focused() else { return false }
+        guard Accessibility.isSettable(field, kAXSelectedTextAttribute) else { return false }
+        let before = Accessibility.string(field, kAXValueAttribute)
         guard AXUIElementSetAttributeValue(field, kAXSelectedTextAttribute as CFString, text as CFString) == .success else { return false }
         // Chrome can answer success and change nothing: check the box changed.
-        if let before, let after = Self.value(of: field), after == before { return false }
+        if let before, let after = Accessibility.string(field, kAXValueAttribute), after == before { return false }
         return true
-    }
-
-    /// A text box's whole text, or nil if it has none to read.
-    private static func value(of field: AXUIElement) -> String? {
-        var value: AnyObject?
-        guard AXUIElementCopyAttributeValue(field, kAXValueAttribute as CFString, &value) == .success else { return nil }
-        return value as? String
-    }
-}
-
-
-// MARK: - Situation
-
-/// A short line of facts added after the user's words each turn (Dave,
-/// 2026-12-14), so the Brain can answer "how long is left", "what time is
-/// it" or "make this nicer" without a lookup: the time, the front app and
-/// its window title, whether text is selected, and the timers. It goes at
-/// the end, so the cached prompt is untouched; it is not kept in history.
-/// `situation.enabled` in the user defaults (default true) turns it off
-/// for A/B tests.
-public enum Situation {
-    public static let enabledKey = "situation.enabled"
-
-    /// The line, from facts code already has. Pure, for tests.
-    public static func text(now: Date, appName: String?, window: String?, selected: Bool, clipboardWords: Int? = nil, timers: String) -> String {
-        let clock = DateFormatter()
-        clock.locale = Locale(identifier: "en_GB")
-        clock.dateFormat = "EEE HH:mm"
-        var parts = ["Now \(clock.string(from: now))"]
-        if let appName {
-            var front = "front app \(appName)"
-            if let window, !window.isEmpty, window != appName { front += " (\"\(window.prefix(80))\")" }
-            parts.append(front)
-        }
-        if selected { parts.append("text is selected") }
-        if let clipboardWords { parts.append("clipboard has text (\(clipboardWords) \(clipboardWords == 1 ? "word" : "words"))") }
-        parts.append(timers.isEmpty ? "no timers" : "timers: \(timers)")
-        return "(" + parts.joined(separator: "; ") + ".)"
-    }
-
-    /// The front window's title, read with Accessibility. Never prompts.
-    public static func windowTitle(of app: FrontApp?) -> String? {
-        guard let app, AXIsProcessTrusted(), app.name != "Beluga" else { return nil }
-        let element = AXUIElementCreateApplication(app.pid)
-        var window: AnyObject?
-        guard AXUIElementCopyAttributeValue(element, kAXFocusedWindowAttribute as CFString, &window) == .success,
-              let window, CFGetTypeID(window) == AXUIElementGetTypeID() else { return nil }
-        var title: AnyObject?
-        guard AXUIElementCopyAttributeValue(window as! AXUIElement, kAXTitleAttribute as CFString, &title) == .success else { return nil }
-        return title as? String
-    }
-
-    /// True if the focused element has selected text. Never prompts.
-    public static func hasSelection() -> Bool {
-        guard AXIsProcessTrusted(), let field = SystemKeyboard.focusedElement() else { return false }
-        var selected: AnyObject?
-        guard AXUIElementCopyAttributeValue(field, kAXSelectedTextAttribute as CFString, &selected) == .success,
-              let text = selected as? String else { return false }
-        return !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 }

@@ -122,12 +122,6 @@ public final class TimerStore: ObservableObject {
 
     public var isRinging: Bool { !ringing.isEmpty }
 
-    /// A short list for the Brain: "Pasta at 15:04, in 4 min; Alarm at 07:00, in 9 h".
-    public func summary(now: Date = Date()) -> String {
-        items.map { "\($0.label) at \(TimerCommands.clockText($0.fireDate)), in \(TimerCommands.remaining(until: $0.fireDate, now: now))" }
-            .joined(separator: "; ")
-    }
-
     private func save() {
         guard let file else { return }
         try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)

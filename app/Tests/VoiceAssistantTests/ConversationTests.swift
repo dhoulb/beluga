@@ -41,16 +41,16 @@ final class PauseCheckTests: XCTestCase {
         XCTAssertEqual(AnswerDraft.start(of: "...🔥", finished: true), .wait(emoji: "🔥"))
         XCTAssertEqual(AnswerDraft.start(of: "…", finished: true), .wait(emoji: ""))
         XCTAssertEqual(AnswerDraft.start(of: "P", finished: false), .answer)
-        XCTAssertEqual(AnswerDraft.start(of: "{\"t\"", finished: false), .answer)
         XCTAssertEqual(AnswerDraft.start(of: "", finished: true), .wait(emoji: ""))
     }
 
     func testJSONWaitAndAnswer() {
-        XCTAssertNil(AnswerDraft.start(of: "{\"wa", finished: false))
-        XCTAssertNil(AnswerDraft.start(of: "{\"wait\":\"", finished: false), "Not sure until the emoji ends")
-        XCTAssertEqual(AnswerDraft.start(of: "{\"wait\":\"👀\"", finished: false), .wait(emoji: "👀"))
-        XCTAssertEqual(AnswerDraft.start(of: "{\"say\"", finished: false), .answer)
-        XCTAssertEqual(AnswerDraft.start(of: "{\"do\":{", finished: false), .answer)
+        XCTAssertNil(AnswerDraft.start(of: #"{"kind":"wa"#, finished: false))
+        XCTAssertNil(AnswerDraft.start(of: #"{"kind":"wait","say":""#, finished: false), "Not sure until the emoji ends")
+        XCTAssertEqual(AnswerDraft.start(of: #"{"kind":"wait","say":"👀"}"#, finished: false), .wait(emoji: "👀"))
+        XCTAssertEqual(AnswerDraft.start(of: #"{"kind":"ignore","say":"👀"}"#, finished: false), .wait(emoji: "👀"), "Said to someone else: the turn goes on")
+        XCTAssertEqual(AnswerDraft.start(of: #"{"kind":"act""#, finished: false), .answer, "As soon as the kind is known")
+        XCTAssertEqual(AnswerDraft.start(of: #"{"say":""#, finished: false), .answer, "A reply with no kind (Ollama)")
     }
 }
 
@@ -145,8 +145,7 @@ final class SentenceSplitterTests: XCTestCase {
 
 final class PromptTests: XCTestCase {
     func testBrainKnowsThePauseMarks() {
-        XCTAssertTrue(ToolPrompts.block.contains("<pause 5s>"))
-        XCTAssertTrue(ToolPrompts.block.contains("never 🤔"))
+        XCTAssertTrue(BrainPrompt.rules.contains("<pause 5s>"))
     }
 }
 
@@ -169,10 +168,12 @@ final class AnswerDraftTests: XCTestCase {
         XCTAssertEqual(text, "Strawberries.")
     }
 
-    func testBrainMessagesIncludeTheLastExchange() {
-        let messages = ConversationEngine.brainMessages(question: "And Mars?", history: [.init(user: "How far is the moon?", assistant: "About 384,000 km.")])
-        XCTAssertEqual(messages.map { $0["role"] }, ["user", "assistant", "user"])
-        XCTAssertEqual(messages.last?["content"], "And Mars?")
+    /// A reply whose tools did not finish goes into the messages with
+    /// nothing said, as in the prompt's examples.
+    func testMessagesForAStoppedReply() {
+        XCTAssertEqual(ConversationEngine.withoutSay(#"{"kind":"act","do":[{"t":"put","w":"a,\"say\":\"b","to":"box"}],"say":"✍️"}"#),
+                       #"{"kind":"act","do":[{"t":"put","w":"a,\"say\":\"b","to":"box"}],"say":""}"#)
+        XCTAssertEqual(ConversationEngine.answerJSON(#"No "Bob" here."#), #"{"kind":"answer","say":"No \"Bob\" here."}"#)
     }
 }
 
@@ -190,23 +191,35 @@ final class TurnAudioTests: XCTestCase {
 }
 
 final class TurnRuleTests: XCTestCase {
+    private func exchange(_ words: String, _ spoken: String) -> ConversationMemory.Exchange {
+        .init(words: words, spoken: spoken, messages: [["role": "user", "content": words], ["role": "assistant", "content": spoken]])
+    }
+
+    func testLongNotesFromCodeAreCutInTheHistory() {
+        var memory = ConversationMemory()
+        let page = ToolPrompts.code("page: " + String(repeating: "word ", count: 500))
+        memory.add(.init(words: "Sum up this page", spoken: "Words.", messages: [
+            ["role": "user", "content": "Sum up this page"], ["role": "assistant", "content": "{}"],
+            ["role": "user", "content": page], ["role": "assistant", "content": "Words."]
+        ]))
+        XCTAssertLessThan(memory.messages[2]["content"]?.count ?? 0, 610)
+        XCTAssertEqual(memory.messages.count, 4)
+    }
+
     func testMemoryTrimsByTokensInBlocks() {
         var memory = ConversationMemory()
         // About 30 tokens an exchange: 1 ms a token allows 4,000, then cuts to 2,000.
         let long = String(repeating: "word ", count: 10)
         var trims = 0
-        for index in 1...200 where memory.add(user: "Q\(index) " + long, assistant: "A\(index) " + long, msPerToken: 1) {
+        for index in 1...200 where memory.add(exchange("Q\(index) " + long, "A\(index) " + long), msPerToken: 1) {
             trims += 1
             XCTAssertLessThanOrEqual(memory.tokenCount, 2000)
             XCTAssertGreaterThan(memory.tokenCount, 1900)
         }
         XCTAssertGreaterThan(trims, 0)
         XCTAssertLessThan(trims, 10, "The cache breaks once in a while, not every turn")
-        XCTAssertTrue(memory.exchanges.last?.user.hasPrefix("Q200") ?? false)
-        XCTAssertFalse(memory.add(user: "  ", assistant: "ignored"))
-        let messages = ConversationEngine.brainMessages(question: "Next", history: memory.exchanges)
-        XCTAssertEqual(messages.count, memory.exchanges.count * 2 + 1)
-        XCTAssertEqual(messages.last?["content"], "Next")
+        XCTAssertTrue(memory.exchanges.last?.words.hasPrefix("Q200") ?? false)
+        XCTAssertEqual(memory.messages.count, memory.exchanges.count * 2)
     }
 
     func testTrimSizeFollowsTheMacsSpeed() {
@@ -216,7 +229,7 @@ final class TurnRuleTests: XCTestCase {
         XCTAssertEqual(ConversationMemory.limits(msPerToken: 0.1).trimTo, 4000, "A fast Mac still has a cap")
         // A long exchange alone is kept: the newest exchange is never dropped.
         var memory = ConversationMemory()
-        XCTAssertTrue(memory.add(user: String(repeating: "x", count: 30_000), assistant: "OK", msPerToken: 1))
+        XCTAssertTrue(memory.add(exchange(String(repeating: "x", count: 30_000), "OK"), msPerToken: 1))
         XCTAssertEqual(memory.exchanges.count, 1)
     }
 
@@ -248,7 +261,7 @@ final class TurnRuleTests: XCTestCase {
     func testMemoryLastsTwoMinutesAfterListeningStops() {
         let stop = Date(timeIntervalSince1970: 1000)
         var memory = ConversationMemory()
-        memory.add(user: "Capital of France?", assistant: "Paris.")
+        memory.add(exchange("Capital of France?", "Paris."))
         memory.stoppedListening(at: stop)
         memory.forgetIfStale(at: stop.addingTimeInterval(119))
         XCTAssertEqual(memory.exchanges.count, 1, "A new start within 2 minutes carries on")
@@ -257,7 +270,7 @@ final class TurnRuleTests: XCTestCase {
         XCTAssertTrue(memory.exchanges.isEmpty, "After 2 minutes it starts fresh")
 
         // "Remember conversation" set to 60 minutes.
-        memory.add(user: "Capital of Spain?", assistant: "Madrid.")
+        memory.add(exchange("Capital of Spain?", "Madrid."))
         memory.stoppedListening(at: stop)
         memory.forgetIfStale(at: stop.addingTimeInterval(59 * 60), keepFor: 3600)
         XCTAssertEqual(memory.exchanges.count, 1)

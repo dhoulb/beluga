@@ -23,7 +23,7 @@ enum TestHome {
         }
         let args = ProcessInfo.processInfo.arguments
         if let index = args.firstIndex(of: "--situation"), index + 1 < args.count {
-            defaults.set(args[index + 1] != "off", forKey: Situation.enabledKey)
+            defaults.set(args[index + 1] != "off", forKey: NowLine.enabledKey)
         }
         return VoiceAssistantModel(defaults: defaults, modelSetup: ModelSetup(defaults: defaults),
                                    history: HistoryStore(file: folder.appendingPathComponent("history.json")),
