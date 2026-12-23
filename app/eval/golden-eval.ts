@@ -16,7 +16,7 @@ import { probe, exam } from "./golden-probe";
 import { hard, hardExam } from "./golden-hard";
 import { app } from "./golden-app";
 import { grade } from "./golden-grade";
-import { kindRule, kindOf, namedApp, encodeKind } from "./reply-format";
+import { kindRule, kindOf, namedApp, encodeKind, pauseNote } from "./reply-format";
 
 // Golden rows are 1…, held-out rows 1001…, probe rows 2001…, exam rows 3001…,
 // hard rows 4001…, hard exam rows 5001…, app rows 6001….
@@ -44,7 +44,7 @@ type Json = any;
 /// full:tight:kind:steps+named+said+app. --show --arms <arm> prints the prompt;
 /// --swift --arms <arm> writes it into the app.
 type Encode = (reply: Json) => string;
-type Arm = { label: string; system: string; shots: Json[]; grammar: string; encode: Encode; named: boolean; said: boolean };
+type Arm = { label: string; system: string; shots: Json[]; grammar: string; encode: Encode; named: boolean; said: boolean; note: boolean };
 function arm(spec: string): Arm {
   const [label, rest] = spec.includes("=") ? spec.split("=") : [spec, spec];
   const [file, g = "loose", style = "list", extras = ""] = rest.split(":"), has = (x: string) => extras.split("+").includes(x);
@@ -62,12 +62,12 @@ function arm(spec: string): Arm {
   const kind = style === "kind";
   // Examples with several things to do list their steps; an arm without "steps" drops them.
   const encode: Encode = (reply) => kind ? encodeKind(reply, has("steps")) : JSON.stringify((({ steps, ...x }) => x)(reply));
-  if (kind) body = body.replace(/^\((Now: .*?)\) (.*) → (\{.*\})$/gm, (_, screen, you, reply) => `(${screen}${has("named") ? namedApp(you, screen.slice(5)) : ""}) ${you} → ${encode(JSON.parse(reply))}`).replace(/^EXAMPLES/m, kindRule(has("steps"), has("app")) + "\n\nEXAMPLES");
+  if (kind) body = body.replace(/^\((Now: .*?)\) (.*) → (\{.*\})$/gm, (_, screen, you, reply) => `(${screen}${has("named") ? namedApp(you, screen.slice(5)) : ""}) ${you} → ${encode(JSON.parse(reply))}`).replace(/^EXAMPLES/m, kindRule(has("steps"), has("app"), has("note")) + "\n\nEXAMPLES");
   // The app's own instructions first, and waiting on a pause.
   if (has("app")) body = appMain() + "\n\n" + body;
-  else body = body.replace(/^# Still talking.*\n(\(Now.*\n?)*/m, "").trim();
+  if (!has("app") || has("note")) body = body.replace(/^# Still talking.*\n(\(Now.*\n?)*/m, "").trim();
   if (has("bare")) body = body.split(/^EXAMPLES/m)[0].trim();
-  return { label, system: has("app") || body.startsWith("Reply only") ? body : [p("core.txt"), body].join("\n\n"), shots, grammar: kind ? kindGrammar(has("steps"), has("app")) : g === "tight" ? tight : grammar, encode, named: has("named"), said: has("said") };
+  return { label, system: has("app") || body.startsWith("Reply only") ? body : [p("core.txt"), body].join("\n\n"), shots, grammar: kind ? kindGrammar(has("steps"), has("app")) : g === "tight" ? tight : grammar, encode, named: has("named"), said: has("said"), note: has("note") };
 }
 
 // Any JSON object with an optional "do" list of objects, then "say".
@@ -206,8 +206,8 @@ async function run() {
   if (flag("make-paraphrases")) { await makeParaphrases(url, paraFile); console.error("paraphrases done"); }
   const para: Record<string, string[]> = paraFile && existsSync(paraFile) ? JSON.parse(readFileSync(paraFile, "utf8")) : {};
   const jobs: Json[] = [];
-  const [lo, hi] = opt("rows", "1-9999").split("-").map(Number);
-  suite.forEach((r, id) => id >= lo && id <= hi && r.turns.forEach((turn, ti) => {
+  const ranges = opt("rows", "1-9999").split(",").map((x) => x.split("-").map(Number));
+  suite.forEach((r, id) => ranges.some(([lo, hi = lo]) => id >= lo && id <= hi) && r.turns.forEach((turn, ti) => {
     for (const { label: p } of arms) for (const f of fuzz) {
       const variants = f === "para" ? (ti ? [] : para[turn.you] ?? []).map((y, k) => [`para${k + 1}`, y]) : [[f, fuzzers[f](turn.you)]];
       for (const [kind, you] of variants) jobs.push({ row: id, turn: ti, prompt: p, fuzz: kind, you, r });
@@ -229,7 +229,7 @@ async function run() {
   await pool(jobs, 4, async (j) => {
     const r: Row = j.r, a = byLabel.get(j.prompt)!, messages: Json[] = [...a.shots];
     for (let k = 0; k < j.turn; k++) messages.push(...history(r, k, a));
-    messages.push({ role: "user", content: `${now(screenOf(r, j.turn), j.you, a.named, a.said ? justSaid(r, j.turn) : "")}\n${j.you}` });
+    messages.push({ role: "user", content: `${now(screenOf(r, j.turn), j.you, a.named, a.said ? justSaid(r, j.turn) : "")}\n${j.you}${a.note ? pauseNote(j.you) : ""}` });
     const after = r.turns[j.turn].after;
     if (after) messages.push({ role: "assistant", content: a.encode({ do: after.do, say: "" }) }, { role: "user", content: `(Code: ${after.code})` });
     const { text, ms } = await chat(url, a.system, messages, /<pause/.test(j.you) ? a.grammar : a.grammar.replace(` | ${val("wait")}`, ""));

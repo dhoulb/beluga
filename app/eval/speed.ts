@@ -27,7 +27,7 @@ async function ask(name: string, messages: Message[], o: { grammar?: string; max
   const start = performance.now();
   const res = await fetch(`${url}/v1/chat/completions`, {
     method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ model: "x", messages: [{ role: "system", content: o.system ?? system }, ...messages], stream: true, reasoning_effort: "none", ...(o.max ? { max_tokens: o.max } : {}), ...(o.grammar ? { grammar: o.grammar } : {}) }),
+    body: JSON.stringify({ model: "x", messages: [{ role: "system", content: o.system ?? system }, ...messages], stream: true, reasoning_effort: "none", temperature: 0, ...(o.max ? { max_tokens: o.max } : {}), ...(o.grammar ? { grammar: o.grammar } : {}) }),
   });
   let first = 0, text = "", timings: any = {}, left = "";
   const decoder = new TextDecoder();

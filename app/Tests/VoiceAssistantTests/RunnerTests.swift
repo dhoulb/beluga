@@ -4,6 +4,30 @@ import XCTest
 // MARK: - OpenAI-compatible client
 
 final class OpenAICompatibleClientTests: XCTestCase {
+    /// Ollama's `/v1` cannot set the context length, and its default may be
+    /// too small for Beluga's prompt.
+    func testOllamaChatSetsTheContextLength() throws {
+        let body = OpenAICompatibleClient.ollamaBody(OpenAICompatibleClient.chatBody(
+            model: "gemma4", messages: [["role": "user", "content": "Hi"]], system: "Be brief.", stream: true,
+            jsonSchema: nil, temperature: nil, maxTokens: 1
+        ))
+        let options = try XCTUnwrap(body["options"] as? [String: Any])
+        XCTAssertEqual(options["num_ctx"] as? Int, 32_768)
+        XCTAssertEqual(options["temperature"] as? Double, 0)
+        XCTAssertEqual(options["num_predict"] as? Int, 1)
+        XCTAssertEqual(body["think"] as? Bool, false)
+        XCTAssertEqual((body["messages"] as? [[String: String]])?.count, 2)
+    }
+
+    func testReadsOllamasOwnReplies() throws {
+        let piece = try OpenAICompatibleClient.parseStreamLine(#"{"message":{"role":"assistant","content":"Hi"},"done":false}"#)
+        XCTAssertEqual(piece.text, "Hi")
+        XCTAssertFalse(piece.done)
+        XCTAssertTrue(try OpenAICompatibleClient.parseStreamLine(#"{"message":{"role":"assistant","content":""},"done":true}"#).done)
+        XCTAssertThrowsError(try OpenAICompatibleClient.parseStreamLine(#"{"error":"model not found"}"#))
+        XCTAssertEqual(try OpenAICompatibleClient.parseChatContent(from: Data(#"{"message":{"content":"Paris"},"done":true}"#.utf8)), "Paris")
+    }
+
     func testChatBodyPutsSystemFirstAndTurnsReasoningOff() {
         let body = OpenAICompatibleClient.chatBody(
             model: "gemma4", messages: [["role": "user", "content": "hi"]], system: "Be brief.",

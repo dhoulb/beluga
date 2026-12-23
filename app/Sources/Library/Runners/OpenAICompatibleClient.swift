@@ -45,9 +45,10 @@ public enum RunnerError: LocalizedError, Equatable {
 
 // MARK: - OpenAI-compatible client
 
-/// Client for the OpenAI-compatible API that both llama.cpp (`llama-server`)
-/// and Ollama serve under `/v1`: chat (plain, streamed, JSON schema),
-/// speech to text and text to speech.
+/// Client for the OpenAI-compatible API that llama.cpp (`llama-server`),
+/// Ollama and Beluga's LiteRT server have under `/v1`: chat (plain, streamed,
+/// JSON schema), speech to text and text to speech. Chat with Ollama goes
+/// through its own API (`ollamaBody`).
 public final class OpenAICompatibleClient {
     /// Server root, e.g. `http://127.0.0.1:11434` (no `/v1`).
     public let baseURL: URL
@@ -55,7 +56,9 @@ public final class OpenAICompatibleClient {
     public let runnerName: String
     private let session: URLSession
     /// llama.cpp and Beluga's LiteRT server hold a reply to a grammar. Ollama does not.
-    var takesGrammar: Bool { runnerName != RunnerKind.ollama.displayName }
+    var takesGrammar: Bool { !isOllama }
+    private var isOllama: Bool { runnerName == RunnerKind.ollama.displayName }
+    private var chatPath: String { isOllama ? "api/chat" : "v1/chat/completions" }
 
     public init(baseURL: URL, runnerName: String, session: URLSession = .shared) {
         self.baseURL = baseURL
@@ -75,11 +78,11 @@ public final class OpenAICompatibleClient {
         temperature: Double? = nil,
         maxTokens: Int? = nil
     ) async throws -> String {
-        let body = Self.chatBody(
+        let body = requestBody(Self.chatBody(
             model: model, messages: messages, system: system, stream: false,
             jsonSchema: jsonSchema, temperature: temperature, maxTokens: maxTokens
-        )
-        let request = try makeJSONRequest(path: "v1/chat/completions", body: body, timeout: 120)
+        ))
+        let request = try makeJSONRequest(path: chatPath, body: body, timeout: 120)
         let data = try await send(request)
         return try Self.parseChatContent(from: data)
     }
@@ -88,11 +91,11 @@ public final class OpenAICompatibleClient {
     /// Returns llama.cpp's prompt timing (nil from Ollama).
     @discardableResult
     public func warm(model: String, messages: [[String: String]], system: String?) async throws -> PromptTiming? {
-        let body = Self.chatBody(
+        let body = requestBody(Self.chatBody(
             model: model, messages: messages, system: system, stream: false,
             jsonSchema: nil, temperature: nil, maxTokens: 1
-        )
-        let request = try makeJSONRequest(path: "v1/chat/completions", body: body, timeout: 120)
+        ))
+        let request = try makeJSONRequest(path: chatPath, body: body, timeout: 120)
         return Self.parsePromptTiming(from: try await send(request))
     }
 
@@ -107,12 +110,12 @@ public final class OpenAICompatibleClient {
         AsyncThrowingStream { continuation in
             let task = Task {
                 do {
-                    let body = Self.chatBody(
+                    let body = self.requestBody(Self.chatBody(
                         model: model, messages: messages, system: system, stream: true,
                         jsonSchema: nil, temperature: nil, maxTokens: nil,
                         grammar: self.takesGrammar ? grammar : nil
-                    )
-                    let request = try self.makeJSONRequest(path: "v1/chat/completions", body: body, timeout: 300)
+                    ))
+                    let request = try self.makeJSONRequest(path: self.chatPath, body: body, timeout: 300)
                     let bytes: URLSession.AsyncBytes
                     let response: URLResponse
                     do {
@@ -212,12 +215,40 @@ public final class OpenAICompatibleClient {
         }
         // A GBNF grammar (not on Ollama): the reply cannot break its syntax.
         if let grammar { body["grammar"] = Self.grammar(grammar, for: model) }
-        if let temperature { body["temperature"] = temperature }
+        // No randomness, as in the golden suite. With a model file's own setting
+        // LiteRT got 111 of 152 golden turns right, without it 136, and on
+        // llama.cpp half a question got an answer 5 times in 8 (2026-12-23).
+        body["temperature"] = temperature ?? 0
         if let maxTokens { body["max_tokens"] = maxTokens }
         // Thinking models (Gemma 4, Qwen) are slow when they reason first.
         // Both runners read this to turn reasoning off.
         body["reasoning_effort"] = "none"
         return body
+    }
+
+    private func requestBody(_ body: [String: Any]) -> [String: Any] {
+        isOllama ? Self.ollamaBody(body) : body
+    }
+
+    /// Room for Beluga's prompt (14,000 tokens), history (4,000), a page it
+    /// reads and a reply.
+    static let ollamaContext = 32_768
+
+    /// The same chat for Ollama's own API (`POST /api/chat`). Its `/v1` cannot
+    /// set the context length, and on a Mac with less than 24 GB for models
+    /// that is 4,096 tokens: Ollama would cut most of Beluga's prompt and say
+    /// nothing. Reading the prompt again takes seconds, so the model also stays
+    /// loaded for an hour, not Ollama's 5 minutes.
+    static func ollamaBody(_ body: [String: Any]) -> [String: Any] {
+        var options: [String: Any] = ["num_ctx": ollamaContext]
+        options["temperature"] = body["temperature"]
+        options["num_predict"] = body["max_tokens"]
+        var result: [String: Any] = ["options": options, "think": false, "keep_alive": "1h"]
+        for key in ["model", "messages", "stream"] { result[key] = body[key] }
+        if let format = body["response_format"] as? [String: Any], let schema = format["json_schema"] as? [String: Any] {
+            result["format"] = schema["schema"]
+        }
+        return result
     }
 
     /// Inkling 2 opens every reply with two header tokens, which llama.cpp
@@ -259,11 +290,12 @@ public final class OpenAICompatibleClient {
 
     // MARK: Parsing (public for tests)
 
-    /// Reads `choices[0].message.content` from a chat completion.
+    /// Reads `choices[0].message.content` from a chat completion, or
+    /// `message.content` from Ollama's own API.
     public static func parseChatContent(from data: Data) throws -> String {
         guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-              let choices = object["choices"] as? [[String: Any]],
-              let message = choices.first?["message"] as? [String: Any],
+              let message = (object["choices"] as? [[String: Any]])?.first?["message"] as? [String: Any]
+                ?? object["message"] as? [String: Any],
               let content = message["content"] as? String else {
             throw RunnerError.malformedResponse("No reply text in: \(preview(data))")
         }
@@ -281,9 +313,19 @@ public final class OpenAICompatibleClient {
     }
 
     /// Reads one server-sent-events line of a streamed chat completion.
-    /// Lines that are empty or not `data:` give no text.
+    /// Lines that are empty or not `data:` give no text. Ollama's own API
+    /// sends plain JSON lines instead.
     public static func parseStreamLine(_ line: String) throws -> (text: String?, done: Bool) {
         let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.hasPrefix("{") {
+            let data = Data(trimmed.utf8)
+            guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+                throw RunnerError.malformedResponse("Bad stream line: \(trimmed.prefix(50))")
+            }
+            if let error = errorMessage(in: data) { throw RunnerError.httpStatus(code: 0, message: error) }
+            let message = object["message"] as? [String: Any]
+            return (message?["content"] as? String, object["done"] as? Bool ?? false)
+        }
         guard trimmed.hasPrefix("data:") else { return (nil, false) }
         let payload = trimmed.dropFirst(5).trimmingCharacters(in: .whitespaces)
         if payload == "[DONE]" { return (nil, true) }
