@@ -40,7 +40,7 @@ final class LiteRTTests: XCTestCase {
     /// The server turns the grammar into a regular expression, so no rule may
     /// lead back to itself.
     func testBelugaGrammarHasNoLoops() {
-        for grammar in [ToolPrompts.grammar, ToolPrompts.answerGrammar] {
+        for grammar in [BrainPrompt.grammar, BrainPrompt.answerGrammar] {
             var rules: [String: Set<String>] = [:]
             for line in grammar.split(separator: "\n") {
                 let parts = line.components(separatedBy: "::=")

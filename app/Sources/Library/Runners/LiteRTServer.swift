@@ -20,7 +20,7 @@ enum LiteRTServer {
     import litert_lm
     from litert_lm import interfaces
 
-    MAX_TOKENS = 16384   # Beluga's prompt (10,000), its history (4,000) and a reply.
+    MAX_TOKENS = 24576   # Beluga's prompt (14,000), its history (4,000), a page it reads and a reply.
     MAX_REPLY = 2048
     KEPT = 6             # Read prompts kept for reuse.
     SPARES = 3           # Copies of the newest one, made ahead: a copy that can hold a grammar takes 1 s.
