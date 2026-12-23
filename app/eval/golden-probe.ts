@@ -1,8 +1,8 @@
 // Probe rows for golden-eval.ts: new requests for the kinds Gemma got wrong
 // (named boxes first), written before any example for them. Never copy one
 // into a prompt or the training data: the score is only honest while the
-// model has not seen them. Look at the scores by group, not at single rows,
-// when you tune a prompt.
+// model has not seen them. The probe rows' misses were read while tuning
+// prompts2/full.txt. The exam rows' misses never were: only take their score.
 import type { Row, Turn } from "./golden";
 
 const put = (o: any) => ({ t: "put", ...o });
