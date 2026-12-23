@@ -15,6 +15,7 @@ import { holdout } from "./golden-holdout";
 import { probe, exam } from "./golden-probe";
 import { hard, hardExam } from "./golden-hard";
 import { grade } from "./golden-grade";
+import { kindRule, kindOf, namedApp, encodeKind } from "./reply-format";
 
 // Golden rows are 1…, held-out rows 1001…, probe rows 2001…, exam rows 3001…,
 // hard rows 4001…, hard exam rows 5001….
@@ -36,7 +37,8 @@ type Json = any;
 /// extras to "kind": "steps" (list the steps first when there are several),
 /// "named" (the Now line says that an app the words name is open) and "said"
 /// (it says what the Brain just said, for "copy that"), as in
-/// full:tight:kind:steps+named+said. --show --arms <arm> prints the prompt.
+/// full:tight:kind:steps+named+said. "bare" keeps the rules and drops the
+/// examples, for a model trained on them. --show --arms <arm> prints the prompt.
 type Encode = (reply: Json) => string;
 type Arm = { label: string; system: string; shots: Json[]; grammar: string; encode: Encode; named: boolean; said: boolean };
 function arm(spec: string): Arm {
@@ -55,8 +57,9 @@ function arm(spec: string): Arm {
   }
   const kind = style === "kind";
   // Examples with several things to do list their steps; an arm without "steps" drops them.
-  const encode: Encode = ({ steps, ...x }) => JSON.stringify(!kind ? x : steps && has("steps") ? { kind: "steps", steps, ...x } : { kind: kindOf(x), ...x });
+  const encode: Encode = (reply) => kind ? encodeKind(reply, has("steps")) : JSON.stringify((({ steps, ...x }) => x)(reply));
   if (kind) body = body.replace(/^\((Now: .*?)\) (.*) → (\{.*\})$/gm, (_, screen, you, reply) => `(${screen}${has("named") ? namedApp(you, screen.slice(5)) : ""}) ${you} → ${encode(JSON.parse(reply))}`).replace(/^EXAMPLES/m, kindRule(has("steps")) + "\n\nEXAMPLES");
+  if (has("bare")) body = body.split(/^EXAMPLES/m)[0].trim();
   return { label, system: body.startsWith("Reply only") ? body : [p("core.txt"), body].join("\n\n"), shots, grammar: kind ? kindGrammar(has("steps")) : g === "tight" ? tight : grammar, encode, named: has("named"), said: has("said") };
 }
 
@@ -96,24 +99,7 @@ strings ::= "[" string ( "," string )* "]"
 string ::= "\"" char* "\""
 char ::= [^"\\\x7F\x00-\x1F] | "\\" ( ["\\/bfnrt] | "u" [0-9a-fA-F] [0-9a-fA-F] [0-9a-fA-F] [0-9a-fA-F] )`;
 
-// The kind of reply, named before the reply: refusing, asking and ignoring are
-// then choices like any tool, not the absence of one.
-const kindRule = (steps: boolean) => `Start with "kind": "act" (they want something done on the Mac now), ${steps ? `"steps" (they want several things done: first list them in "steps", a few words each, in their order), ` : ""}"look" (a question about what's on screen or the clipboard: look first), "answer" (any other question or chat), "ask" (a detail only they know is missing), "refuse" (you can't do that), "ignore" (not said to you).`;
-function kindOf(reply: Json): string {
-  if (reply.do?.length) return reply.do.some((d: Json) => d.t === "read" || d.t === "history" || d.to === "brain") ? "look" : "act";
-  const say = String(reply.say).trim();
-  return /👀/.test(say) ? "ignore" : say.endsWith("?") ? "ask" : /^I (can't|won't|can only|don't know how)/.test(say) ? "refuse" : "answer";
-}
 const kindGrammar = (steps: boolean) => tight.replace(/^root ::= .*$/m, `root ::= "{" ( ${key("kind")} ${oneOf(["act", "look"])} "," ${key("do")} "[" tool ( "," tool )* "]" ","${steps ? ` | ${key("kind")} ${val("steps")} "," ${key("steps")} strings "," ${key("do")} "[" tool ( "," tool )* "]" ","` : ""} | ${key("kind")} ${oneOf(["answer", "ask", "refuse", "ignore"])} "," ) ${key("say")} string "}"`);
-
-// The open app the words name, unless it is the one in front ("Slack is open.").
-// Names that are also everyday words count only after a word like "in" or "open".
-const plainNames = ["Calendar", "Mail", "Maps", "Messages", "Notes", "Numbers", "Pages", "Photos", "Preview", "Reminders", "Signal", "Word"];
-const ownNames = ["Chrome", "ChatGPT", "Claude", "Copilot", "Discord", "Excel", "Finder", "Gemini", "Keynote", "Outlook", "Safari", "Slack", "Spotify", "Teams", "Telegram", "TextEdit", "VS Code", "WhatsApp", "Xcode"];
-function namedApp(you: string, screen: string): string {
-  const hits = [...ownNames.filter((a) => new RegExp(`\\b${a}\\b`, "i").test(you)), ...plainNames.filter((a) => new RegExp(`\\b(in|into|to|open|with|on) ${a}\\b(?! (box|field|tab))`, "i").test(you))];
-  return hits.filter((a) => !screen.startsWith(a)).map((a) => ` ${a} is open.`).join("");
-}
 
 async function chat(url: string, system: string, messages: Json[], g = grammar, maxTokens = 300): Promise<{ text: string; ms: number }> {
   const t0 = performance.now();
