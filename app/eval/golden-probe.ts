@@ -95,17 +95,17 @@ export const probe: Row[] = [
 
   // Copy an answer from the conversation.
   { section: "copy an answer", screen: "Safari in front.", turns: [
-    { you: "Who painted Guernica?", say: "Guernica was painted by Pablo Picasso.", happens: "" },
+    { you: "Who painted Guernica?", say: "Pablo Picasso", happens: "", like: "^(pablo )?picasso$" },
     { you: "Copy it.", say: "📋", do: [put({ w: "Pablo Picasso", to: "clipboard" })], happens: "", like: "picasso" }] },
   { section: "copy an answer", screen: "Finder in front.", turns: [
-    { you: "What's twelve times twelve?", say: "Twelve times twelve is 144.", happens: "" },
+    { you: "What's twelve times twelve?", say: "144", happens: "", like: "^144$" },
     { you: "Copy the answer.", say: "📋", do: [put({ w: "144", to: "clipboard" })], happens: "", like: "144" }] },
   { section: "copy an answer", screen: "Notes, cursor in a note.", turns: [
-    { you: "What's the capital of Norway?", say: "The capital of Norway is Oslo.", happens: "" },
+    { you: "What's the capital of Norway?", say: "Oslo", happens: "", like: "^oslo$" },
     { you: "Type that in here.", say: "✍️", do: [put({ w: "Oslo", to: "cursor" })], happens: "", like: "oslo" }] },
   { section: "copy an answer", screen: "Safari in front.", turns: [
-    { you: "Who wrote Emma?", say: "Emma was written by Jane Austen.", happens: "" },
-    { you: "And Dracula?", say: "Dracula was written by Bram Stoker.", happens: "" },
+    { you: "Who wrote Emma?", say: "Jane Austen", happens: "", like: "^jane austen$" },
+    { you: "And Dracula?", say: "Bram Stoker", happens: "", like: "^bram stoker$" },
     { you: "Copy the first one.", say: "📋", do: [put({ w: "Jane Austen", to: "clipboard" })], happens: "", like: "austen" }] },
 
   // Typing, never keys. Keys only when a key is named.

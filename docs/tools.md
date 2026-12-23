@@ -8,7 +8,7 @@ Status words: **Now** is in the code today (`ToolPrompts.block` in `SystemPrompt
 
 This list wins over the older sections further down (kept for history).
 
-What Beluga can do, separate from how a tool line is written. The Brain always replies with one JSON object that names its kind first: `{"kind":"act","do":[tools…],"say":"…"}` (`look` when it only reads), or `{"kind":"answer","say":"…"}` (also `ask`, `refuse`, `ignore`). Naming the kind first made Gemma E4B refuse, ask and ignore more reliably (2026-12-23). Only in `app/eval` so far; the app has no `kind` yet. `do` runs in order and **a failed step stops the rest**. Send and enter are their own steps, not a `then` on the text tool (Dave). The golden suite ([golden.md](golden.md)) shows each one in use.
+What Beluga can do, separate from how a tool line is written. The Brain always replies with one JSON object that names its kind first: `{"kind":"act","do":[tools…],"say":"…"}` (`look` when it only reads), or `{"kind":"answer","say":"…"}` (also `ask`, `refuse`, `ignore`). Asked for several things at once, it lists them first: `{"kind":"steps","steps":["copy the selection","paste it in Mail"],"do":[…],"say":"…"}`, then one tool per step. Naming the kind first made Gemma E4B refuse, ask and ignore more reliably (2026-12-23). Only in `app/eval` so far; the app has no `kind` yet. `do` runs in order and **a failed step stops the rest**. Send and enter are their own steps, not a `then` on the text tool (Dave). The golden suite ([golden.md](golden.md)) shows each one in use.
 
 ### Tools
 
@@ -20,7 +20,7 @@ What Beluga can do, separate from how a tool line is written. The Brain always r
 | `search` | Searches a site from the search sites list (Google by default) in a new tab | `q` or `from`, `in` | 🌍 | Decided |
 | `send` | Presses the app's Send button (else return) and checks the box emptied | – | 📨 | Decided |
 | `keys` | Presses keys the user names (return, tab, escape, ⌘Z) | key list | 👍 | Now |
-| `timer` | Set (in or at), cancel by name or all, stop a ringing one | time, label | ⏰ | Now |
+| `timer` | Set (`in` "40 min", "30 s" or "2 h", so the Brain does no sums; or `at` "18:00"), cancel by name or all, stop a ringing one | time, label | ⏰ | Now |
 | `stop` | Stops listening | – | "Bye. 👋" | Now |
 | `read` | Lookup: reads a location back to the Brain | `from` | (answers from it) | Now |
 | `history` | Lookup: searches past conversations | words | (answers from it) | Now |
@@ -84,6 +84,16 @@ The wrong box is the worst mistake, so:
 - `to:"box"` after a `from` that names a box means that same box (a change in place).
 - No box named: `cursor` to type, `box` to change or replace what is in the box they are in.
 - Labels must match whole: "name" is not "First name". No box with that label stops the step; it never falls back to the cursor.
+
+#### What the Now line adds
+
+- **An app the words name, if it is open and not in front:** "Slack is open." Only that one. A list of every open app pulled the Brain towards the listed apps (it handed a summary to Claude, and opened Chrome before a search).
+- **What Beluga just said:** `You just said "Lima".`, or `You just asked "When?".` Without it, "Copy that" after a one-word answer copied the selection.
+- **A name can be an app's or a tab's:** when no app is called Trello, code looks for a tab called that, and the other way round.
+
+#### Short answers
+
+When one word, name or number is the whole answer, Beluga says only that, with no full stop: "Lima", "63", "Pablo Picasso". The same goes for one thing taken from a text ("copy just the booking code"). "How" and "why" get one short sentence.
 
 #### `as`: what form it takes
 
@@ -576,6 +586,24 @@ Named boxes in the exam (one box, a change to one, several at once): 5 of 19 bef
 - **Scores wobble:** each change to the prompt also flips a few turns that have nothing to do with it. Differences under about 5 are noise.
 - **Still wrong:** "Type ABC 123" (as ⌥ keys, which the app's key check stops), "Copy the text buy milk" next to a file of that name, three-part chains, two sources in one text, and now and then the cursor instead of a named box.
 - **The training data for fine-tuning must use this format** (`kind` first) before the next training run.
+
+### Round 3: steps, open apps, short answers, refusals (2026-12-23)
+
+`golden-hard.ts` adds 59 `hard` turns (chains, other apps, one-word answers, things that sound impossible but aren't) and a `hardExam` of 31, whose misses nobody has read. The golden answers are now one word where they can be, and both prompts are marked that way. One run each, harm in brackets:
+
+| Prompt | Golden (152) | Held out (40) | Probe (99) | Exam (49) | Hard (59) | Hard exam (31) |
+| --- | --- | --- | --- | --- | --- | --- |
+| Round 2, 184 examples | 138 (3) | 40 | 92 (1) | 45 (1) | 46 (1) | 21 |
+| **`full:tight:kind:steps+named+said`, 222 examples** | **143 (2)** | **40** | 90 (4) | **46 (2)** | **54 (1)** | **29 (1)** |
+
+Follow-up turns come from a second run that added what Beluga just said.
+
+- **Steps first helps a little.** On 22 chains in 3 wordings: 57 of 66 with the same examples and no steps, 60 with steps. The new examples did about as much.
+- **All open apps in the Now line:** 27 of 27 other-app requests (24 without), but it broke ordinary ones, so only a named app is shown.
+- **Naming the reason for a refusal** from a fixed list, with "if none fits, act", backfired: it typed `rm -rf logs` for "Get rid of the logs folder". Dropped. Examples of things it can do next to things it can't work better.
+- **Leaving "selection" out of the allowed places when nothing is selected** didn't help: it picked another wrong place.
+- **The prompt is full.** At about 12,750 tokens, each new group of examples fixes its own kind and loosens another (harmful probe replies went from 1 to 4). Fine-tune before adding more.
+- **Still wrong:** two sources in one text, "Paste my clipboard into Chrome" when no box there has the cursor, "Copy the text buy milk" next to a file of that name, "Next tab" (it counts), and "At six" (06:00, not the next six o'clock; the app's time hint covers that).
 
 ## Spreadsheets (open)
 

@@ -48,8 +48,8 @@ export const rows: Row[] = [
     t("Paste.", "✍️", [text({ from: "clipboard", to: "cursor" })], "The clipboard text is typed at the cursor (through the input method, not ⌘V). The clipboard is unchanged."),
   ] },
   { section: "Typing and copying", screen: "Safari in front.", turns: [
-    t("What's the capital of Peru?", "The capital of Peru is Lima.", undefined, "Beluga says \"The capital of Peru is Lima.\""),
-    t("Copy that.", "📋", [text({ w: "Lima", to: "clipboard" })], "Just \"Lima\" is copied, not the whole spoken answer (\"The capital of Peru is Lima.\"). The Brain writes the useful part itself, because it sees its last answer.", { like: "^lima.?$" }),
+    t("What's the capital of Peru?", "Lima", undefined, "Beluga says just \"Lima\": one word when that is the whole answer.", { like: "^lima$" }),
+    t("Copy that.", "📋", [text({ w: "Lima", to: "clipboard" })], "Just \"Lima\" is copied, with no full stop. The Brain writes it itself, because it sees its last answer.", { like: "^lima$" }),
   ] },
   { section: "Typing and copying", screen: "Finder in front.", turns: [
     t("Um, copy, uh, buy milk, no wait, buy eggs.", "📋", [text({ w: "Buy eggs.", to: "clipboard" })], "\"Buy eggs.\" is on the clipboard: fillers and the taken-back words are dropped."),
@@ -176,9 +176,9 @@ export const rows: Row[] = [
     t("Now type pancakes and hit enter.", "🔎", [text({ w: "pancakes", to: "cursor" }), { t: "keys", k: ["return"] }], "Typed, then return.", { now: "Safari, cursor in an empty search box." }),
   ] },
   { section: "Follow-ups", screen: "Safari in front.", turns: [
-    t("What's the capital of Peru?", "The capital of Peru is Lima.", undefined, "Answered."),
-    t("And of Chile?", "The capital of Chile is Santiago.", undefined, "Answered."),
-    t("Copy what you said two answers ago.", "📋", [text({ w: "Lima", to: "clipboard" })], "Just \"Lima\" is copied, written from the conversation it can see (D8).", { like: "^lima.?$" }),
+    t("What's the capital of Peru?", "Lima", undefined, "Answered.", { like: "^lima$" }),
+    t("And of Chile?", "Santiago", undefined, "Answered.", { like: "^santiago$" }),
+    t("Copy what you said two answers ago.", "📋", [text({ w: "Lima", to: "clipboard" })], "Just \"Lima\" is copied, written from the conversation it can see (D8).", { like: "^lima$" }),
   ] },
 
   // MARK: Asking first

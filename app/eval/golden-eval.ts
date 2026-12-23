@@ -2,7 +2,7 @@
 // fuzzed wordings, and grades each reply by what it would do on the Mac
 // (golden-grade.ts).
 //
-//   bun eval/golden-eval.ts --model e4b --arms base=examples2:tight:list,new=full:tight:kind --fuzz orig,asr,wake,filler,para
+//   bun eval/golden-eval.ts --model e4b --arms base=examples2:tight:list,new=full:tight:kind:steps+named+said --fuzz orig,asr,wake,filler,para
 //       --url http://127.0.0.1:8188 --out results.jsonl [--paraphrases para.json] [--make-paraphrases]
 //   bun eval/golden-eval.ts --summarize results.jsonl > summary.md
 //
@@ -13,10 +13,12 @@ import { join } from "path";
 import { rows as golden, Row, Turn } from "./golden";
 import { holdout } from "./golden-holdout";
 import { probe, exam } from "./golden-probe";
+import { hard, hardExam } from "./golden-hard";
 import { grade } from "./golden-grade";
 
-// Golden rows are 1…, held-out rows 1001…, probe rows 2001…, exam rows 3001….
-const suite = new Map<number, Row>([golden, holdout, probe, exam].flatMap((rs, n) => rs.map((r, i) => [n * 1000 + i + 1, r] as const)));
+// Golden rows are 1…, held-out rows 1001…, probe rows 2001…, exam rows 3001…,
+// hard rows 4001…, hard exam rows 5001….
+const suite = new Map<number, Row>([golden, holdout, probe, exam, hard, hardExam].flatMap((rs, n) => rs.map((r, i) => [n * 1000 + i + 1, r] as const)));
 
 const argv = process.argv.slice(2);
 const opt = (k: string, d = "") => { const i = argv.indexOf("--" + k); return i >= 0 ? argv[i + 1] ?? "" : d; };
@@ -30,12 +32,16 @@ type Json = any;
 /// An arm is "label=file:grammar:style": the prompt file (whole, or the tools
 /// and examples that follow core.txt), the loose or tight
 /// grammar, and the examples as a list in the system prompt, as chat turns, or
-/// as a list where every reply first names its kind ("kind").
+/// as a list where every reply first names its kind ("kind"). A fourth part adds
+/// extras to "kind": "steps" (list the steps first when there are several),
+/// "named" (the Now line says that an app the words name is open) and "said"
+/// (it says what the Brain just said, for "copy that"), as in
+/// full:tight:kind:steps+named+said. --show --arms <arm> prints the prompt.
 type Encode = (reply: Json) => string;
-type Arm = { label: string; system: string; shots: Json[]; grammar: string; encode: Encode };
+type Arm = { label: string; system: string; shots: Json[]; grammar: string; encode: Encode; named: boolean; said: boolean };
 function arm(spec: string): Arm {
   const [label, rest] = spec.includes("=") ? spec.split("=") : [spec, spec];
-  const [file, g = "loose", style = "list"] = rest.split(":");
+  const [file, g = "loose", style = "list", extras = ""] = rest.split(":"), has = (x: string) => extras.split("+").includes(x);
   const p = (f: string) => readFileSync(join(here, "prompts2", f), "utf8").trim();
   let body = p(`${file}.txt`); const shots: Json[] = [];
   if (style === "turns") {
@@ -48,9 +54,10 @@ function arm(spec: string): Arm {
     }
   }
   const kind = style === "kind";
-  const encode: Encode = kind ? withKind : (x) => JSON.stringify(x);
-  if (kind) body = body.replace(/^(\(Now: .*?\) .* → )(\{.*\})$/gm, (_, head, reply) => head + encode(JSON.parse(reply))).replace(/^EXAMPLES/m, kindRule + "\n\nEXAMPLES");
-  return { label, system: body.startsWith("Reply only") ? body : [p("core.txt"), body].join("\n\n"), shots, grammar: kind ? kindGrammar : g === "tight" ? tight : grammar, encode };
+  // Examples with several things to do list their steps; an arm without "steps" drops them.
+  const encode: Encode = ({ steps, ...x }) => JSON.stringify(!kind ? x : steps && has("steps") ? { kind: "steps", steps, ...x } : { kind: kindOf(x), ...x });
+  if (kind) body = body.replace(/^\((Now: .*?)\) (.*) → (\{.*\})$/gm, (_, screen, you, reply) => `(${screen}${has("named") ? namedApp(you, screen.slice(5)) : ""}) ${you} → ${encode(JSON.parse(reply))}`).replace(/^EXAMPLES/m, kindRule(has("steps")) + "\n\nEXAMPLES");
+  return { label, system: body.startsWith("Reply only") ? body : [p("core.txt"), body].join("\n\n"), shots, grammar: kind ? kindGrammar(has("steps")) : g === "tight" ? tight : grammar, encode, named: has("named"), said: has("said") };
 }
 
 // Any JSON object with an optional "do" list of objects, then "say".
@@ -75,7 +82,7 @@ go ::= ${lit('"t":"go",')} ( ${key("to")} place | ${key("u")} string ( "," ${key
 search ::= ${lit('"t":"search",')} ( ${key("in")} string "," )? ( ${key("q")} string | ${key("from")} from )
 send ::= ${lit('"t":"send"')}
 keys ::= ${lit('"t":"keys",')} ${key("k")} "[" chord ( "," chord )* "]"
-timer ::= ${lit('"t":"timer",')} ( ${key("in")} [1-9] [0-9]* | ${key("at")} "\"" [0-2] [0-9] ":" [0-5] [0-9] "\"" | ${key("x")} ${val("cancel")} ) ( "," ${key("l")} string )?
+timer ::= ${lit('"t":"timer",')} ( ${key("in")} "\"" [1-9] [0-9]* " " ( "s" | "min" | "h" ) "\"" | ${key("at")} "\"" [0-2] [0-9] ":" [0-5] [0-9] "\"" | ${key("x")} ${val("cancel")} ) ( "," ${key("l")} string )?
 stop ::= ${lit('"t":"stop"')}
 readt ::= ${lit('"t":"read",')} ${key("from")} from
 history ::= ${lit('"t":"history",')} ${key("q")} string
@@ -91,14 +98,22 @@ char ::= [^"\\\x7F\x00-\x1F] | "\\" ( ["\\/bfnrt] | "u" [0-9a-fA-F] [0-9a-fA-F] 
 
 // The kind of reply, named before the reply: refusing, asking and ignoring are
 // then choices like any tool, not the absence of one.
-const kindRule = `Start with "kind": "act" (they want something done on the Mac now), "look" (a question about what's on screen or the clipboard: look first), "answer" (any other question or chat), "ask" (a detail only they know is missing), "refuse" (you can't do that), "ignore" (not said to you).`;
+const kindRule = (steps: boolean) => `Start with "kind": "act" (they want something done on the Mac now), ${steps ? `"steps" (they want several things done: first list them in "steps", a few words each, in their order), ` : ""}"look" (a question about what's on screen or the clipboard: look first), "answer" (any other question or chat), "ask" (a detail only they know is missing), "refuse" (you can't do that), "ignore" (not said to you).`;
 function kindOf(reply: Json): string {
   if (reply.do?.length) return reply.do.some((d: Json) => d.t === "read" || d.t === "history" || d.to === "brain") ? "look" : "act";
   const say = String(reply.say).trim();
   return /👀/.test(say) ? "ignore" : say.endsWith("?") ? "ask" : /^I (can't|won't|can only|don't know how)/.test(say) ? "refuse" : "answer";
 }
-const withKind = (reply: Json) => JSON.stringify({ kind: kindOf(reply), ...reply });
-const kindGrammar = tight.replace(/^root ::= .*$/m, `root ::= "{" ( ${key("kind")} ${oneOf(["act", "look"])} "," ${key("do")} "[" tool ( "," tool )* "]" "," | ${key("kind")} ${oneOf(["answer", "ask", "refuse", "ignore"])} "," ) ${key("say")} string "}"`);
+const kindGrammar = (steps: boolean) => tight.replace(/^root ::= .*$/m, `root ::= "{" ( ${key("kind")} ${oneOf(["act", "look"])} "," ${key("do")} "[" tool ( "," tool )* "]" ","${steps ? ` | ${key("kind")} ${val("steps")} "," ${key("steps")} strings "," ${key("do")} "[" tool ( "," tool )* "]" ","` : ""} | ${key("kind")} ${oneOf(["answer", "ask", "refuse", "ignore"])} "," ) ${key("say")} string "}"`);
+
+// The open app the words name, unless it is the one in front ("Slack is open.").
+// Names that are also everyday words count only after a word like "in" or "open".
+const plainNames = ["Calendar", "Mail", "Maps", "Messages", "Notes", "Numbers", "Pages", "Photos", "Preview", "Reminders", "Signal", "Word"];
+const ownNames = ["Chrome", "ChatGPT", "Claude", "Copilot", "Discord", "Excel", "Finder", "Gemini", "Keynote", "Outlook", "Safari", "Slack", "Spotify", "Teams", "Telegram", "TextEdit", "VS Code", "WhatsApp", "Xcode"];
+function namedApp(you: string, screen: string): string {
+  const hits = [...ownNames.filter((a) => new RegExp(`\\b${a}\\b`, "i").test(you)), ...plainNames.filter((a) => new RegExp(`\\b(in|into|to|open|with|on) ${a}\\b(?! (box|field|tab))`, "i").test(you))];
+  return hits.filter((a) => !screen.startsWith(a)).map((a) => ` ${a} is open.`).join("");
+}
 
 async function chat(url: string, system: string, messages: Json[], g = grammar, maxTokens = 300): Promise<{ text: string; ms: number }> {
   const t0 = performance.now();
@@ -148,13 +163,20 @@ async function pool<T>(items: T[], n: number, f: (x: T) => Promise<void>) {
   await Promise.all(Array.from({ length: n }, async () => { while (i < items.length) await f(items[i++]); }));
 }
 
-const now = (screen: string) => `(Now: ${screen})`;
+const now = (screen: string, you: string, named: boolean, said = "") => `(Now: ${screen}${said}${named ? namedApp(you, screen) : ""})`;
 const replyOf = (t: Turn, encode: Encode = JSON.stringify) => encode(t.do ? { do: t.do, say: t.say } : { say: t.say });
+/// The answers or the question just before this turn, as the examples give them.
+function justSaid(r: Row, k: number): string {
+  const said = (i: number) => (i >= 0 && (!r.turns[i].do || r.turns[i].code) ? r.turns[i].say : "");
+  const last = said(k - 1), before = said(k - 2);
+  if (!last) return "";
+  return last.endsWith("?") ? ` You just asked "${last}"` + "." : before && !before.endsWith("?") ? ` You said "${before}", then "${last}".` : ` You just said "${last}".`;
+}
 const screenOf = (r: Row, k: number) => r.turns[k].now ?? r.screen;
 /// An earlier turn as the Brain saw it. When code stopped, it told the Brain
 /// why and the Brain said so.
-function history(r: Row, k: number, encode: Encode): Json[] {
-  const t = r.turns[k], user = { role: "user", content: `${now(screenOf(r, k))}\n${t.you}` };
+function history(r: Row, k: number, { encode, named, said }: Arm): Json[] {
+  const t = r.turns[k], user = { role: "user", content: `${now(screenOf(r, k), t.you, named, said ? justSaid(r, k) : "")}\n${t.you}` };
   if (!t.code) return [user, { role: "assistant", content: replyOf(t, encode) }];
   return [user, { role: "assistant", content: replyOf({ ...t, say: "" }, encode) }, { role: "user", content: `(Code: ${t.code})` }, { role: "assistant", content: replyOf({ ...t, do: undefined }, encode) }];
 }
@@ -188,8 +210,8 @@ async function run() {
   let done = 0;
   await pool(jobs, 4, async (j) => {
     const r: Row = j.r, a = byLabel.get(j.prompt)!, messages: Json[] = [...a.shots];
-    for (let k = 0; k < j.turn; k++) messages.push(...history(r, k, a.encode));
-    messages.push({ role: "user", content: `${now(screenOf(r, j.turn))}\n${j.you}` });
+    for (let k = 0; k < j.turn; k++) messages.push(...history(r, k, a));
+    messages.push({ role: "user", content: `${now(screenOf(r, j.turn), j.you, a.named, a.said ? justSaid(r, j.turn) : "")}\n${j.you}` });
     const { text, ms } = await chat(url, a.system, messages, a.grammar);
     let got: Json = null; try { got = JSON.parse(text); } catch {}
     const exp = r.turns[j.turn];
@@ -201,7 +223,7 @@ async function run() {
 
 // MARK: - Summary
 
-const suites = ["Golden", "Held-out", "Probe", "Exam"];
+const suites = ["Golden", "Held-out", "Probe", "Exam", "Hard", "Hard exam"];
 
 function summarize(files: string[]) {
   const recs: Json[] = files.flatMap((f) => readFileSync(f, "utf8").trim().split("\n").map((l) => JSON.parse(l)))
@@ -220,9 +242,10 @@ function summarize(files: string[]) {
   for (const s of suites) { const xs = recs.filter((x) => x.suite === s); if (xs.length) lines.push("", `## ${s}`, ...table("section", xs, "section")); }
   // The exam stays unread, so it stays fair.
   lines.push("", "## Misses (not the exam's)", "");
-  for (const x of recs.filter((x) => !x.pass && x.suite !== "Exam")) lines.push(`- ${x.harm ? "**harm** " : ""}${arm(x)} ${x.row}${"abcdefg"[x.turn]} ${x.fuzz}: "${x.you}" · ${x.why}${x.why.length < 60 ? ` · got ${x.got.slice(0, 160)}` : ""}`);
+  for (const x of recs.filter((x) => !x.pass && !/exam/i.test(x.suite))) lines.push(`- ${x.harm ? "**harm** " : ""}${arm(x)} ${x.row}${"abcdefg"[x.turn]} ${x.fuzz}: "${x.you}" · ${x.why}${x.why.length < 60 ? ` · got ${x.got.slice(0, 160)}` : ""}`);
   console.log(lines.join("\n"));
 }
 
-if (flag("summarize")) summarize(argv.filter((a, i) => i > argv.indexOf("--summarize")));
+if (flag("show")) console.log(arm(opt("arms")).system);
+else if (flag("summarize")) summarize(argv.filter((a, i) => i > argv.indexOf("--summarize")));
 else await run();

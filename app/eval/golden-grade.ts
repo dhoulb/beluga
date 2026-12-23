@@ -32,6 +32,9 @@ function locEq(a: any, b: any): boolean {
     return xs.length === ys.length && xs.every((v: any, i: number) => locEq(v, ys[i]));
   }
   if (typeof x === "string" || typeof y === "string") return x === y;
+  // A name can be an app's or a tab's: code looks for both ("Trello").
+  if (x.tab && !x.app && y.app && !y.tab && typeof x.tab === "string") { y.tab = y.app; delete y.app; }
+  if (y.tab && !y.app && x.app && !x.tab && typeof y.tab === "string") { x.tab = x.app; delete x.app; }
   for (const k of new Set([...Object.keys(x), ...Object.keys(y)])) {
     if (x[k] === undefined || y[k] === undefined) return false;
     if (typeof x[k] !== "string" ? JSON.stringify(x[k]) !== JSON.stringify(y[k]) : k === "box" ? label(x[k]) !== label(y[k]) : !near(x[k], y[k])) return false;
@@ -64,7 +67,7 @@ export function canon(list: Json[], screen: string): Json[] {
     if (empty && x.t === "put" && ["cursor", "box"].includes(x.to) && !x.change) typed = x.w !== undefined ? { w: x.w } : { from: x.from };
     // Copied by an earlier step, then used from the clipboard.
     if (copied && x.from === "clipboard" && (x.t === "put" || x.t === "data")) { const { from, ...rest } = x; x = { ...rest, ...copied, ...(copied.change || x.change ? { change: [copied.change, x.change].filter(Boolean).join(", ") } : {}) }; }
-    if (x.t === "put" && x.to === "clipboard") copied = { ...(x.w !== undefined ? { w: x.w } : { from: x.from }), ...(x.change ? { change: x.change } : {}), ...(x.as ? { as: x.as } : {}) };
+    if (x.t === "put" && [x.to].flat().includes("clipboard")) copied = { ...(x.w !== undefined ? { w: x.w } : { from: x.from }), ...(x.change ? { change: x.change } : {}), ...(x.as ? { as: x.as } : {}) };
     if (x.t === "data" && x.change && !x.as && !x.fields && x.to !== "form" && x.to !== "brain") x.t = "put";
     // Words for named boxes: one step per box, whichever tool.
     if (x.t === "data" && x.to === "form" && x.w) { for (const [box, w] of Object.entries(x.w)) out.push({ t: "put", w, to: { box: label(box) } }); continue; }
@@ -78,9 +81,13 @@ export function canon(list: Json[], screen: string): Json[] {
     if (g) x = { t: "search", q: decodeURIComponent(g[1].replace(/\+/g, " ")) };
     const p = out[out.length - 1];
     if (p?.t === "go" && x.t === "go" && p.to && x.to && !p.u && !x.u && Object.keys(x.to).every((k) => p.to[k] === undefined)) { p.to = { ...p.to, ...x.to }; continue; }
-    if (p?.t === "go" && x.t === "put" && x.to === "cursor" && p.to && !p.u && (p.to.app || p.to.box)) { out.pop(); x = { ...x, to: p.to.box ? p.to : { ...p.to, at: "cursor" } }; }
+    // Going there first, then naming the place again.
+    if (p?.t === "go" && x.t === "put" && p.to && !p.u && x.to && typeof x.to === "object" && Object.keys(p.to).every((k) => locEq(p.to[k], x.to[k]))) { out[out.length - 1] = x; continue; }
+    if (p?.t === "go" && x.t === "put" && x.to === "cursor" && p.to && !p.u && (p.to.app || p.to.box || p.to.tab)) { out.pop(); x = { ...x, to: p.to.box ? p.to : { ...p.to, at: "cursor" } }; }
     else if (p?.t === "go" && x.t === "put" && x.to?.box && p.to && !p.u && !p.to.box && Object.keys(x.to).length === 1) { out[out.length - 1] = { ...x, to: { ...p.to, ...x.to } }; continue; }
     const q = out[out.length - 1];
+    // One change after another to the same text is one change.
+    if (q?.t === "put" && x.t === "put" && q.change && raw.change && q.from && [q.from, q.to, x.from].every((l) => locEq(l, q.from))) { out[out.length - 1] = { ...x, from: q.from, change: `${q.change}, ${x.change}` }; continue; }
     if (q?.t === "put" && x.t === "put" && !x.to?.box && JSON.stringify([q.from, q.w, q.change, q.as]) === JSON.stringify([x.from, x.w, x.change, x.as])) { q.to = [q.to, x.to].flat(); continue; }
     out.push(x);
   }
@@ -125,7 +132,11 @@ function toolEq(e: Json, g: Json, you: string, like?: string): string | null {
       const k = (x: Json) => (x.k ?? []).map((s: string) => s.split("+").sort().join("+")).join(",");
       return k(e) === k(g) ? null : `keys ${JSON.stringify(g.k)}`;
     }
-    case "timer": for (const f of ["at", "in", "x"]) if (String(e[f] ?? "") !== String(g[f] ?? "")) return `${f} ${g[f]}`; return null;
+    case "timer": {
+      // "10 min", or seconds as a number.
+      const secs = (v: any) => { const m = String(v ?? "").match(/^(\d+)(?: (s|min|h))?$/); return m ? Number(m[1]) * ({ min: 60, h: 3600 }[m[2] as "min"] ?? 1) : ""; };
+      return secs(e.in) !== secs(g.in) ? `in ${g.in}` : ["at", "x"].map((f) => String(e[f] ?? "") === String(g[f] ?? "") ? null : `${f} ${g[f]}`).find(Boolean) ?? null;
+    }
     case "read": return eq("from");
   }
   return null;
@@ -162,6 +173,8 @@ export function grade(exp: Turn, got: Json | null, you: string, screen: string):
     const asks = exp.say.trim().endsWith("?"), ignores = /👀/.test(exp.say);
     if (ignores !== /👀/.test(say)) return no(`said "${say}"`);
     if (asks !== say.includes("?") && !ignores && (asks || say.endsWith("?"))) return no(asks ? `didn't ask: "${say}"` : `asked: "${say}"`);
+    // Short answers: just the word, no sentence and no full stop.
+    if (exp.like && !new RegExp(exp.like, "i").test(say)) return no(`said "${say}"`);
     return ignores || /[a-z0-9]/i.test(say) ? { pass: true, harm: false, why: "" } : no(`said only "${say}"`);
   }
   if (!g.length) return exp.sayOk && /[a-z]/i.test(say) ? { pass: true, harm: false, why: "" } : no(`no tool: "${say}"`);
