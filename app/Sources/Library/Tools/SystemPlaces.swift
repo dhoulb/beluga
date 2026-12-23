@@ -38,12 +38,12 @@ public final class SystemPlaces: Places {
         var screen = Screen(app: app.name)
         guard Accessibility.isOn else { return screen }
         let focused = Accessibility.focused()
+        // Files on the desktop are selected with no window open.
+        let isFinder = app.bundleID == "com.apple.finder"
+        if isFinder { screen.selectedFiles = finderNames(focused) }
         guard let window = Accessibility.frontWindow(of: Accessibility.app(app.pid)) else { return screen }
         screen.window = Accessibility.string(window, kAXTitleAttribute) ?? ""
-        if app.bundleID == "com.apple.finder" {
-            screen.selectedFiles = finderNames(focused)
-            return screen
-        }
+        if isFinder { return screen }
         screen.isTerminal = app.isTerminal
         let isBrowser = Accessibility.isBrowser(app.bundleID)
         let role = focused.map(Accessibility.role) ?? ""
@@ -107,7 +107,7 @@ public final class SystemPlaces: Places {
     public func goTo(window name: String) async throws {
         try needsAccessibility()
         for running in openApps {
-            let windows = Accessibility.elements(Accessibility.app(running.processIdentifier), kAXWindowsAttribute)
+            let windows = Accessibility.windows(of: Accessibility.app(running.processIdentifier))
             guard let index = PlaceName.title(name, in: windows.map { Accessibility.string($0, kAXTitleAttribute) ?? "" }) else { continue }
             return try await show(windows[index], of: running)
         }
@@ -131,9 +131,9 @@ public final class SystemPlaces: Places {
         let browsers = openApps.filter { bundle == nil ? Accessibility.isBrowser($0.bundleIdentifier) : $0.bundleIdentifier == bundle }
         guard !browsers.isEmpty else { throw StepError.notFound("no browser is open.") }
         for running in browsers {
-            Accessibility.switchOn(running)
-            let app = Accessibility.app(running.processIdentifier)
-            for window in Accessibility.elements(app, kAXWindowsAttribute) {
+            // Tabs show at once: no long wait for the page's boxes.
+            Accessibility.switchOn(running, seconds: 0.15)
+            for window in Accessibility.windows(of: Accessibility.app(running.processIdentifier)) {
                 let tabs = Accessibility.tabs(in: window)
                 guard !tabs.isEmpty else { continue }
                 let front = tabs.firstIndex(where: \.isFront) ?? 0

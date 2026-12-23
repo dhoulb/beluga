@@ -9,7 +9,7 @@ What Beluga can read and do in other apps with the macOS Accessibility permissio
 - Beluga writes with Accessibility only. No clipboard. Keys only when the user says "type" or "press" and the focus is not an editable box (Dave, 2026-12-14).
 - Never type a new line as Return.
 - Accessibility is one permission for all apps. What Beluga can do depends on how each app supports it.
-- While the screen is locked, Accessibility shows no web content and Chrome lists no windows. Accessibility also lists only windows on the current Space: an app on another Space shows 0 windows.
+- While the screen is locked, Accessibility shows no web content and Chrome lists no windows. Accessibility also lists only windows on the current Space: an app on another Space shows 0 windows. The app still gives its front one as `AXFocusedWindow` and `AXMainWindow`, with its tabs, so Beluga adds those (`Accessibility.windows(of:)`; Chrome, 2026-12-23).
 
 ## What "this" means
 
@@ -28,7 +28,7 @@ To check: an empty box with only a cursor may mean the text around it, not the e
 
 ## Chrome and Electron (probe results)
 
-Before reading a Chromium or Electron app, Beluga sets `AXManualAccessibility` on the app, and `AXEnhancedUserInterface` on Chromium browsers. Without this, the app shows no web content.
+Before reading a Chromium or Electron app, Beluga sets `AXManualAccessibility` on the app, and `AXEnhancedUserInterface` on Chromium browsers. Without this, the app shows no web content. Chrome answers -25208 to the second one, but it works. The first time, Beluga waits until a box shows, at most 1 s: 150 ms was too short for the Claude app (2026-12-23). With no `AXWebArea` a browser gives no boxes, because the one left would be the address bar. When the Mac's own focused element fails (-25204, now and then on macOS 27.3), Beluga asks the front app for it.
 
 Tested on a page with an input, a textarea, a plain `contenteditable`, a `contenteditable` with `role="textbox"`, a ProseMirror-style box (`<p>` paragraphs), and a plain paragraph.
 

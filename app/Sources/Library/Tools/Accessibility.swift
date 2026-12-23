@@ -60,12 +60,25 @@ enum Accessibility {
         element(app, kAXFocusedWindowAttribute) ?? element(app, kAXMainWindowAttribute)
     }
 
+    /// An app's windows, the front one first. `AXWindows` leaves out windows
+    /// in another Space, but the app still names its front one.
+    static func windows(of app: AXUIElement) -> [AXUIElement] {
+        let front = [element(app, kAXFocusedWindowAttribute), element(app, kAXMainWindowAttribute)].compactMap { $0 }
+        return (front + elements(app, kAXWindowsAttribute)).reduce(into: []) { windows, window in
+            if !windows.contains(where: { CFEqual($0, window) }) { windows.append(window) }
+        }
+    }
+
     /// The focused element in the front app. Chrome and Electron apps hide
     /// their text boxes from Accessibility until a screen reader asks, so
-    /// Beluga switches theirs on first (`switchOn`).
+    /// Beluga switches theirs on first (`switchOn`). The Mac's own answer
+    /// sometimes fails (`kAXErrorCannotComplete`, macOS 27.3), so then the
+    /// front app is asked.
     static func focused() -> AXUIElement? {
-        if let front = NSWorkspace.shared.frontmostApplication { switchOn(front) }
+        let front = NSWorkspace.shared.frontmostApplication
+        if let front { switchOn(front) }
         return element(AXUIElementCreateSystemWide(), kAXFocusedUIElementAttribute)
+            ?? front.flatMap { element(app($0.processIdentifier), kAXFocusedUIElementAttribute) }
     }
 
     /// Process ids whose Accessibility Beluga has already switched on.
@@ -76,19 +89,24 @@ enum Accessibility {
     /// app run: `AXManualAccessibility` (Electron; other apps ignore it)
     /// and, for a Chromium browser, `AXEnhancedUserInterface`. Never that
     /// one for other apps: it can break window animations. The first time it
-    /// waits a moment, while the app builds the tree.
-    static func switchOn(_ running: NSRunningApplication) {
+    /// waits while the app builds the tree: until a box shows, or `seconds`.
+    static func switchOn(_ running: NSRunningApplication, seconds: TimeInterval = 1) {
         let pid = running.processIdentifier
         lock.lock()
         let isNew = switchedOn.insert(pid).inserted
         lock.unlock()
         guard isNew, isOn, pid != ProcessInfo.processInfo.processIdentifier else { return }
         let app = app(pid)
-        var changed = AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue) == .success
-        if let bundleID = running.bundleIdentifier, chromiumBrowsers.contains(bundleID) {
-            changed = AXUIElementSetAttributeValue(app, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue) == .success || changed
-        }
-        if changed { usleep(150_000) }
+        let isElectron = AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue) == .success
+        let isChromium = running.bundleIdentifier.map(chromiumBrowsers.contains) ?? false
+        // Chrome says this failed (`kAXErrorNotImplemented`), but it works.
+        if isChromium { AXUIElementSetAttributeValue(app, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue) }
+        guard isElectron || isChromium else { return }
+        let end = Date().addingTimeInterval(seconds)
+        repeat {
+            usleep(50_000)
+            if let window = frontWindow(of: app), !boxes(in: window, isBrowser: true).isEmpty { return }
+        } while Date() < end
     }
 
     /// Chromium browsers, which also read `AXEnhancedUserInterface`.
@@ -162,9 +180,10 @@ enum Accessibility {
     }
 
     /// The text boxes in an app's front window that can be seen. In a browser
-    /// only the page's own, not the address bar.
+    /// only the page's own: with no page to read there are none, because the
+    /// one box left would be the address bar.
     static func boxes(in window: AXUIElement, isBrowser: Bool) -> [(element: AXUIElement, box: TextBox)] {
-        let root = isBrowser ? webArea(in: window) ?? window : window
+        guard let root = isBrowser ? webArea(in: window) : window else { return [] }
         let visible = frame(window)
         return find(in: root, inside: { !textRoles.contains($0) && $0 != kAXMenuRole }, where: { element, role in
             guard isTextBox(element, role: role), value(element, kAXEnabledAttribute) as? Bool != false else { return false }
