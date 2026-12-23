@@ -2,7 +2,7 @@
 
 When you talk about things in the abstract ("this", "that", "the box", "the page", "what I copied", "the selection"), Beluga has to work out which real object on your Mac you mean, read it, and sometimes write to it. This doc is how it does that, and what macOS lets it read and write in each app.
 
-What Beluga can read and do in other apps with the macOS Accessibility permission, how it decides what "this" means, and why typing is hard in Chrome and Electron apps. Facts come from Chromium's source and a probe on Dave's Mac (2026-12-14: macOS 26.6.2, Chrome 159.0.8154.58, Claude 19.9903.1; second probe the same evening: Safari, Firefox, TextEdit and five web editors). The typing code is `SystemKeyboard` in [`SystemActions.swift`](../app/Sources/Library/Tools/SystemActions.swift); "this" is [`ThisContext.swift`](../app/Sources/Library/Tools/ThisContext.swift).
+What Beluga can read and do in other apps with the macOS Accessibility permission, how it decides what "this" means, and why typing is hard in Chrome and Electron apps. Facts come from Chromium's source and a probe on Dave's Mac (2026-12-14: macOS 26.6.2, Chrome 159.0.8154.58, Claude 19.9903.1; second probe the same evening: Safari, Firefox, TextEdit and five web editors). The typing code is `SystemKeyboard` in [`SystemActions.swift`](../app/Sources/Library/Tools/SystemActions.swift); finding and reading things is [`SystemPlaces.swift`](../app/Sources/Library/Tools/SystemPlaces.swift). The input method and the write plan below are not built.
 
 ## Rules
 
@@ -22,7 +22,7 @@ Check in this order. The first match wins. Focus wins over an old page selection
 | Not in an editable area, but text is selected | The selected text, read only | No: copy it or answer about it |
 | Nothing selected | The window's document: `AXDocument` (a file path in native apps, the page URL in a browser), Finder's selected files, else the page text | No |
 
-When nothing matches, Beluga asks what "this" means and does not guess.
+The Brain picks which of these to use (`selection`, `box`, `page`, `files`) from the Now line; code only reads it. When it is not there, code tells the Brain, which asks and does not guess.
 
 To check: an empty box with only a cursor may mean the text around it, not the empty box.
 
