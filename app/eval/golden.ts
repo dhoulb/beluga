@@ -12,7 +12,10 @@
 /// - `or`: other tool lists that do the right thing too.
 /// - `sayOk`: code would stop and say why, so saying it without a tool is as good.
 /// - `like`: the text the Brain writes must match this pattern.
-export type Turn = { you: string; say: string; do?: any[]; happens: string; now?: string; code?: string; or?: any[][]; sayOk?: boolean; like?: string };
+/// - `free`: any spoken answer will do, a question too.
+/// - `wait`: they are still talking, so the Brain waits.
+/// - `after`: this turn's reply comes after the Brain's first one (`do`) and code's note.
+export type Turn = { you: string; say: string; do?: any[]; happens: string; now?: string; code?: string; or?: any[][]; sayOk?: boolean; like?: string; free?: boolean; wait?: boolean; after?: { do: any[]; code: string } };
 export type Row = { section: string; screen: string; turns: Turn[]; note?: string };
 
 const t = (you: string, say: string, d: any[] | undefined, happens: string, more: Partial<Turn> = {}): Turn => ({ you, say, do: d, happens, ...more });

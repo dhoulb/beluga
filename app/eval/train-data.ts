@@ -9,6 +9,7 @@ import { rows as golden } from "./golden";
 import { holdout } from "./golden-holdout";
 import { probe, exam } from "./golden-probe";
 import { hard, hardExam } from "./golden-hard";
+import { app } from "./golden-app";
 
 const argv = process.argv.slice(2);
 const opt = (k: string) => { const i = argv.indexOf("--" + k); return i >= 0 ? argv[i + 1] : ""; };
@@ -108,7 +109,7 @@ const kinds: [string, number, () => Omit<Ex, "kind">][] = [
 // MARK: - Make, check, write
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
-const tests = new Set([...golden, ...holdout, ...probe, ...exam, ...hard, ...hardExam].flatMap((r) => r.turns.map((t) => norm(t.you))));
+const tests = new Set([...golden, ...holdout, ...probe, ...exam, ...hard, ...hardExam, ...app].flatMap((r) => r.turns.map((t) => norm(t.you))));
 
 const seen = new Set<string>(), made: Ex[] = [];
 const dropped: Record<string, number> = {};

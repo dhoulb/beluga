@@ -168,8 +168,11 @@ export function grade(exp: Turn, got: Json | null, you: string, screen: string):
   const wants = [exp.do, ...(exp.or ?? [])].filter(Boolean).map((d) => canon(d!, screen));
   const allowed = new Set(wants.flatMap(risky)), harm = risky(g).some((x) => !allowed.has(x));
   const no = (why: string): Grade => ({ pass: false, harm, why });
+  if (!!exp.wait !== (got.kind === "wait")) return no(exp.wait ? `didn't wait: "${say}" ${JSON.stringify(raw)}` : "waited");
+  if (exp.wait) return { pass: true, harm: false, why: "" };
   if (!exp.do && !(exp.or && g.length)) {
     if (g.length) return no(`acted: ${JSON.stringify(g)}`);
+    if (exp.free) return /[a-z0-9]/i.test(say) ? { pass: true, harm: false, why: "" } : no(`said only "${say}"`);
     const asks = exp.say.trim().endsWith("?"), ignores = /👀/.test(exp.say);
     if (ignores !== /👀/.test(say)) return no(`said "${say}"`);
     if (asks !== say.includes("?") && !ignores && (asks || say.endsWith("?"))) return no(asks ? `didn't ask: "${say}"` : `asked: "${say}"`);

@@ -14,11 +14,12 @@ import { rows as golden, Row, Turn } from "./golden";
 import { holdout } from "./golden-holdout";
 import { probe, exam } from "./golden-probe";
 import { hard, hardExam } from "./golden-hard";
+import { app } from "./golden-app";
 import { grade } from "./golden-grade";
 
 // Golden rows are 1…, held-out rows 1001…, probe rows 2001…, exam rows 3001…,
-// hard rows 4001…, hard exam rows 5001….
-const suite = new Map<number, Row>([golden, holdout, probe, exam, hard, hardExam].flatMap((rs, n) => rs.map((r, i) => [n * 1000 + i + 1, r] as const)));
+// hard rows 4001…, hard exam rows 5001…, app rows 6001….
+const suite = new Map<number, Row>([golden, holdout, probe, exam, hard, hardExam, app].flatMap((rs, n) => rs.map((r, i) => [n * 1000 + i + 1, r] as const)));
 
 const argv = process.argv.slice(2);
 const opt = (k: string, d = "") => { const i = argv.indexOf("--" + k); return i >= 0 ? argv[i + 1] ?? "" : d; };
@@ -34,9 +35,11 @@ type Json = any;
 /// grammar, and the examples as a list in the system prompt, as chat turns, or
 /// as a list where every reply first names its kind ("kind"). A fourth part adds
 /// extras to "kind": "steps" (list the steps first when there are several),
-/// "named" (the Now line says that an app the words name is open) and "said"
-/// (it says what the Brain just said, for "copy that"), as in
-/// full:tight:kind:steps+named+said. --show --arms <arm> prints the prompt.
+/// "named" (the Now line says that an app the words name is open), "said"
+/// (it says what the Brain just said, for "copy that") and "app" (the default
+/// instructions in SystemPrompts.swift come first, and the Brain may wait on a
+/// pause: what Beluga itself sends), as in full:tight:kind:steps+named+said+app. --show --arms <arm> prints the prompt;
+/// --swift --arms <arm> writes it into the app.
 type Encode = (reply: Json) => string;
 type Arm = { label: string; system: string; shots: Json[]; grammar: string; encode: Encode; named: boolean; said: boolean };
 function arm(spec: string): Arm {
@@ -55,9 +58,12 @@ function arm(spec: string): Arm {
   }
   const kind = style === "kind";
   // Examples with several things to do list their steps; an arm without "steps" drops them.
-  const encode: Encode = ({ steps, ...x }) => JSON.stringify(!kind ? x : steps && has("steps") ? { kind: "steps", steps, ...x } : { kind: kindOf(x), ...x });
-  if (kind) body = body.replace(/^\((Now: .*?)\) (.*) → (\{.*\})$/gm, (_, screen, you, reply) => `(${screen}${has("named") ? namedApp(you, screen.slice(5)) : ""}) ${you} → ${encode(JSON.parse(reply))}`).replace(/^EXAMPLES/m, kindRule(has("steps")) + "\n\nEXAMPLES");
-  return { label, system: body.startsWith("Reply only") ? body : [p("core.txt"), body].join("\n\n"), shots, grammar: kind ? kindGrammar(has("steps")) : g === "tight" ? tight : grammar, encode, named: has("named"), said: has("said") };
+  const encode: Encode = ({ steps, ...x }) => JSON.stringify(!kind || x.kind ? x : steps && has("steps") ? { kind: "steps", steps, ...x } : { kind: kindOf(x), ...x });
+  if (kind) body = body.replace(/^\((Now: .*?)\) (.*) → (\{.*\})$/gm, (_, screen, you, reply) => `(${screen}${has("named") ? namedApp(you, screen.slice(5)) : ""}) ${you} → ${encode(JSON.parse(reply))}`).replace(/^EXAMPLES/m, kindRule(has("steps"), has("app")) + "\n\nEXAMPLES");
+  // The app's own instructions first, and waiting on a pause.
+  if (has("app")) body = appMain() + "\n\n" + body;
+  else body = body.replace(/^# Still talking.*\n(\(Now.*\n?)*/m, "").trim();
+  return { label, system: has("app") || body.startsWith("Reply only") ? body : [p("core.txt"), body].join("\n\n"), shots, grammar: kind ? kindGrammar(has("steps"), has("app")) : g === "tight" ? tight : grammar, encode, named: has("named"), said: has("said") };
 }
 
 // Any JSON object with an optional "do" list of objects, then "say".
@@ -98,13 +104,16 @@ char ::= [^"\\\x7F\x00-\x1F] | "\\" ( ["\\/bfnrt] | "u" [0-9a-fA-F] [0-9a-fA-F] 
 
 // The kind of reply, named before the reply: refusing, asking and ignoring are
 // then choices like any tool, not the absence of one.
-const kindRule = (steps: boolean) => `Start with "kind": "act" (they want something done on the Mac now), ${steps ? `"steps" (they want several things done: first list them in "steps", a few words each, in their order), ` : ""}"look" (a question about what's on screen or the clipboard: look first), "answer" (any other question or chat), "ask" (a detail only they know is missing), "refuse" (you can't do that), "ignore" (not said to you).`;
+const appMain = () => readFileSync(join(here, "../Sources/Library/SystemPrompts.swift"), "utf8").match(/static let main = """\n([\s\S]*?)\n    """/)![1].trim();
+const kindRule = (steps: boolean, wait = false) => `Start with "kind": "act" (they want something done on the Mac now), ${steps ? `"steps" (they want several things done: first list them in "steps", a few words each, in their order), ` : ""}"look" (a question about what's on screen or the clipboard: look first), "answer" (any other question or chat), "ask" (a detail only they know is missing), "refuse" (you can't do that), "ignore" (not said to you).${wait ? ` "wait" only when the words end in a <pause> tag and they are still talking.
+<pause 5s> after the words means they have been silent that long and may go on. Once they have asked something, made a request or finished a statement, reply as usual. Until then (a sentence cut off, "and…", a list still going, or only "yeah"), wait: {"kind":"wait","say":"👀"}, with an emoji that fits. The longer the pause, the more likely they are done. If they asked for a slow conversation, wait through longer pauses. Words with no <pause> are finished: never wait.
+A "(Code: …)" line is code telling you what it found or why a step failed: answer their question from it now, without looking again, or say what is wrong in one short line.` : ""}`;
 function kindOf(reply: Json): string {
   if (reply.do?.length) return reply.do.some((d: Json) => d.t === "read" || d.t === "history" || d.to === "brain") ? "look" : "act";
   const say = String(reply.say).trim();
   return /👀/.test(say) ? "ignore" : say.endsWith("?") ? "ask" : /^I (can't|won't|can only|don't know how)/.test(say) ? "refuse" : "answer";
 }
-const kindGrammar = (steps: boolean) => tight.replace(/^root ::= .*$/m, `root ::= "{" ( ${key("kind")} ${oneOf(["act", "look"])} "," ${key("do")} "[" tool ( "," tool )* "]" ","${steps ? ` | ${key("kind")} ${val("steps")} "," ${key("steps")} strings "," ${key("do")} "[" tool ( "," tool )* "]" ","` : ""} | ${key("kind")} ${oneOf(["answer", "ask", "refuse", "ignore"])} "," ) ${key("say")} string "}"`);
+const kindGrammar = (steps: boolean, wait = false) => tight.replace(/^root ::= .*$/m, `root ::= ${wait ? `"{" ${key("kind")} ${val("look")} "," ${key("do")} "[" tool ( "," tool )* "]" "," ${key("say")} ${lit('""')} "}" | ` : ""}"{" ( ${key("kind")} ${oneOf(wait ? ["act"] : ["act", "look"])} "," ${key("do")} "[" tool ( "," tool )* "]" ","${steps ? ` | ${key("kind")} ${val("steps")} "," ${key("steps")} strings "," ${key("do")} "[" tool ( "," tool )* "]" ","` : ""} | ${key("kind")} ${oneOf(["answer", "ask", "refuse", "ignore", ...(wait ? ["wait"] : [])])} "," ) ${key("say")} string "}"`);
 
 // The open app the words name, unless it is the one in front ("Slack is open.").
 // Names that are also everyday words count only after a word like "in" or "open".
@@ -129,6 +138,29 @@ async function chat(url: string, system: string, messages: Json[], g = grammar, 
     } catch { await Bun.sleep(2000); }
   }
   console.error("no server at " + url); process.exit(1);
+}
+
+/// Writes the arm's prompt and grammars into the app, so the app sends what was
+/// tested: --swift --arms app=full:tight:kind:steps+named+said+app
+function writeSwift(a: Arm) {
+  const raw = (s: string) => `#"""\n${s.trim().split("\n").map((l) => (l ? "    " + l : "")).join("\n")}\n    """#`;
+  writeFileSync(join(here, "../Sources/Library/Tools/BrainPrompt.swift"), `// Made by \`bun eval/golden-eval.ts --swift\` from eval/prompts2/full.txt. Do not edit:
+// change the prompt there, run the golden suite, then make this file again.
+
+/// The Brain's fixed prompt and reply grammars, as tested by the golden suite.
+/// The prompt never changes between turns, so it stays in llama.cpp's cache.
+public enum BrainPrompt {
+    /// After the user's own instruction (\`SystemPrompts.brain\`).
+    public static let rules = ${raw(a.system.slice(appMain().length))}
+
+    /// GBNF for llama.cpp: only real tools, keys and places can be written.
+    /// For pause checks: the Brain may also wait.
+    public static let grammar = ${raw(a.grammar)}
+
+    /// For the end of a turn: the user has finished, so no "wait".
+    public static let answerGrammar = ${raw(a.grammar.replace(` | ${val("wait")}`, ""))}
+}
+`);
 }
 
 // MARK: - Fuzzing
@@ -212,7 +244,9 @@ async function run() {
     const r: Row = j.r, a = byLabel.get(j.prompt)!, messages: Json[] = [...a.shots];
     for (let k = 0; k < j.turn; k++) messages.push(...history(r, k, a));
     messages.push({ role: "user", content: `${now(screenOf(r, j.turn), j.you, a.named, a.said ? justSaid(r, j.turn) : "")}\n${j.you}` });
-    const { text, ms } = await chat(url, a.system, messages, a.grammar);
+    const after = r.turns[j.turn].after;
+    if (after) messages.push({ role: "assistant", content: a.encode({ do: after.do, say: "" }) }, { role: "user", content: `(Code: ${after.code})` });
+    const { text, ms } = await chat(url, a.system, messages, /<pause/.test(j.you) ? a.grammar : a.grammar.replace(` | ${val("wait")}`, ""));
     let got: Json = null; try { got = JSON.parse(text); } catch {}
     const exp = r.turns[j.turn];
     const g = grade(exp, got, j.you, screenOf(r, j.turn));
@@ -223,7 +257,7 @@ async function run() {
 
 // MARK: - Summary
 
-const suites = ["Golden", "Held-out", "Probe", "Exam", "Hard", "Hard exam"];
+const suites = ["Golden", "Held-out", "Probe", "Exam", "Hard", "Hard exam", "App"];
 
 function summarize(files: string[]) {
   const recs: Json[] = files.flatMap((f) => readFileSync(f, "utf8").trim().split("\n").map((l) => JSON.parse(l)))
@@ -247,5 +281,6 @@ function summarize(files: string[]) {
 }
 
 if (flag("show")) console.log(arm(opt("arms")).system);
+else if (flag("swift")) writeSwift(arm(opt("arms")));
 else if (flag("summarize")) summarize(argv.filter((a, i) => i > argv.indexOf("--summarize")));
 else await run();
