@@ -150,7 +150,7 @@ Google (the default), Wikipedia, Amazon, eBay, YouTube, GitHub, Maps and DuckDuc
 
 ## How a tool runs
 
-1. The Brain gets the **Now line** and the words: `(Now: Mail, "Re: Dinner". Cursor in a box with text. Clipboard: 12 words. It's Wed 18:05.)`, a new line, then what the user said. On a pause the words end in `<pause 0.4s>`.
+1. The Brain gets the **Now line** and the words: `(Now: Mail, "Re: Dinner". Cursor in a box with text. Clipboard: 12 words. It's Wed 18:05.)`, a new line, then what the user said. On a pause the words end in `<pause 0.4s>` and a line that says when to wait (`PauseTimings.note`).
 2. It replies with one JSON object. llama.cpp and LiteRT hold it to a grammar (`BrainPrompt.grammar` on a pause, `answerGrammar`, with no `wait`, at the end of a turn).
 3. Each tool runs as soon as it is written (`ToolTurn.run`). The Brain's emoji or words after it wait until every tool worked.
 4. **Looked something up** (`read`, `history`, `data` to `brain`), or **a place was not there**: code tells the Brain in one line, `(Code: clipboard: "Lunch is on Friday.")` or `(Code: no box called subject. Boxes here: To, Message.)`, and it carries on. At most 3 times a turn; then "Sorry, I couldn't find that."

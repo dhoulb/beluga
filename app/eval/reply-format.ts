@@ -5,19 +5,18 @@ type Json = any;
 
 // The kind of reply, named before the reply: refusing, asking and ignoring are
 // then choices like any tool, not the absence of one.
-// `wait`: the Brain is also asked on pauses, while they may still be talking.
-export const kindRule = (steps: boolean, wait = false, note = false) => `Start with "kind": "act" (they want something done on the Mac now), ${steps ? `"steps" (they want several things done: first list them in "steps", a few words each, in their order), ` : ""}"look" (a question about what's on screen or the clipboard: look first), "answer" (any other question or chat), "ask" (a detail only they know is missing), "refuse" (you can't do that), "ignore" (not said to you).${note ? `
-${codeRule}` : wait ? ` "wait" only when the words end in a <pause> tag and they are still talking.
-<pause 5s> after the words means they have been silent that long and may go on. Once they have asked something, made a request or finished a statement, reply as usual. Until then (a sentence cut off, "and…", a list still going, or only "yeah"), wait: {"kind":"wait","say":"👀"}, with an emoji that fits. The longer the pause, the more likely they are done. If they asked for a slow conversation, wait through longer pauses. Words with no <pause> are finished: never wait.
-${codeRule}` : ""}`;
-const codeRule = `A "(Code: …)" line is code telling you what it found or why a step failed: answer their question from it now, without looking again, or say what is wrong in one short line.`;
+// `app`: also what code's notes are.
+export const kindRule = (steps: boolean, app = false) => `Start with "kind": "act" (they want something done on the Mac now), ${steps ? `"steps" (they want several things done: first list them in "steps", a few words each, in their order), ` : ""}"look" (a question about what's on screen or the clipboard: look first), "answer" (any other question or chat), "ask" (a detail only they know is missing), "refuse" (you can't do that), "ignore" (not said to you).${app ? `
+A "(Code: …)" line is code telling you what it found or why a step failed: answer their question from it now, without looking again, or say what is wrong in one short line.` : ""}`;
 
-/// Said after the words on a pause, in place of a rule and examples in the
-/// system prompt: there they cost 16 of the 430 other turns.
+// The Brain is also asked on pauses, while they may still be talking. How to
+// wait is said after the words, and only on a pause: as a rule and examples in
+// the prompt it made other replies worse (2026-12-23). PauseTimings.note in the app.
 export const pauseNote = (you: string) => {
   const pause = you.match(/<pause ([^>]+)>\s*$/)?.[1];
-  return pause ? `\n(Code: silent for ${pause}. If they are cut off mid-sentence or still thinking out loud, reply {"kind":"wait","say":"👀"}, with an emoji that fits. If they asked, told you to do something or finished, reply as usual.)` : "";
+  return pause ? `\n(Code: silent for ${pause}. Cut off in the middle of a sentence, or still thinking out loud: {"kind":"wait","say":"👀"}, with an emoji that fits. A whole question, request or statement: reply to it now, as usual.)` : "";
 };
+
 export function kindOf(reply: Json): string {
   if (reply.do?.length) return reply.do.some((d: Json) => d.t === "read" || d.t === "history" || d.to === "brain") ? "look" : "act";
   const say = String(reply.say).trim();

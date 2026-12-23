@@ -8,10 +8,12 @@ import Foundation
 /// Rules (see AGENTS.md → "Beluga is not human"): never tell a model to act
 /// human or to claim feelings.
 public enum SystemPrompts {
-    /// The Brain's full system prompt: the user's instruction, then the
-    /// fixed rules, tools and examples (`BrainPrompt`). The same on every turn, so it stays cached.
+    /// The Brain's full system prompt: the fixed rules and tools, the user's
+    /// instruction, then the examples (`BrainPrompt`). The same on every turn,
+    /// so it stays cached. With the instruction first, more tool replies went
+    /// wrong (golden suite, 2026-12-23).
     public static func brain(_ userPrompt: String) -> String {
-        userPrompt.trimmingCharacters(in: .whitespacesAndNewlines) + "\n\n" + BrainPrompt.rules
+        [BrainPrompt.rules, userPrompt.trimmingCharacters(in: .whitespacesAndNewlines), BrainPrompt.examples].joined(separator: "\n\n")
     }
 
     /// Default instruction for the main model, which answers the user.

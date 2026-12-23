@@ -7,6 +7,7 @@
 //   bun eval/speed.ts --model <file.gguf> [--runs 2] [--server llama-server] [-- <extra llama-server flags>]
 import { readFileSync } from "fs";
 import { join } from "path";
+import { pauseNote } from "./reply-format";
 
 const argv = process.argv.slice(2), dash = argv.indexOf("--");
 const own = dash < 0 ? argv : argv.slice(0, dash), extra = dash < 0 ? [] : argv.slice(dash + 1);
@@ -16,9 +17,11 @@ const swift = (file: string, name: string) => {
   const block = text.match(new RegExp(`static let ${name} = #?"""\\n([\\s\\S]*?)\\n    """`))![1];
   return block.split("\n").map((l) => l.replace(/^ {4}/, "")).join("\n");
 };
-const system = swift("SystemPrompts.swift", "main").trim() + "\n\n" + swift("Tools/BrainPrompt.swift", "rules");
+const system = [swift("Tools/BrainPrompt.swift", "rules"), swift("SystemPrompts.swift", "main"), swift("Tools/BrainPrompt.swift", "examples")].map((s) => s.trim()).join("\n\n");
 const waits = swift("Tools/BrainPrompt.swift", "grammar"), answers = swift("Tools/BrainPrompt.swift", "answerGrammar");
 const change = swift("SystemPrompts.swift", "change");
+
+const paused = (you: string) => you + pauseNote(you);
 
 type Message = { role: string; content: string };
 const port = 18_000 + Math.floor(Math.random() * 900), url = `http://127.0.0.1:${port}`;
@@ -63,8 +66,8 @@ for (let run = 1; run <= Number(opt("runs", "2")); run++) {
     const words = "What's the capital of Peru?";
     await ask("launch warm-up", [user("Hi")], { max: 1 });
     await ask("turn 1, Now line ahead", [user(now(one) + "ok")], { max: 1 });
-    await ask("pause check, waits", [user(now(one) + "What's the capital <pause 0.4s>")], { grammar: waits });
-    await ask("pause check, answers", [user(now(one) + words + " <pause 0.4s>")], { grammar: waits });
+    await ask("pause check, waits", [user(now(one) + paused("What's the capital <pause 0.4s>"))], { grammar: waits });
+    await ask("pause check, answers", [user(now(one) + paused(words + " <pause 0.4s>"))], { grammar: waits });
     const history = [user(now(one) + words), said(await ask("end of turn", [user(now(one) + words)], { grammar: answers }))];
     await ask("turn 2, Now line ahead", [...history, user(now(two + ' You just said "Lima".') + "ok")], { max: 1 });
     const second = user(now(two + ' You just said "Lima".') + "Make this shorter");

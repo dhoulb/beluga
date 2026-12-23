@@ -35,6 +35,13 @@ public struct PauseTimings: Equatable {
         return "<pause \(text)s>"
     }
 
+    /// The tag, then how to wait. Said here and not in the system prompt: there
+    /// it made replies to finished turns worse (golden suite, 2026-12-23).
+    public static func note(seconds: TimeInterval) -> String {
+        let tag = Self.tag(seconds: seconds)
+        return tag + "\n" + ToolPrompts.code(#"silent for \#(tag.dropFirst(7).dropLast()). Cut off in the middle of a sentence, or still thinking out loud: {"kind":"wait","say":"👀"}, with an emoji that fits. A whole question, request or statement: reply to it now, as usual."#)
+    }
+
     /// The Settings description of "Respond automatically".
     public static let respondDescription = "On each micro pause (0.4 s), the Brain decides whether you've finished: a question (\u{201C}What fruit has its seeds on the outside?\u{201D}) or a request (\u{201C}Tell me how to prepare an avocado\u{201D}). While you're quiet it checks again now and then, so take your time: it never cuts you off."
 }

@@ -144,8 +144,10 @@ final class SentenceSplitterTests: XCTestCase {
 // MARK: - Prompts
 
 final class PromptTests: XCTestCase {
-    func testBrainKnowsThePauseMarks() {
-        XCTAssertTrue(BrainPrompt.rules.contains("<pause 5s>"))
+    func testOnlyAPauseSaysHowToWait() {
+        XCTAssertFalse(SystemPrompts.brain(SystemPrompts.main).contains("<pause"))
+        XCTAssertTrue(PauseTimings.note(seconds: 0.4).hasPrefix("<pause 0.4s>\n(Code: silent for 0.4s. Cut off"))
+        XCTAssertTrue(PauseTimings.note(seconds: 5).hasSuffix("as usual.)"))
     }
 }
 

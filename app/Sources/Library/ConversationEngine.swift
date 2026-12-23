@@ -751,8 +751,9 @@ public final class ConversationEngine {
 
     @MainActor
     private func askBrain(about words: String, situation: Situation?, count: Int, stack: ModelStack) {
-        let marker = PauseTimings.tag(seconds: PauseTimings.checkTimes(after: count))
-        let question = brainQuestion(words, situation: situation) + " " + marker
+        let silence = PauseTimings.checkTimes(after: count)
+        let marker = PauseTimings.tag(seconds: silence)
+        let question = brainQuestion(words, situation: situation) + " " + PauseTimings.note(seconds: silence)
         let messages = memory.messages + [["role": "user", "content": question]]
         let turnGeneration = generation
         let asked = Date()

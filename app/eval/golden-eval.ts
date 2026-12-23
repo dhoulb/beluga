@@ -38,13 +38,13 @@ type Json = any;
 /// extras to "kind": "steps" (list the steps first when there are several),
 /// "named" (the Now line says that an app the words name is open), "said"
 /// (it says what the Brain just said, for "copy that"), "app" (the default
-/// instructions in SystemPrompts.swift come first, and the Brain may wait on a
-/// pause: what Beluga itself sends) and "bare" (keeps the rules and drops the
+/// instructions in SystemPrompts.swift, and the Brain may wait on a pause: what
+/// Beluga itself sends) and "bare" (keeps the rules and drops the
 /// examples, for a model trained on them), as in
 /// full:tight:kind:steps+named+said+app. --show --arms <arm> prints the prompt;
 /// --swift --arms <arm> writes it into the app.
 type Encode = (reply: Json) => string;
-type Arm = { label: string; system: string; shots: Json[]; grammar: string; encode: Encode; named: boolean; said: boolean; note: boolean };
+type Arm = { label: string; system: string; shots: Json[]; grammar: string; encode: Encode; named: boolean; said: boolean; app: boolean };
 function arm(spec: string): Arm {
   const [label, rest] = spec.includes("=") ? spec.split("=") : [spec, spec];
   const [file, g = "loose", style = "list", extras = ""] = rest.split(":"), has = (x: string) => extras.split("+").includes(x);
@@ -62,12 +62,12 @@ function arm(spec: string): Arm {
   const kind = style === "kind";
   // Examples with several things to do list their steps; an arm without "steps" drops them.
   const encode: Encode = (reply) => kind ? encodeKind(reply, has("steps")) : JSON.stringify((({ steps, ...x }) => x)(reply));
-  if (kind) body = body.replace(/^\((Now: .*?)\) (.*) → (\{.*\})$/gm, (_, screen, you, reply) => `(${screen}${has("named") ? namedApp(you, screen.slice(5)) : ""}) ${you} → ${encode(JSON.parse(reply))}`).replace(/^EXAMPLES/m, kindRule(has("steps"), has("app"), has("note")) + "\n\nEXAMPLES");
-  // The app's own instructions first, and waiting on a pause.
-  if (has("app")) body = appMain() + "\n\n" + body;
-  if (!has("app") || has("note")) body = body.replace(/^# Still talking.*\n(\(Now.*\n?)*/m, "").trim();
+  if (kind) body = body.replace(/^\((Now: .*?)\) (.*) → (\{.*\})$/gm, (_, screen, you, reply) => `(${screen}${has("named") ? namedApp(you, screen.slice(5)) : ""}) ${you} → ${encode(JSON.parse(reply))}`).replace(/^EXAMPLES/m, kindRule(has("steps"), has("app")) + "\n\nEXAMPLES");
+  // The user's own instructions go after the rules: in front of them, more
+  // tool replies went wrong (2026-12-23).
+  if (has("app")) body = body.replace(/^EXAMPLES/m, () => appMain() + "\n\nEXAMPLES");
   if (has("bare")) body = body.split(/^EXAMPLES/m)[0].trim();
-  return { label, system: has("app") || body.startsWith("Reply only") ? body : [p("core.txt"), body].join("\n\n"), shots, grammar: kind ? kindGrammar(has("steps"), has("app")) : g === "tight" ? tight : grammar, encode, named: has("named"), said: has("said"), note: has("note") };
+  return { label, system: has("app") || body.startsWith("Reply only") ? body : [p("core.txt"), body].join("\n\n"), shots, grammar: kind ? kindGrammar(has("steps"), has("app")) : g === "tight" ? tight : grammar, encode, named: has("named"), said: has("said"), app: has("app") };
 }
 
 // Any JSON object with an optional "do" list of objects, then "say".
@@ -130,14 +130,18 @@ async function chat(url: string, system: string, messages: Json[], g = grammar, 
 /// tested: --swift --arms app=full:tight:kind:steps+named+said+app
 function writeSwift(a: Arm) {
   const raw = (s: string) => `#"""\n${s.trim().split("\n").map((l) => (l ? "    " + l : "")).join("\n")}\n    """#`;
+  const [rules, examples] = a.system.split(appMain());
   writeFileSync(join(here, "../Sources/Library/Tools/BrainPrompt.swift"), `// Made by \`bun eval/golden-eval.ts --swift\` from eval/prompts2/full.txt. Do not edit:
 // change the prompt there, run the golden suite, then make this file again.
 
 /// The Brain's fixed prompt and reply grammars, as tested by the golden suite.
 /// The prompt never changes between turns, so it stays in llama.cpp's cache.
 public enum BrainPrompt {
-    /// After the user's own instruction (\`SystemPrompts.brain\`).
-    public static let rules = ${raw(a.system.slice(appMain().length))}
+    /// Before the user's own instruction (\`SystemPrompts.brain\`).
+    public static let rules = ${raw(rules)}
+
+    /// After it.
+    public static let examples = ${raw(examples)}
 
     /// GBNF for llama.cpp: only real tools, keys and places can be written.
     /// For pause checks: the Brain may also wait.
@@ -229,7 +233,7 @@ async function run() {
   await pool(jobs, 4, async (j) => {
     const r: Row = j.r, a = byLabel.get(j.prompt)!, messages: Json[] = [...a.shots];
     for (let k = 0; k < j.turn; k++) messages.push(...history(r, k, a));
-    messages.push({ role: "user", content: `${now(screenOf(r, j.turn), j.you, a.named, a.said ? justSaid(r, j.turn) : "")}\n${j.you}${a.note ? pauseNote(j.you) : ""}` });
+    messages.push({ role: "user", content: `${now(screenOf(r, j.turn), j.you, a.named, a.said ? justSaid(r, j.turn) : "")}\n${j.you}${a.app ? pauseNote(j.you) : ""}` });
     const after = r.turns[j.turn].after;
     if (after) messages.push({ role: "assistant", content: a.encode({ do: after.do, say: "" }) }, { role: "user", content: `(Code: ${after.code})` });
     const { text, ms } = await chat(url, a.system, messages, /<pause/.test(j.you) ? a.grammar : a.grammar.replace(` | ${val("wait")}`, ""));

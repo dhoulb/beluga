@@ -174,11 +174,11 @@ final class BrainStreamTests: XCTestCase {
 // MARK: - Prompt and grammar
 
 final class BrainPromptTests: XCTestCase {
-    func testTheBrainGetsTheUsersInstructionThenTheRules() {
+    func testTheUsersInstructionIsBetweenTheRulesAndTheExamples() {
         let prompt = SystemPrompts.brain("  Be brief. ")
-        XCTAssertTrue(prompt.hasPrefix("Be brief.\n\n"))
-        XCTAssertTrue(prompt.hasSuffix(BrainPrompt.rules))
-        XCTAssertTrue(BrainPrompt.rules.contains("<pause 5s>"))
+        XCTAssertTrue(prompt.hasPrefix("Reply only with one JSON object"))
+        XCTAssertTrue(prompt.contains("\n\nBe brief.\n\nEXAMPLES"))
+        XCTAssertTrue(prompt.hasSuffix(BrainPrompt.examples))
     }
 
     func testOnlyPauseChecksMayWait() {
@@ -190,7 +190,7 @@ final class BrainPromptTests: XCTestCase {
     /// Every example in the prompt is a reply the app can run.
     func testEveryExampleCanBeRead() {
         var count = 0
-        for line in BrainPrompt.rules.components(separatedBy: "\n") where line.hasPrefix("(Now:") {
+        for line in BrainPrompt.examples.components(separatedBy: "\n") where line.hasPrefix("(Now:") {
             guard let arrow = line.range(of: " → {") else { continue }
             count += 1
             var parser = BrainStreamParser()
