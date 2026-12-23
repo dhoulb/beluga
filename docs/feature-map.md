@@ -111,7 +111,7 @@ Last checked: 2026-12-14. The app builds and all 162 unit tests pass. The Models
 | Beluga starts and stops its own llama.cpp server | Working | Router mode on a free port; seen starting and stopping with the app |
 | Install llama.cpp from GitHub releases | Built | Newest release with a macOS archive, into Application Support. Not yet run for real |
 | Install Ollama | Built | Opens ollama.com/download |
-| LiteRT runner: Gemma 4 E4B and E2B on the GPU, with Install and Download | Built | Dave, 2026-12-23. Install, start and grammar replies checked on a Mac in a throwaway folder; not yet used in a real conversation. Timed on Dave's Mac with E4B and a prompt of about 8,600 tokens, against llama.cpp: reads it in 6.6 s against 7.2 s, writes 66 tokens a second against 57, about 18% less chip energy per token written |
+| LiteRT runner: Gemma 4 E4B and E2B on the GPU, with Install and Download | Built | Dave, 2026-12-23. Install, start and grammar replies checked on a Mac in a throwaway folder; not yet used in a real conversation. Timed on Dave's Mac with E4B and a prompt of about 8,600 tokens, against llama.cpp: reads it in 6.6 s against 7.2 s, writes 66 tokens a second against 57, about 18% less chip energy per token written. Picks tools less well: golden set 136 of 152 right with 5 harmful replies, against 145 and none, so not recommended yet |
 | LiteRT on the Neural Engine | Planned | Needs macOS 27. Google has published only Gemma 4 E2B for it, and no steps for converting our own |
 | Cloud services for the Brain "coming soon" | Stub | A line in the Brain description |
 | Banner until a runner and Brain are installed | Working | Checked with `--snapshot` |

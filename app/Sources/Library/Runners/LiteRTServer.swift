@@ -74,6 +74,7 @@ enum LiteRTServer {
         def __init__(self):
             self.lock = threading.Lock()
             self.engine, self.name = None, None
+            self.temperature = None
             self.kept = collections.OrderedDict()   # messages so far -> conversation that has read them
             self.spares = {}                        # the same key -> copies ready to use
             self.sparing = threading.Lock()
@@ -126,7 +127,12 @@ enum LiteRTServer {
                 self.engine.close()
             self.engine, self.name = None, None
 
-        def load(self, name):
+        def load(self, name, temperature):
+            if temperature != self.temperature:
+                # A chat keeps the sampling it was made with.
+                for key in list(self.kept):
+                    self.drop(key)
+                self.temperature = temperature
             if name == self.name:
                 return
             path = os.path.join(MODELS, name + '.litertlm')
@@ -146,10 +152,18 @@ enum LiteRTServer {
                 self.regexes[grammar] = gbnf_to_regex(grammar)
             return interfaces.ResponseFormat.regex(self.regexes[grammar])
 
+        def sampler(self):
+            # No randomness unless asked for: with the model file's own setting it
+            # got 111 of 152 golden turns right, without 136 (2026-12-23).
+            if not self.temperature:
+                return litert_lm.SamplerConfig(top_k=1, temperature=0.0)
+            return litert_lm.SamplerConfig(top_k=40, top_p=0.95, temperature=self.temperature)
+
         def new(self, messages):
             return self.engine.create_conversation(
                 messages=[{'role': r, 'content': c} for r, c in messages],
                 automatic_tool_calling=False,
+                sampler_config=self.sampler(),
                 max_output_tokens=MAX_REPLY,
                 constrained_decoding_config=litert_lm.ConstrainedDecodingConfig(
                     enable=True, provider=litert_lm.LiteRtLmConstraintProviderType.LL_GUIDANCE))
@@ -194,7 +208,7 @@ enum LiteRTServer {
             with self.lock:
                 if gone.is_set():
                     return
-                self.load(body['model'])
+                self.load(body['model'], body.get('temperature'))
                 chat = self.after(messages[:-1])
                 try:
                     self.active = (chat, gone)
