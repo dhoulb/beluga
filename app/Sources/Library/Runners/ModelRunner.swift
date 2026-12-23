@@ -6,6 +6,7 @@ import Foundation
 public enum RunnerKind: String, CaseIterable, Identifiable {
     case llamaCpp = "llama.cpp"
     case ollama = "ollama"
+    case litert = "litert"
 
     public var id: String { rawValue }
 
@@ -13,6 +14,7 @@ public enum RunnerKind: String, CaseIterable, Identifiable {
         switch self {
         case .llamaCpp: return "llama.cpp"
         case .ollama: return "Ollama"
+        case .litert: return "LiteRT"
         }
     }
 
@@ -73,7 +75,7 @@ public struct TransferProgress: Equatable {
 
 // MARK: - Runner protocol
 
-/// A local model runner: llama.cpp or Ollama.
+/// A local model runner: llama.cpp, Ollama or LiteRT.
 public protocol ModelRunner: AnyObject {
     var kind: RunnerKind { get }
     /// True if the runner app or binary is on this Mac.

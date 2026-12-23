@@ -1,11 +1,11 @@
 # Beluga
 
-A private voice assistant for the Mac menu bar. You talk, Beluga reacts with an emoji in a little panel that drops from the notch, and then answers out loud in a sentence or two. All models run locally through [llama.cpp](https://github.com/ggml-org/llama.cpp) or [Ollama](https://ollama.com), so nothing leaves your Mac.
+A private voice assistant for the Mac menu bar. You talk, Beluga reacts with an emoji in a little panel that drops from the notch, and then answers out loud in a sentence or two. All models run locally through [llama.cpp](https://github.com/ggml-org/llama.cpp), [Ollama](https://ollama.com) or [LiteRT](https://developers.google.com/edge/litert), so nothing leaves your Mac.
 
 ## Requirements
 
 - macOS 13 or later, with Xcode (Swift 5.9+) to build it
-- A runner: llama.cpp or Ollama. Beluga can install llama.cpp for you from its **Models** window.
+- A runner: llama.cpp, Ollama or LiteRT. Beluga can install llama.cpp or LiteRT for you from its **Models** window.
 - A Brain model (Gemma 4 is recommended). Download it from the **Models** window.
 
 ## Build and run
