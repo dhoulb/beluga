@@ -62,6 +62,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         timerOverlay = TimerOverlayController(timers: model.timers)
         model.timers.start()
         model.announceTimersWhenTheyRing()
+        SystemPlaces.prepareBrowsers()
         let args = ProcessInfo.processInfo.arguments
         if let index = args.firstIndex(of: "--turns-test"), index + 1 < args.count {
             model.errorPresenter = { message, heard in BelugaWindows.showError(message: message, heard: heard) }

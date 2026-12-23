@@ -28,7 +28,7 @@ To check: an empty box with only a cursor may mean the text around it, not the e
 
 ## Chrome and Electron (probe results)
 
-Before reading a Chromium or Electron app, Beluga sets `AXManualAccessibility` on the app, and `AXEnhancedUserInterface` on Chromium browsers. Without this, the app shows no web content. Chrome answers -25208 to the second one, but it works. The first time, Beluga waits until a box shows, at most 1 s: 150 ms was too short for the Claude app (2026-12-23). With no `AXWebArea` a browser gives no boxes, because the one left would be the address bar. When the Mac's own focused element fails (-25204, now and then on macOS 27.3), Beluga asks the front app for it.
+Before reading a Chromium or Electron app, Beluga sets `AXManualAccessibility` on the app, and `AXEnhancedUserInterface` on Chromium browsers. Without this, the app shows no web content. Chrome answers -25208 to the second one, but it works. Chrome then takes 1 to 3 s to show the page, so Beluga switches a Chromium browser on as soon as it comes to the front (`Accessibility.switchOnBrowsersEarly`), and other apps on the first turn there (VS Code goes into its screen reader mode). The first turn in an app waits until a box shows, or 0.25 s after the page does, at most 1 s: 150 ms was too short for the Claude app (2026-12-23). With no `AXWebArea` a browser gives no boxes, because the one left would be the address bar. When the Mac's own focused element fails (-25204, now and then on macOS 27.3), Beluga asks the front app for it.
 
 Tested on a page with an input, a textarea, a plain `contenteditable`, a `contenteditable` with `role="textbox"`, a ProseMirror-style box (`<p>` paragraphs), and a plain paragraph.
 

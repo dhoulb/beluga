@@ -15,6 +15,11 @@ public final class SystemPlaces: Places {
 
     nonisolated public init() {}
 
+    /// Call once at launch, so a browser's page can be read on the first
+    /// turn there. Does nothing without the Accessibility permission, and
+    /// never asks for it.
+    nonisolated public static func prepareBrowsers() { Accessibility.switchOnBrowsersEarly() }
+
     public func frontApp() -> FrontApp? { FrontApp.current() }
 
     // MARK: The Now line

@@ -81,32 +81,60 @@ enum Accessibility {
             ?? front.flatMap { element(app($0.processIdentifier), kAXFocusedUIElementAttribute) }
     }
 
-    /// Process ids whose Accessibility Beluga has already switched on.
-    private static var switchedOn: Set<pid_t> = []
+    /// Process ids whose Accessibility Beluga has already switched on, and
+    /// those it has already waited for.
+    private static var switchedOn: Set<pid_t> = [], waitedFor: Set<pid_t> = []
     private static let lock = NSLock()
 
     /// Turns on a Chromium or Electron app's Accessibility tree, once per
     /// app run: `AXManualAccessibility` (Electron; other apps ignore it)
     /// and, for a Chromium browser, `AXEnhancedUserInterface`. Never that
-    /// one for other apps: it can break window animations. The first time it
-    /// waits while the app builds the tree: until a box shows, or `seconds`.
+    /// one for other apps: it can break window animations. The first time
+    /// with `seconds` it waits at most that long for the page (`waitForPage`).
     static func switchOn(_ running: NSRunningApplication, seconds: TimeInterval = 1) {
         let pid = running.processIdentifier
-        lock.lock()
-        let isNew = switchedOn.insert(pid).inserted
-        lock.unlock()
-        guard isNew, isOn, pid != ProcessInfo.processInfo.processIdentifier else { return }
+        guard isOn, pid != ProcessInfo.processInfo.processIdentifier else { return }
         let app = app(pid)
-        let isElectron = AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue) == .success
-        let isChromium = running.bundleIdentifier.map(chromiumBrowsers.contains) ?? false
-        // Chrome says this failed (`kAXErrorNotImplemented`), but it works.
-        if isChromium { AXUIElementSetAttributeValue(app, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue) }
-        guard isElectron || isChromium else { return }
-        let end = Date().addingTimeInterval(seconds)
-        repeat {
+        if lock.withLock({ switchedOn.insert(pid).inserted }) {
+            let isElectron = AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue) == .success
+            let isChromium = isChromiumBrowser(running.bundleIdentifier)
+            // Chrome says this failed (`kAXErrorNotImplemented`), but it works.
+            if isChromium { AXUIElementSetAttributeValue(app, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue) }
+            // Nothing to wait for in other apps.
+            if !isElectron, !isChromium { lock.withLock { _ = waitedFor.insert(pid) } }
+        }
+        guard seconds > 0, lock.withLock({ waitedFor.insert(pid).inserted }) else { return }
+        waitForPage(in: app, seconds: seconds)
+    }
+
+    /// Waits until the page shows a box, or 0.25 s after it shows anything
+    /// (many pages have no box), or `seconds`.
+    private static func waitForPage(in app: AXUIElement, seconds: TimeInterval) {
+        var end = Date().addingTimeInterval(seconds)
+        while Date() < end {
+            if let window = frontWindow(of: app), let page = webArea(in: window), !elements(page).isEmpty {
+                if !boxes(in: window, isBrowser: true).isEmpty { return }
+                end = min(end, Date().addingTimeInterval(0.25))
+            }
             usleep(50_000)
-            if let window = frontWindow(of: app), !boxes(in: window, isBrowser: true).isEmpty { return }
-        } while Date() < end
+        }
+    }
+
+    static func isChromiumBrowser(_ bundleID: String?) -> Bool { bundleID.map(chromiumBrowsers.contains) ?? false }
+
+    /// Switches a Chromium browser's Accessibility on as soon as it comes to
+    /// the front: Chrome takes 1 to 3 s to build a page's tree, too long for
+    /// the first turn to wait. Only browsers: VS Code, for example, goes into
+    /// its screen reader mode, so other apps wait for the first turn there.
+    static func switchOnBrowsersEarly() {
+        func prepare(_ running: NSRunningApplication?) {
+            guard let running, isChromiumBrowser(running.bundleIdentifier) else { return }
+            DispatchQueue.global(qos: .utility).async { switchOn(running, seconds: 0) }
+        }
+        prepare(NSWorkspace.shared.frontmostApplication)
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) {
+            prepare($0.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)
+        }
     }
 
     /// Chromium browsers, which also read `AXEnhancedUserInterface`.
@@ -118,7 +146,7 @@ enum Accessibility {
 
     static func isBrowser(_ bundleID: String?) -> Bool {
         guard let bundleID else { return false }
-        return chromiumBrowsers.contains(bundleID) || ["com.apple.Safari", "org.mozilla.firefox"].contains(bundleID)
+        return isChromiumBrowser(bundleID) || ["com.apple.Safari", "org.mozilla.firefox"].contains(bundleID)
     }
 
     // MARK: Searching a window
