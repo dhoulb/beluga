@@ -109,7 +109,7 @@ public final class ModelSetup: ObservableObject {
 
     public init(defaults: UserDefaults = .standard, runners: [ModelRunner]? = nil) {
         self.defaults = defaults
-        let list = runners ?? [LlamaCppRunner(defaults: defaults), OllamaRunner(), LiteRTRunner()]
+        let list = runners ?? [LlamaCppRunner(defaults: defaults), OllamaRunner(), LiteRTRunner(.litertNeuralEngine), LiteRTRunner(.litert)]
         self.runners = Dictionary(uniqueKeysWithValues: list.map { ($0.kind, $0) })
         let found = Set(list.filter { $0.isInstalled() }.map(\.kind))
         installedRunners = found
@@ -249,6 +249,9 @@ public final class ModelSetup: ObservableObject {
                 : "Kokoro needs llama.cpp 1.1.1 or newer. Update it with Homebrew: brew upgrade llama.cpp"
         }
     }
+
+    /// Why the selected runner cannot run on this Mac, or nil.
+    public var runnerProblem: String? { runnerKind.macProblem() }
 
     /// Why a catalog model cannot run on this Mac, or nil.
     public func catalogProblem(_ model: CatalogModel) -> String? {
@@ -433,15 +436,20 @@ public final class ModelSetup: ObservableObject {
         switch runnerKind {
         case .ollama:
             NSWorkspace.shared.open(OllamaRunner.downloadPage)
-        case .llamaCpp, .litert:
-            let install = runnerKind == .litert ? LiteRTInstaller.install : LlamaCppInstaller.install
-            guard transfers[Self.runnerTransferKey] == nil else { return }
+        case .llamaCpp, .litert, .litertNeuralEngine:
+            guard transfers[Self.runnerTransferKey] == nil, runnerProblem == nil else { return }
+            let kind = runnerKind
             transfers[Self.runnerTransferKey] = TransferProgress(fraction: nil, status: "Starting")
             problem = nil
             Task {
                 do {
-                    try await install { update in
+                    let progress: (TransferProgress) -> Void = { update in
                         DispatchQueue.main.async { self.transfers[Self.runnerTransferKey] = update }
+                    }
+                    if kind == .llamaCpp {
+                        try await LlamaCppInstaller.install(progress: progress)
+                    } else {
+                        try await LiteRTInstaller.install(neuralEngine: kind == .litertNeuralEngine, progress: progress)
                     }
                     await MainActor.run { self.transfers[Self.runnerTransferKey] = nil }
                     await refresh()
@@ -459,6 +467,7 @@ public final class ModelSetup: ObservableObject {
     /// Throws when the runner or the Brain model is missing.
     public func makeStack() async throws -> ModelStack {
         guard let runner else { throw RunnerError.notInstalled(runner: runnerKind.displayName) }
+        if let runnerProblem { throw RunnerError.failedToStart(runner: runnerKind.displayName, detail: runnerProblem) }
         guard runner.isInstalled() else { throw RunnerError.notInstalled(runner: runnerKind.displayName) }
         try await runner.ensureRunning()
         let models = try await runner.listModels()

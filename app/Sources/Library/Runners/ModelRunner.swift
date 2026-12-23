@@ -6,6 +6,9 @@ import Foundation
 public enum RunnerKind: String, CaseIterable, Identifiable {
     case llamaCpp = "llama.cpp"
     case ollama = "ollama"
+    /// LiteRT on Apple's Neural Engine, and on the GPU. The GPU came first,
+    /// so it keeps the plain name in the settings.
+    case litertNeuralEngine = "litert-neural-engine"
     case litert = "litert"
 
     public var id: String { rawValue }
@@ -14,8 +17,19 @@ public enum RunnerKind: String, CaseIterable, Identifiable {
         switch self {
         case .llamaCpp: return "llama.cpp"
         case .ollama: return "Ollama"
-        case .litert: return "LiteRT"
+        case .litertNeuralEngine: return "LiteRT Neural Engine"
+        case .litert: return "LiteRT GPU"
         }
+    }
+
+    /// The macOS version it needs, if newer than Beluga's own: LiteRT reaches
+    /// the Neural Engine through Core AI, which came with macOS 27.
+    public var minimumMacOS: Int { self == .litertNeuralEngine ? 27 : 0 }
+
+    /// Why this Mac cannot run it, or nil.
+    public func macProblem(macOS: Int = ProcessInfo.processInfo.operatingSystemVersion.majorVersion) -> String? {
+        guard macOS < minimumMacOS else { return nil }
+        return "\(displayName) needs macOS \(minimumMacOS) or later. This Mac has macOS \(macOS)."
     }
 
     /// The default when nothing is chosen yet: llama.cpp, unless only

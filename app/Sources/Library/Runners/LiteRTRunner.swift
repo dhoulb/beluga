@@ -6,8 +6,9 @@ import Foundation
 /// Runs Gemma on Google's LiteRT, in a small server Beluga starts and owns
 /// (`LiteRTServer`). Everything is in `Application Support/Beluga/litert/`:
 /// its own Python, the LiteRT library and the models. Brain only.
+/// There are two, which share all of that: one on the GPU, one on the Neural Engine.
 public final class LiteRTRunner: ModelRunner {
-    public let kind = RunnerKind.litert
+    public let kind: RunnerKind
     public private(set) var client: OpenAICompatibleClient
     private let fileManager: FileManager
     private var process: Process?
@@ -15,9 +16,10 @@ public final class LiteRTRunner: ModelRunner {
     /// The start in progress, shared by everyone who needs the server.
     private var starting: Task<Void, Error>?
 
-    public init(fileManager: FileManager = .default) {
+    public init(_ kind: RunnerKind = .litert, fileManager: FileManager = .default) {
+        self.kind = kind
         self.fileManager = fileManager
-        client = OpenAICompatibleClient(baseURL: URL(string: "http://127.0.0.1:1")!, runnerName: RunnerKind.litert.displayName)
+        client = OpenAICompatibleClient(baseURL: URL(string: "http://127.0.0.1:1")!, runnerName: kind.displayName)
     }
 
     // MARK: Paths
@@ -29,14 +31,16 @@ public final class LiteRTRunner: ModelRunner {
 
     static func modelFile(_ id: String) -> URL { modelsDirectory.appendingPathComponent(id + ".litertlm") }
 
-    /// The model ids in a list of file names.
-    static func modelIDs(fileNames: [String]) -> [String] {
-        fileNames.filter { $0.hasSuffix(".litertlm") }.map { String($0.dropLast(".litertlm".count)) }.sorted()
+    /// The ids of the models this runner can use, in a list of file names. A
+    /// file for the Neural Engine runs nowhere else, and has "coreai" in its name.
+    func modelIDs(fileNames: [String]) -> [String] {
+        fileNames.filter { $0.hasSuffix(".litertlm") && $0.contains("coreai") == (kind == .litertNeuralEngine) }
+            .map { String($0.dropLast(".litertlm".count)) }.sorted()
     }
 
     public func isInstalled() -> Bool {
-        fileManager.isExecutableFile(atPath: LiteRTInstaller.python.path)
-            && fileManager.fileExists(atPath: LiteRTInstaller.library.appendingPathComponent("litert_lm").path)
+        LiteRTInstaller.isInstalled
+            && (kind == .litert || (kind.macProblem() == nil && LiteRTInstaller.isNeuralEngineInstalled))
     }
 
     // MARK: Server
@@ -69,6 +73,7 @@ public final class LiteRTRunner: ModelRunner {
         new.executableURL = LiteRTInstaller.python
         // -s and -E: ignore the user's own Python packages and settings.
         new.arguments = ["-s", "-E", script.path, Self.modelsDirectory.path, Self.cacheDirectory.path, String(port), LiteRTInstaller.library.path]
+            + (kind == .litertNeuralEngine ? [LiteRTInstaller.neuralEngine.path] : [])
         new.standardOutput = FileHandle.nullDevice
         new.standardError = FileHandle.nullDevice
         do {
@@ -111,7 +116,7 @@ public final class LiteRTRunner: ModelRunner {
 
     public func listModels() async throws -> [RunnerModel] {
         let names = (try? fileManager.contentsOfDirectory(atPath: Self.modelsDirectory.path)) ?? []
-        return Self.modelIDs(fileNames: names).map { id in
+        return modelIDs(fileNames: names).map { id in
             let size = (try? fileManager.attributesOfItem(atPath: Self.modelFile(id).path)[.size] as? Int64) ?? 0
             return RunnerModel(id: id, size: size, capabilities: [.chat])
         }
@@ -168,14 +173,58 @@ enum LiteRTInstaller {
         sha256: "dea8e951c0d3ee071b5699d28b21d3029b100bb5096340984e8250f2d5c05a42"
     )
 
+    /// The part of LiteRT that talks to Apple's Core AI. Google ships it inside
+    /// a 598 MB archive of every platform's parts, so only its bytes are fetched.
+    static let neuralEnginePackage = Package(
+        url: URL(string: "https://storage.googleapis.com/litert/binaries/2.5.0/litert_prebuilts.zip")!,
+        sha256: "5bec59873fe750044e40c62d9027736a4f257bbfa284e00167c4871bd7bfc075"
+    )
+    static let neuralEngineBytes = 325_244_326...325_598_953
+
     static var folder: URL { LiteRTRunner.directory.appendingPathComponent(version, isDirectory: true) }
     static var python: URL { folder.appendingPathComponent("python/bin/python3") }
     static var library: URL { folder.appendingPathComponent("library", isDirectory: true) }
 
-    static func install(progress: @escaping (TransferProgress) -> Void) async throws {
+    /// The folder LiteRT looks in for the Neural Engine part.
+    static var neuralEngine: URL { folder.appendingPathComponent("neural-engine", isDirectory: true) }
+    static var neuralEngineLibrary: URL { neuralEngine.appendingPathComponent("libLiteRtDispatch_AppleCoreAI.dylib") }
+
+    static var isInstalled: Bool {
+        FileManager.default.isExecutableFile(atPath: python.path)
+            && FileManager.default.fileExists(atPath: library.appendingPathComponent("litert_lm").path)
+    }
+    static var isNeuralEngineInstalled: Bool { FileManager.default.fileExists(atPath: neuralEngineLibrary.path) }
+
+    /// Installs what is missing: LiteRT itself, and its Neural Engine part if asked for.
+    static func install(neuralEngine: Bool, progress: @escaping (TransferProgress) -> Void) async throws {
         guard LlamaCppInstaller.isArm64 else {
             throw RunnerError.downloadFailed("LiteRT needs a Mac with Apple silicon.")
         }
+        if !isInstalled { try await installLiteRT(progress: progress) }
+        if neuralEngine, !isNeuralEngineInstalled { try await installNeuralEngine(progress: progress) }
+    }
+
+    private static func installNeuralEngine(progress: @escaping (TransferProgress) -> Void) async throws {
+        progress(TransferProgress(fraction: nil, status: "Downloading the Neural Engine part"))
+        var request = URLRequest(url: neuralEnginePackage.url)
+        request.setValue("bytes=\(neuralEngineBytes.lowerBound)-\(neuralEngineBytes.upperBound)", forHTTPHeaderField: "Range")
+        let (bytes, response) = try await URLSession.shared.bytes(for: request)
+        // Anything but 206 is an error, or the whole archive.
+        guard (response as? HTTPURLResponse)?.statusCode == 206 else {
+            bytes.task.cancel()
+            throw RunnerError.downloadFailed("Google's server did not send the Neural Engine part.")
+        }
+        var packed = Data()
+        for try await byte in bytes { packed.append(byte) }
+        // Zip files hold plain deflate, which is what Apple calls zlib.
+        guard let data = try? (packed as NSData).decompressed(using: .zlib) as Data, isExpected(data, neuralEnginePackage) else {
+            throw RunnerError.downloadFailed("The file is not the one Beluga expects. Try again.")
+        }
+        try FileManager.default.createDirectory(at: neuralEngine, withIntermediateDirectories: true)
+        try data.write(to: neuralEngineLibrary, options: .atomic)
+    }
+
+    private static func installLiteRT(progress: @escaping (TransferProgress) -> Void) async throws {
         let fileManager = FileManager.default
         let python = try await fetch(pythonPackage, status: "Downloading Python for LiteRT", progress: progress)
         defer { try? fileManager.removeItem(at: python) }
@@ -199,11 +248,14 @@ enum LiteRTInstaller {
         let file = try await FileDownloader.download(package.url) { fraction in
             progress(TransferProgress(fraction: fraction, status: status))
         }
-        let digest = SHA256.hash(data: try Data(contentsOf: file)).map { String(format: "%02x", $0) }.joined()
-        guard digest == package.sha256 else {
+        guard isExpected(try Data(contentsOf: file), package) else {
             try? FileManager.default.removeItem(at: file)
             throw RunnerError.downloadFailed("The file is not the one Beluga expects. Try again.")
         }
         return file
+    }
+
+    private static func isExpected(_ data: Data, _ package: Package) -> Bool {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() == package.sha256
     }
 }
