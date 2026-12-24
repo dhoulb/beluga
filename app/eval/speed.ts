@@ -4,7 +4,7 @@
 // the answer, a text change, the next turn) and prints how many tokens were
 // read again and how long the first words took.
 //
-//   bun eval/speed.ts --model <file.gguf> [--runs 2] [--server llama-server] [-- <extra llama-server flags>]
+//   bun eval/speed.ts --model <file.gguf> [--runs 2] [--short] [--server llama-server] [-- <extra llama-server flags>]
 import { readFileSync } from "fs";
 import { join } from "path";
 import { pauseNote } from "./reply-format";
@@ -17,7 +17,8 @@ const swift = (file: string, name: string) => {
   const block = text.match(new RegExp(`static let ${name} = #?"""\\n([\\s\\S]*?)\\n    """`))![1];
   return block.split("\n").map((l) => l.replace(/^ {4}/, "")).join("\n");
 };
-const system = [swift("Tools/BrainPrompt.swift", "rules"), swift("SystemPrompts.swift", "main"), swift("Tools/BrainPrompt.swift", "examples")].map((s) => s.trim()).join("\n\n");
+// --short: the rules and instruction without the examples, as a fine-tuned model is given.
+const system = [swift("Tools/BrainPrompt.swift", "rules"), swift("SystemPrompts.swift", "main"), ...(own.includes("--short") ? [] : [swift("Tools/BrainPrompt.swift", "examples")])].map((s) => s.trim()).join("\n\n");
 const waits = swift("Tools/BrainPrompt.swift", "grammar"), answers = swift("Tools/BrainPrompt.swift", "answerGrammar");
 const change = swift("SystemPrompts.swift", "change");
 
