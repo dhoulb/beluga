@@ -12,14 +12,14 @@ enum LiteRTServer {
     branches (each pause check does), so this keeps the read prompts instead.
     Usage: litert-server.py <models folder> <cache folder> <port> <library folder> [Neural Engine folder]
     """
-    import collections, json, os, queue, re, select, signal, socket, sys, threading, time
+    import collections, ctypes, json, os, queue, re, select, signal, socket, sys, threading, time
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
     MODELS, CACHE, PORT = sys.argv[1], sys.argv[2], int(sys.argv[3])
     sys.path.insert(0, sys.argv[4])
     NEURAL_ENGINE = sys.argv[5] if len(sys.argv) > 5 else None
     import litert_lm
-    from litert_lm import interfaces
+    from litert_lm import _ffi, interfaces
 
     # Beluga's prompt (14,000), its history (4,000) and a reply. The Neural
     # Engine's model file grows in fixed steps, and Google says to give it 32768.
@@ -71,6 +71,45 @@ enum LiteRTServer {
 
     # --- Model ---
 
+    # The chat format in Gemma's model files (words only, no tools or thinking). This
+    # copy can also add a message without asking for a reply (`is_appending_to_prefill`).
+    # LiteRT adds the start token itself.
+    CHAT_TEMPLATE = """
+    {%- macro words(content) -%}
+        {%- if content is string -%}{{- content | trim -}}
+        {%- else -%}{%- for item in content -%}{{- item['text'] | trim -}}{%- endfor -%}{%- endif -%}
+    {%- endmacro -%}
+    {%- macro start(message) -%}
+        {{- '<|turn>' + ('model' if message['role'] == 'assistant' else message['role']) + '\\n' -}}
+    {%- endmacro -%}
+    {%- if is_appending_to_prefill | default(false) -%}
+        {%- if is_first_part -%}{{- start(message) -}}{%- endif -%}
+        {{- words(message['content']) -}}
+        {%- if is_last_part -%}{{- '<turn|>\\n' -}}{%- endif -%}
+    {%- else -%}
+        {%- for message in messages -%}
+            {{- start(message) -}}{{- words(message['content']) -}}{{- '<turn|>\\n' -}}
+        {%- endfor -%}
+    {%- endif -%}
+    {%- if add_generation_prompt -%}{{- '<|turn>model\\n' -}}{%- endif -%}
+    """
+
+
+    def read(chat, role, content):
+        """Makes a chat read a message now, with no reply. Google's Python library has no call for this."""
+        lib = chat._lib
+        pending = lib.litert_lm_conversation_optional_args_set_has_pending_message
+        pending.argtypes, pending.restype = [ctypes.c_void_p, ctypes.c_bool], ctypes.c_int
+        options = _ffi.create_checked(lib, 'litert_lm_conversation_optional_args_create')
+        try:
+            _ffi.call_checked(lib, pending.__name__, options, True)
+            lib.litert_lm_json_response_delete(_ffi.create_checked(
+                lib, 'litert_lm_conversation_send_message', chat._ptr,
+                json.dumps({'role': role, 'content': content}), '{}', options))
+        finally:
+            lib.litert_lm_conversation_optional_args_delete(options)
+
+
     class Brain:
         """One loaded model. Requests take turns."""
 
@@ -78,7 +117,7 @@ enum LiteRTServer {
             self.lock = threading.Lock()
             self.engine, self.name = None, None
             self.temperature = None
-            self.kept = collections.OrderedDict()   # messages so far -> conversation that has read them
+            self.kept = collections.OrderedDict()   # messages so far -> conversation that has read them, and the start of the user's turn
             self.spares = {}                        # the same key -> copies ready to use
             self.sparing = threading.Lock()
             self.regexes = {}
@@ -143,7 +182,7 @@ enum LiteRTServer {
                 raise FileNotFoundError(f'The model {name} is not downloaded.')
             self.close()
             if NEURAL_ENGINE:
-                # Google's own settings. Not run yet: it needs macOS 27.
+                # Google's own settings.
                 options = {'backend': litert_lm.Backend.NPU(litert_dispatch_lib_dir=NEURAL_ENGINE)}
             else:
                 # Without the ring buffers LiteRT can go back to an earlier point of a
@@ -167,13 +206,23 @@ enum LiteRTServer {
             return litert_lm.SamplerConfig(top_k=40, top_p=0.95, temperature=self.temperature)
 
         def new(self, messages):
-            return self.engine.create_conversation(
+            """A conversation that has read `messages` and the start of the user's turn."""
+            chat = self.engine.create_conversation(
                 messages=[{'role': r, 'content': c} for r, c in messages],
                 automatic_tool_calling=False,
                 sampler_config=self.sampler(),
                 max_output_tokens=MAX_REPLY,
+                chat_template=CHAT_TEMPLATE,
                 constrained_decoding_config=litert_lm.ConstrainedDecodingConfig(
                     enable=True, provider=litert_lm.LiteRtLmConstraintProviderType.LL_GUIDANCE))
+            # LiteRT reads nothing until the first message. On the Neural Engine a
+            # copy of a chat that has read nothing breaks every later request.
+            try:
+                read(chat, 'user', '')
+            except Exception:
+                chat.close()   # LiteRT crashes at exit when a chat is still open.
+                raise
+            return chat
 
         def keep(self, key, conversation):
             self.kept[key] = conversation
@@ -197,11 +246,13 @@ enum LiteRTServer {
                 if [role for role, _ in pair] != ['user', 'assistant']:
                     self.keep(history, self.new(history))
                     break
-                # There is no way to add a past answer to a chat, so the model
-                # "answers" with the only text it is allowed: that answer.
                 step = self.copy(history[:size])
-                step.send_message(pair[0][1], max_output_tokens=MAX_REPLY,
-                                  response_format=interfaces.ResponseFormat.regex(re.escape(pair[1][1])))
+                try:
+                    for role, content in [*pair, ('user', '')]:
+                        read(step, role, content)
+                except Exception:
+                    step.close()
+                    raise
                 size += 2
                 self.keep(history[:size], step)
             self.kept.move_to_end(history)
